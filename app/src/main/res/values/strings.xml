@@ -1,3 +1,30 @@
 <resources>
     <string name="app_name">K</string>
+    <string name="tribute_title">致敬</string>
+    <string name="tribute_entry_summary">开发者与开源同行者</string>
+    <string name="tribute_intro_title">每一份热爱，都值得被看见。</string>
+    <string name="tribute_intro_body">致开发者，也致那些分享智慧与灵感的开源同行者。</string>
+    <string name="tribute_developer_label">开发者</string>
+    <string name="tribute_developer_name">KEJIYU</string>
+    <string name="tribute_developer_description">专注打磨体验，持续探索与创造。</string>
+    <string name="tribute_projects_label">开源同行者</string>
+    <string name="tribute_api_title">libxposed · API</string>
+    <string name="tribute_api_description">现代 Xposed 框架接口，让模块与 Hook 能力相连。</string>
+    <string name="tribute_api_author">libxposed 团队与贡献者</string>
+    <string name="tribute_service_title">libxposed · Service</string>
+    <string name="tribute_service_description">现代 Xposed 服务通信，连接模块应用与框架服务。</string>
+    <string name="tribute_dexkit_title">DexKit</string>
+    <string name="tribute_dexkit_description">高性能 DEX 查询，让混淆后的类与方法有迹可循。</string>
+    <string name="tribute_dexkit_author">LuckyPray 团队与贡献者</string>
+    <string name="tribute_imgui_title">Dear ImGui</string>
+    <string name="tribute_imgui_description">即时模式图形界面，为调试面板与悬浮工具带来灵感。</string>
+    <string name="tribute_imgui_author">Omar Cornut 与贡献者</string>
+    <string name="tribute_glass_title">AndroidLiquidGlass</string>
+    <string name="tribute_glass_description">Android 液态玻璃效果，让光影与交互更具层次。</string>
+    <string name="tribute_glass_author">Kyant0 与贡献者</string>
+    <string name="tribute_footer">感谢每一份创造与分享。\n点击任意条目，在浏览器中访问主页。</string>
+    <string name="tribute_back">返回</string>
+    <string name="tribute_open_link">%1$s，在浏览器中打开</string>
+    <string name="tribute_browser_chooser">选择浏览器</string>
+    <string name="tribute_browser_unavailable">未找到可用浏览器，请先安装或启用浏览器</string>
 </resources>

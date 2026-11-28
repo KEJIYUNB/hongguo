@@ -1,0 +1,45 @@
+# Gradle
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# IDE
+.idea/
+*.iml
+.vscode/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Local machine configuration
+local.properties
+keystore.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+
+# Build outputs
+*.apk
+*.aab
+*.apks
+*.ap_
+*.idsig
+*.hprof
+out/
+
+# Logs and temporary files
+*.log
+*.bak
+*.orig
+*.swp
+*.swo
+tmp/
+
+# Python
+__pycache__/
+*.py[cod]
+
+# OS
+.DS_Store
+Thumbs.db

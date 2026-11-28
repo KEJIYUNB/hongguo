@@ -11,12 +11,15 @@ android {
         applicationId 'xyz.kejiyu.hongguo'
         minSdk 29
         targetSdk 34
-        versionCode 20260811
-        versionName "1.0.1"
+        versionCode 20261128
+        versionName "1.0.5"
 
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
 
         resConfigs("zh", "en")
+
+        def qqGroupUrl = (project.findProperty('qqGroupUrl') ?: System.getenv('QQ_GROUP_URL') ?: '').toString()
+        buildConfigField "String", "QQ_GROUP_URL", '"' + qqGroupUrl.replace('\\', '\\\\').replace('"', '\\"') + '"'
     }
 
     buildFeatures {
@@ -81,4 +84,5 @@ android {
 
 dependencies {
     compileOnly libs.libxposed.api
+    implementation 'org.luckypray:dexkit:2.2.0'
 }

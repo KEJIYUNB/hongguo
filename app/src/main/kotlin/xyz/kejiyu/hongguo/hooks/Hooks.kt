@@ -1,7 +1,7 @@
 package xyz.kejiyu.hongguo.hooks
 
 import android.app.Activity
-import android.app.Dialog
+import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -18,221 +19,1144 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
-import android.graphics.Color
-import android.view.WindowManager
 import android.view.WindowInsetsController
+import android.view.WindowManager
 import android.widget.*
-import xyz.kejiyu.hongguo.LogUtil
-import xyz.kejiyu.hongguo.MainHook
-import xyz.kejiyu.hongguo.BuildConfig
-import xyz.kejiyu.hongguo.UpdateChecker
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedInterface.Hooker
+import java.io.File
+import java.lang.reflect.Field
+import java.lang.reflect.Method
+import java.lang.reflect.Modifier
+import java.util.concurrent.atomic.AtomicBoolean
+import org.luckypray.dexkit.DexKitBridge
+import xyz.kejiyu.hongguo.BuildConfig
+import xyz.kejiyu.hongguo.LogUtil
+import xyz.kejiyu.hongguo.MainHook
+import xyz.kejiyu.hongguo.SmoothDialog
+import xyz.kejiyu.hongguo.UpdateChecker
+
+internal fun Hooks.installAdVipHooks(module: MainHook, classLoader: ClassLoader, pkg: String) {
+    fun ham(clazz: Class<*>, methodName: String, hookId: String, block: (XposedInterface.Chain) -> Any?) {
+        clazz.declaredMethods.filter { it.name == methodName }.forEachIndexed { i, m ->
+            try {
+                module.hook(m).setId("${hookId}_$i").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> block(chain) })
+            } catch (_: Exception) {}
+        }
+    }
+    fun hac(clazz: Class<*>, hookId: String, block: (XposedInterface.Chain) -> Any?) {
+        clazz.declaredConstructors.forEachIndexed { i, c ->
+            try {
+                module.hook(c).setId("${hookId}_$i").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> block(chain) })
+            } catch (_: Exception) {}
+        }
+    }
+
+    try { val c = Class.forName(gNames.pauseAdEntryClass, false, classLoader)
+        ham(c, gNames.pauseAdEntryMethod, "pauseAdEntry") { chain -> if (gMasterOn && gAdOn) null else chain.proceed() }
+        LogUtil.info("  ✓ 暂停广告入口 ${gNames.pauseAdEntryClass}.${gNames.pauseAdEntryMethod}")
+    } catch (e: Exception) {
+        LogUtil.warn("  暂停广告入口 ${gNames.pauseAdEntryClass}.${gNames.pauseAdEntryMethod} 未找到: $e")
+    }
+
+    try { val c = Class.forName("com.dragon.read.ad.onestop.seriespause.impl.SeriesPauseAdImpl", false, classLoader)
+        ham(c, "canShowPauseAd", "spCan") { chain -> if (gMasterOn && gAdOn) false else chain.proceed() }
+        ham(c, "enablePauseAd", "spEnable") { chain -> if (gMasterOn && gAdOn) false else chain.proceed() }
+        ham(c, "requestAd", "spReq") { chain -> if (gMasterOn && gAdOn) null else chain.proceed() }
+        ham(c, "onPauseAdShow", "spShow") { chain -> if (gMasterOn && gAdOn) null else chain.proceed() }
+        ham(c, "enableCoinBox", "spCoin") { chain -> if (gMasterOn && gAdOn) false else chain.proceed() }
+        LogUtil.info("  ✓ SeriesPauseAdImpl 拦截") } catch (e: Exception) { LogUtil.warn("  SeriesPauseAdImpl 未找到: $e") }
+
+    try { val c = Class.forName("com.dragon.read.pages.video.layers.advideoendlayer.AdVideoEndLayer", false, classLoader)
+        ham(c, "handleVideoEvent", "veAd") { chain -> if (gMasterOn && gAdOn) { try { val ev = chain.getArg(0); val m = ev?.javaClass?.getMethod("getType"); if (m != null && (m.invoke(ev) as? Int) == 102) return@ham false } catch (_: Exception) {} }; chain.proceed() }
+        ham(c, gNames.adVideoEndShowMethod, "veAdI") { chain -> if (gMasterOn && gAdOn) null else chain.proceed() }
+        LogUtil.info("  ✓ 片尾广告层") } catch (e: Exception) { LogUtil.warn("  AdVideoEndLayer 未找到: $e") }
+
+    try { val c = Class.forName("com.dragon.read.pages.video.layers.adiconlayer.AdIconLayer", false, classLoader)
+        ham(c, "handleVideoEvent", "aiAd") { chain -> if (gMasterOn && gAdOn) false else chain.proceed() }
+        LogUtil.info("  ✓ 广告图标层") } catch (e: Exception) { LogUtil.warn("  AdIconLayer 未找到: $e") }
+
+    try { val c = Class.forName("com.dragon.read.component.biz.impl.privilege.PrivilegeManager", false, classLoader)
+        ham(c, "isVip", "vipIsVip") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
+        ham(c, "isAnyVip", "vipAny") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
+        ham(c, "canReadShortStory", "vipRead") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
+        ham(c, "hasVipShortSeriesPrivilege", "vipSeries") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
+        ham(c, "b", "vipSubType") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
+        ham(c, "hasNoAdFollAllScene", "vipNoAd") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
+        ham(c, "hasNoAdForShortSeries", "vipNoAdS") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
+
+        try {
+            val vim = Class.forName("com.dragon.read.user.model.VipInfoModel", false, classLoader)
+            val vct = Class.forName("com.dragon.read.rpc.model.VipCommonSubType", false, classLoader)
+            val vc = vim.getDeclaredConstructor(String::class.java, String::class.java, String::class.java, Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, vct)
+            vc.isAccessible = true
+            val de = vct.getEnumConstants()[0]
+            val fakeModel = { vc.newInstance("2099-12-31 23:59:59", "1", "99999999", true, false, 0, true, de) }
+            c.declaredMethods.filter { it.name == "getVipInfo" }.forEachIndexed { i, m -> try { module.hook(m).setId("vipGetInfo_$i").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> if (gMasterOn && gVipOn) fakeModel() else chain.proceed() }) } catch (_: Exception) {} }
+            module.hook(c.getDeclaredMethod("getAllVipInfo")).setId("vipGetAll").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> if (gMasterOn && gVipOn) java.util.Collections.singletonList(fakeModel()) else chain.proceed() })
+            LogUtil.info("  ✓ getVipInfo 模型")
+        } catch (e2: Exception) { LogUtil.warn("  getVipInfo 模型 hook 失败: $e2") }
+        LogUtil.info("  ✓ VIP 解锁 (PrivilegeManager)") } catch (e: Exception) { LogUtil.warn("  PrivilegeManager 未找到: $e") }
+    try { val c = Class.forName("com.dragon.read.component.NsUserInfoDependImpl", false, classLoader)
+        ham(c, "isVip", "nsVip") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
+        try {
+            val vim = Class.forName("com.dragon.read.user.model.VipInfoModel", false, classLoader)
+            val vct = Class.forName("com.dragon.read.rpc.model.VipCommonSubType", false, classLoader)
+            val vc = vim.getDeclaredConstructor(String::class.java, String::class.java, String::class.java, Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, vct)
+            vc.isAccessible = true
+            val de = vct.getEnumConstants()[0]
+            module.hook(c.getDeclaredMethod("getVipInfoModel")).setId("vipGetModel").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> if (gMasterOn && gVipOn) vc.newInstance("2099-12-31 23:59:59", "1", "99999999", true, false, 0, true, de) else chain.proceed() })
+            LogUtil.info("  ✓ getVipInfoModel")
+        } catch (e2: Exception) { LogUtil.warn("  getVipInfoModel hook 失败: $e2") }
+        LogUtil.info("  ✓ NsUserInfoDependImpl.isVip") } catch (e: Exception) { LogUtil.warn("  NsUserInfoDependImpl 未找到: $e") }
+    try { val c = Class.forName("com.dragon.read.component.NsComicAdDependImpl", false, classLoader)
+        ham(c, "isVipUser", "comicVip") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
+        LogUtil.info("  ✓ NsComicAdDependImpl.isVipUser") } catch (e: Exception) { LogUtil.warn("  NsComicAdDependImpl 未找到: $e") }
+
+    try {
+        val eCls = Class.forName(gNames.kmpVipModel, false, classLoader)
+        val eCtor = eCls.getDeclaredConstructor(String::class.java, String::class.java, String::class.java, java.lang.Boolean::class.java, java.lang.Boolean::class.java, Integer::class.java, java.lang.Boolean::class.java, Integer::class.java, java.lang.Boolean::class.java, Integer::class.java, java.lang.Boolean::class.java)
+        eCtor.isAccessible = true
+        var kmpHooked = 0
+        for (svc in gNames.kmpAcctService) {
+            try {
+                val c = Class.forName(svc, false, classLoader)
+                module.hook(c.getDeclaredMethod("getVipInfo")).setId("kmpVipInfo_$svc").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain ->
+                    if (gMasterOn && gVipOn) { try { eCtor.newInstance("1", "2099-12-31 23:59:59", "99999999", true, true, 0, true, 0, true, 0, true) } catch (_: Exception) { chain.proceed() } } else chain.proceed()
+                })
+                kmpHooked++
+            } catch (_: Exception) {}
+        }
+        LogUtil.info("  ✓ KMP getVipInfo hooked=$kmpHooked ($gNames.kmpVipModel)") } catch (e: Exception) { LogUtil.warn("  KMP vip 模型 ${gNames.kmpVipModel} 未找到: $e") }
+    try { val c = Class.forName("com.dragon.read.component.biz.impl.NsVipImpl", false, classLoader)
+        ham(c, "isVip", "nvVip") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
+        ham(c, "isSpecificVipOrHigher", "nvSpec") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
+        ham(c, "canShowVipCenter", "nvCenter") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
+        LogUtil.info("  ✓ NsVipImpl") } catch (e: Exception) { LogUtil.warn("  NsVipImpl 未找到: $e") }
+}
+
+internal fun Hooks.installBusinessHooksInternal(module: MainHook, classLoader: ClassLoader, pkg: String, resolved: TargetNames.Names? = null) {
+    installBusinessSetup(module, classLoader, pkg, resolved)
+    installStartupUiHooks(module)
+    installFeedHooks(module, classLoader, pkg)
+    installInteractionHooks(module, classLoader, pkg)
+    installRightBindingFix(module, classLoader)
+    installQualityBusinessHooks(module, classLoader, pkg)
+    installWindowBusinessHooks(module, classLoader, pkg)
+    installSpeedHooks(module, classLoader, pkg)
+    installPlaybackHooks(module, classLoader, pkg)
+    installContentHooks(module, classLoader, pkg)
+    installLifecycleSettingsHooks(module, classLoader, pkg)
+    installAdVipHooks(module, classLoader, pkg)
+    LogUtil.info("installBusinessHooks done")
+    LogUtil.diagDump(true)
+}
+
+internal fun Hooks.installStartupUiHooks(module: MainHook) {
+    try {
+        val attach = Application::class.java.getDeclaredMethod("attach", Context::class.java)
+        module.hook(attach).setId("startupApplicationAttach")
+            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+            .intercept(Hooker { chain ->
+                val result = chain.proceed()
+                try {
+                    val context = chain.getArg(0) as? Context
+                    if (context != null && context.packageName == gPkg) initPrefs(context)
+                } catch (e: Throwable) {
+                    LogUtil.warn("Application 初始化重试: ${e.javaClass.simpleName}")
+                }
+                result
+            })
+    } catch (e: Throwable) {
+        LogUtil.warn("Application 启动监听未安装: $e")
+    }
+    val instrumentation = android.app.Instrumentation::class.java
+    for (method in instrumentation.declaredMethods.filter {
+        it.name in setOf("callActivityOnCreate", "callActivityOnResume") &&
+            it.parameterTypes.firstOrNull() == Activity::class.java
+    }) {
+        try {
+            module.hook(method).setId("startupLifecycle_${method.name}_${method.parameterCount}")
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .intercept(Hooker { chain ->
+                    val activity = chain.getArg(0) as? Activity
+                    val target = activity != null && activity.packageName == gPkg
+                    if (target) {
+                        try { initPrefs(activity!!.applicationContext) } catch (_: Throwable) {}
+                    }
+                    val creating = target && method.name == "callActivityOnCreate"
+                    if (creating) NativeStatusBarState.beginCreate()
+                    val result = try { chain.proceed() } finally { if (creating) NativeStatusBarState.endCreate() }
+                    if (target) {
+                        try {
+                            NativeStatusBarState.capture(activity!!)
+                            if (!gMasterOn && gMasterRestorePending) restoreMasterDisabledUi(activity, "lifecycle-ready")
+                            scheduleStartupUiApply(activity)
+                        } catch (e: Throwable) {
+                            LogUtil.warn("首屏界面重试未启动: $e")
+                        }
+                    }
+                    result
+                })
+        } catch (e: Throwable) {
+            LogUtil.warn("启动生命周期监听未安装: ${method.name}: $e")
+        }
+    }
+}
+
+internal fun Hooks.installBusinessSetup(module: MainHook, classLoader: ClassLoader, pkg: String, resolved: TargetNames.Names? = null) {
+    LogUtil.info("── installBusinessHooks ── pkg=$pkg")
+    gTargetIdSet.clear()
+    gRightContainerIdSet.clear()
+    gProgressIdSet.clear()
+    gPauseRestoreIdSet.clear()
+    gPlayerToolbarIdSet.clear()
+    gPkg = pkg
+
+    startPauseWatchdog()
+    try {
+        val processCtx = try {
+            Class.forName("android.app.ActivityThread").getDeclaredMethod("currentApplication").invoke(null) as? Context
+        } catch (_: Throwable) {
+            try { Class.forName("android.app.AppGlobals").getDeclaredMethod("getInitialApplication").invoke(null) as? Context } catch (_: Throwable) { null }
+        }
+        if (processCtx != null) {
+            appCtx = processCtx.applicationContext
+            initPrefs(processCtx.applicationContext)
+        } else {
+            LogUtil.warn("processCtx为空，暂停看门狗已启动但偏好设置走磁盘直读兜底")
+        }
+    } catch (e: Throwable) {
+        LogUtil.warn("下载进程设置初始化失败，将使用磁盘直读兜底: ${e.javaClass.simpleName}: ${e.message}")
+    }
+    val detected = detectTargetPackageVersion(pkg)
+    if (!detected.first.isNullOrBlank()) {
+        gTargetVersionName = detected.first!!.trim().substringBefore(' ')
+        gTargetVersionCode = detected.second
+    }
+    gNames = resolved ?: TargetNames.namesFor(pkg, gTargetVersionName.takeUnless { it == "未知" }, classLoader)
+
+    gNames.staticHideIds.forEach { gTargetIdSet.add(it) }
+    gNames.staticRightContainerIds.forEach { gRightContainerIdSet.add(it) }
+    gNames.staticProgressIds.forEach { gProgressIdSet.add(it) }
+    gNames.pauseRestoreIds.forEach { gPauseRestoreIdSet.add(it) }
+    gNames.staticPlayerToolbarIds.forEach { gPlayerToolbarIdSet.add(it) }
+    LogUtil.info("目标兼容配置=${gNames.profileId} | detectedVersion=${gTargetVersionName}(${gTargetVersionCode}) | shortHolder=${gNames.shortHolder} | holderBaseS1=${gNames.holderBaseS1} | toolbarBase=${gNames.toolbarBase} | kmpVipModel=${gNames.kmpVipModel}")
+    LogUtil.info("资源兼容：hideIds=${gTargetIdSet.joinToString { "0x%08X".format(it) }} | rightIds=${gRightContainerIdSet.joinToString { "0x%08X".format(it) }} | progressIds=${gProgressIdSet.joinToString { "0x%08X".format(it) }} | pauseIds=${gPauseRestoreIdSet.joinToString { "0x%08X".format(it) }}")
+
+}
+
+internal fun Hooks.installContentHooks(module: MainHook, classLoader: ClassLoader, pkg: String) {
+    fun ham(clazz: Class<*>, methodName: String, hookId: String, block: (XposedInterface.Chain) -> Any?) {
+        clazz.declaredMethods.filter { it.name == methodName }.forEachIndexed { i, m ->
+            try {
+                module.hook(m).setId("${hookId}_$i").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> block(chain) })
+            } catch (_: Exception) {}
+        }
+    }
+    fun hac(clazz: Class<*>, hookId: String, block: (XposedInterface.Chain) -> Any?) {
+        clazz.declaredConstructors.forEachIndexed { i, c ->
+            try {
+                module.hook(c).setId("${hookId}_$i").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> block(chain) })
+            } catch (_: Exception) {}
+        }
+    }
+
+    if (pkg == TargetNames.CN_PACKAGE && gNames.progressBarAlt.isNotBlank()) {
+        try {
+            val progressRootClass = Class.forName(gNames.progressBarAlt, false, classLoader)
+            hac(progressRootClass, "progressCompositeCtor") { chain ->
+                val result = chain.proceed()
+                val root = chain.thisObject as? View
+                if (root != null) {
+                    if (Looper.myLooper() == Looper.getMainLooper()) scanTreeProgress(root)
+                    else mainHandler.post { scanTreeProgress(root) }
+                }
+                result
+            }
+            LogUtil.info("复合进度条已适配 | class=${gNames.progressBarAlt} | 轨道与独立滑块一起隐藏")
+        } catch (e: Throwable) {
+            LogUtil.warn("复合进度条 Hook 未安装: $e")
+        }
+    }
+
+    try {
+        val textViewClass = Class.forName("android.widget.TextView", false, classLoader)
+        val setTextMethods = textViewClass.declaredMethods.filter {
+            it.name == "setText" && it.parameterCount == 1 &&
+            (it.parameterTypes[0] == CharSequence::class.java || it.parameterTypes[0] == String::class.java)
+        }
+        var setTextHookCount = 0
+        for (m in setTextMethods) {
+            try {
+                module.hook(m)
+                    .setId("qualityNoticeGlobalSetText_$setTextHookCount")
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                    .intercept(Hooker { chain ->
+                        val text = try { chain.getArg(0)?.toString() } catch (_: Throwable) { null }
+                        if (text != null && text.contains("清晰度")) {
+                            val caller = try { chain.thisObject?.javaClass?.name } catch (_: Throwable) { "?" }
+                            val stack = try {
+                                Thread.currentThread().stackTrace.take(10).joinToString(" <- ") { it.toString() }
+                            } catch (_: Throwable) { "?" }
+                            LogUtil.info("全局TextView拦截 | setText | text=$text | caller=$caller | stack=$stack")
+                            if (qualityNoticeBlockingEnabled()) {
+                                LogUtil.incr("qualityNoticeGlobalSetTextBlocked")
+                                LogUtil.info("全局TextView已拦截 | setText | text=$text")
+                                return@Hooker null
+                            }
+                        }
+                        chain.proceed()
+                    })
+                setTextHookCount++
+            } catch (e: Exception) {
+                LogUtil.warn("  TextView.setText hook[$setTextHookCount] 失败: $e")
+            }
+        }
+        if (setTextHookCount > 0) {
+            LogUtil.info("  ✓ 全局TextView.setText拦截 | hooks=$setTextHookCount")
+        }
+    } catch (e: Throwable) {
+        LogUtil.warn("  全局TextView.setText Hook 失败: $e")
+    }
+
+    try {
+        val mgrClass = Class.forName("com.dragon.read.base.ssconfig.SsConfigMgr", false, classLoader)
+        ham(mgrClass, "getABValueJson", "downloadLimitAB") { chain ->
+            try {
+                val key = chain.getArg(0)?.toString()
+                if (key == DOWNLOAD_LIMIT_AB_KEY && downloadUnlimitEnabledNow()) {
+                    val json = customDownloadLimitJson()
+                    LogUtil.incr("downloadLimitABOverride")
+                    LogUtil.info("download limit override: SsConfigMgr.getABValueJson -> $json profile=${gNames.profileId}")
+                    return@ham json
+                }
+            } catch (e: Throwable) {
+                LogUtil.warn("download limit AB override failed: ${e.javaClass.simpleName}: ${e.message}")
+            }
+            chain.proceed()
+        }
+        LogUtil.info("  ✓ 下载数量限制 AB Hook SsConfigMgr.getABValueJson")
+    } catch (e: Throwable) {
+        LogUtil.warn("  下载数量限制 AB Hook 失败: $e")
+    }
+
+    if (pkg == TargetNames.OVERSEA_PACKAGE) try {
+        val svcClass = Class.forName(gNames.downloadConfigClass, false, classLoader)
+        for ((index, method) in svcClass.declaredMethods.filter { it.name == "A7" && it.parameterCount >= 1 }.withIndex()) {
+            module.hook(method).setId("downloadLimitOversea_$index")
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .intercept(Hooker { chain ->
+                    if (chain.getArg(0)?.toString() == DOWNLOAD_LIMIT_AB_KEY && downloadUnlimitEnabledNow()) {
+                        customDownloadLimitJson()
+                    } else chain.proceed()
+                })
+        }
+    } catch (_: Throwable) {}
+
+    try {
+        val downloadConfigClass = gNames.downloadConfigClass
+        if (downloadConfigClass.isBlank()) throw ClassNotFoundException("downloadConfigClass not resolved")
+        val configClass = Class.forName(downloadConfigClass, false, classLoader)
+        hac(configClass, "downloadLimitConfigCtor") { chain ->
+            val result = chain.proceed()
+            if (downloadUnlimitEnabledNow() && overwriteDownloadLimitObject(chain.thisObject)) {
+                LogUtil.incr("downloadLimitObjectOverride")
+                LogUtil.info("download limit override: $downloadConfigClass ctor a/b/c=${currentDownloadLimitValues()}")
+            }
+            result
+        }
+        try {
+            val serializerClass = Class.forName(downloadConfigClass + "\$a", false, classLoader)
+            ham(serializerClass, "deserialize", "downloadLimitDeserialize") { chain ->
+                val result = chain.proceed()
+                if (downloadUnlimitEnabledNow() && overwriteDownloadLimitObject(result)) {
+                    LogUtil.incr("downloadLimitDeserializeOverride")
+                    LogUtil.info("download limit override: ${downloadConfigClass}.deserialize a/b/c=${currentDownloadLimitValues()}")
+                }
+                result
+            }
+        } catch (_: Throwable) {}
+        LogUtil.info("  ✓ 下载数量限制对象 Hook $downloadConfigClass")
+    } catch (_: Throwable) {}
+
+    try { val c = Class.forName("com.dragon.read.component.biz.impl.BsGoldBoxServiceImpl", false, classLoader); ham(c, "tryAttach", "gb") { chain -> if (gMasterOn && gAdOn) null else chain.proceed() }; LogUtil.info("  ✓ goldBox") } catch (e: Exception) { LogUtil.warn("  BsGoldBoxServiceImpl 未找到") }
+    try { val c = Class.forName("com.bytedance.ug.sdk.novel.pendant.PlanPendantServiceImpl", false, classLoader); ham(c, "triggerEvent", "pd") { chain -> if (gMasterOn && gAdOn) null else chain.proceed() }; LogUtil.info("  ✓ pendant") } catch (e: Exception) { LogUtil.warn("  PlanPendantServiceImpl 未找到") }
+
+    try { var rc: Class<*>? = null; try { rc = Class.forName("com.dragon.read.component.biz.impl.bookmall.holder.video.VideoRedPacketHolder", false, classLoader) } catch (_: Exception) {}; if (rc != null) { hac(rc, "rp") { chain -> if (!gMasterOn || !gAdOn) chain.proceed() else { val r = chain.proceed(); try { val iv = chain.thisObject.javaClass.getField("itemView").get(chain.thisObject) as? View; iv?.visibility = View.GONE; iv?.layoutParams = ViewGroup.LayoutParams(0, 0) } catch (_: Exception) {}; r } }; LogUtil.info("  ✓ redPack") } } catch (e: Exception) { LogUtil.warn("redPack: $e") }
+
+    try { val c = Class.forName(gNames.shortHolder, false, classLoader); module.hook(Class.forName(if (gPkg == TargetNames.CN_PACKAGE) gNames.holderBaseS1 else gNames.shortHolder, false, classLoader).getDeclaredMethod(gNames.shortLandscapeMethod, Boolean::class.java)).setId("fb").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> if (!gMasterOn || !gControlOn || (gRestoreControlsOnPause && gVideoPaused)) chain.proceed() else try { if (chain.getArg(0) as? Boolean == true) { val na = (chain.args as Array<Any?>).copyOf(); na[0] = false; chain.proceed(na) } else chain.proceed() } catch (_: Exception) { chain.proceed() } }); LogUtil.info("  ✓ ${gNames.shortHolder}.${gNames.shortLandscapeMethod}") } catch (e: Exception) { LogUtil.warn("  ${gNames.shortHolder} 未找到") }
+
+    try {
+        val c = Class.forName("android.view.LayoutInflater", false, classLoader)
+        ham(c, "inflate", "inf") { chain ->
+            val result = chain.proceed()
+            if (result is ViewGroup && uiFeaturesEnabled()) enqueueUiRoot(result)
+            result
+        }
+        LogUtil.info("  ✓ inflate 事件合并")
+    } catch (e: Exception) { LogUtil.error("inflate", e) }
+
+    try {
+        val visibility = View::class.java.getDeclaredMethod("setVisibility", Int::class.javaPrimitiveType)
+        module.hook(visibility).setId("sv")
+            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+            .intercept(Hooker { chain ->
+                val view = chain.thisObject as? View ?: return@Hooker chain.proceed()
+                if (gInternalViewMutation.get() == true || !gMasterOn) {
+                    val result = chain.proceed()
+                    syncCnHomeVisibility(view)
+                    return@Hooker result
+                }
+                val requested = chain.getArg(0) as? Int ?: return@Hooker chain.proceed()
+                if (allowRightNativeBind(view)) return@Hooker chain.proceed()
+                val opacity = opacityControlForView(view)
+                val result = if (opacity != null && opacityEnabled(opacity)) {
+                    rememberViewState(view, requested)
+                    val args = chain.args.toTypedArray()
+                    args[0] = if (preserveOverseaHostVisibility(opacity, view)) requested else View.VISIBLE
+                    val result = chain.proceed(args)
+                    internalViewMutation { view.alpha = opacityValue(opacity) }
+                    LogUtil.incr("uiOpacityVisibilityIntercept")
+                    result
+                } else {
+                    synchronized(gSavedViewStates) { gSavedViewStates[view]?.visibility = requested }
+                    if (requested != View.VISIBLE && shouldShowPausedSeriesAction(view)) {
+                        val args = chain.args.toTypedArray()
+                        args[0] = View.VISIBLE
+                        return@Hooker chain.proceed(args)
+                    }
+                    val hidden = if (requested == View.VISIBLE) cachedUiVisibility(view) else null
+                    if (hidden != null) {
+                        rememberViewState(view, requested)
+                        recordInterceptedRightHide(view, hidden)
+                        val args = chain.args.toTypedArray()
+                        args[0] = hidden
+                        LogUtil.incr("uiVisibilityIntercept")
+                        chain.proceed(args)
+                    } else chain.proceed()
+                }
+                syncCnHomeVisibility(view)
+                result
+            })
+        LogUtil.info("  ✓ setVisibility 仅缓存目标拦截")
+    } catch (e: Throwable) { LogUtil.error("setVis", e) }
+
+    try {
+        val alphaMethod = View::class.java.getDeclaredMethod("setAlpha", java.lang.Float.TYPE)
+        module.hook(alphaMethod).setId("opacityAlpha")
+            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+            .intercept(Hooker { chain ->
+                if (gInternalViewMutation.get() == true || !gMasterOn) return@Hooker chain.proceed()
+                val view = chain.thisObject as? View ?: return@Hooker chain.proceed()
+                val control = opacityControlForView(view) ?: return@Hooker chain.proceed()
+                if (!opacityEnabled(control)) return@Hooker chain.proceed()
+                val args = chain.args.toTypedArray()
+                args[0] = opacityValue(control)
+                LogUtil.incr("uiOpacityAlphaIntercept")
+                chain.proceed(args)
+            })
+        LogUtil.info("  ✓ setAlpha 透明控件拦截")
+    } catch (e: Throwable) { LogUtil.error("setAlpha", e) }
+
+    try {
+        val method = ViewGroup::class.java.getDeclaredMethod(
+            "addView", View::class.java, Int::class.javaPrimitiveType, ViewGroup.LayoutParams::class.java,
+        )
+        module.hook(method).setId("uiLocalChildAdded")
+            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+            .intercept(Hooker { chain ->
+                val result = chain.proceed()
+                if (uiFeaturesEnabled() && Looper.myLooper() == Looper.getMainLooper()) {
+                    val parent = chain.thisObject as? View
+                    val child = chain.getArg(0) as? View
+                    if (gPlayerOn && isSeriesCornerSlot(parent)) {
+                        hideSeriesToolbarView(parent)
+                    } else if (gPlayerOn && isSeriesCornerSlot(child)) {
+                        hideSeriesToolbarView(child)
+                    } else if (child != null && isVideoEventView(parent)) {
+                        val strip = if (gPlayerOn && isOversea74332() &&
+                            (viewEntryName(child) == "bottom_bar_container" || viewEntryName(child) == "more_operation_view"))
+                            (parent?.parent as? View)?.takeIf { isOverseaEpisodeStrip(it) } else null
+                        val root = strip ?: child
+                        enqueueUiRoot(root)
+                        guardUiFirstDraw(root)
+                    }
+                }
+                result
+            })
+        LogUtil.info("  ✓ 视频局部 addView 事件")
+    } catch (e: Throwable) { LogUtil.warn("局部创建事件 Hook 失败: $e") }
+
+    try {
+        val adapter = Class.forName("androidx.recyclerview.widget.RecyclerView\$Adapter", false, classLoader)
+        val holder = Class.forName("androidx.recyclerview.widget.RecyclerView\$ViewHolder", false, classLoader)
+        val itemView = holder.getField("itemView")
+        val bind = adapter.getDeclaredMethod("bindViewHolder", holder, Int::class.javaPrimitiveType)
+        module.hook(bind).setId("uiVideoHolderBound")
+            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+            .intercept(Hooker { chain ->
+                val result = chain.proceed()
+                val instance = chain.getArg(0)
+                val root = instance?.let { itemView.get(it) as? View }
+                if (root != null && (chain.thisObject.javaClass.name.startsWith("com.dragon.read.component.shortvideo.") ||
+                        instance.javaClass.name.startsWith("com.dragon.read.component.shortvideo.") ||
+                        instance.javaClass.name == gNames.shortHolder || isVideoEventView(root))) onVideoViewBound(root)
+                result
+            })
+        LogUtil.info("  ✓ 视频 Holder 绑定后同步隐藏")
+    } catch (e: Throwable) { LogUtil.warn("视频绑定事件 Hook 失败: $e") }
+
+    try {
+        val recycler = Class.forName("androidx.recyclerview.widget.RecyclerView", false, classLoader)
+        module.hook(recycler.getDeclaredMethod("setScrollState", Int::class.javaPrimitiveType))
+            .setId("uiVideoScrollState")
+            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+            .intercept(Hooker { chain ->
+                val view = chain.thisObject as? View
+                val state = chain.getArg(0) as? Int
+                if (view != null && state != null) onVideoScroll(view, state)
+                chain.proceed()
+            })
+        module.hook(recycler.getDeclaredMethod("dispatchChildAttached", View::class.java))
+            .setId("uiVideoHolderAttached")
+            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+            .intercept(Hooker { chain ->
+                val result = chain.proceed()
+                val view = chain.thisObject as? View
+                if (isVideoEventView(view)) onVideoViewBound(chain.getArg(0) as? View)
+                result
+            })
+        LogUtil.info("  ✓ 视频滑动/附着事件")
+    } catch (e: Throwable) { LogUtil.warn("视频滑动事件 Hook 失败: $e") }
+
+    try { val c = Class.forName("androidx.swiperefreshlayout.widget.SwipeRefreshLayout", false, classLoader); module.hook(c.getDeclaredMethod("onInterceptTouchEvent", android.view.MotionEvent::class.java)).setId("sw").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> if (gMasterOn && gRefreshOff) false else chain.proceed() }); LogUtil.info("  ✓ swipe") } catch (e: Exception) { LogUtil.warn("  SwipeRefreshLayout 未找到") }
+
+    if (gNames.topZoneTouch.isNotBlank()) try { val c = Class.forName(gNames.topZoneTouch, false, classLoader); module.hook(c.getDeclaredMethod("onTouchEvent", android.view.MotionEvent::class.java)).setId("tz1").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> if (gMasterOn && gTopZoneOn && handleTopZoneEvent(chain.getArg(0) as? android.view.MotionEvent)) true else chain.proceed() }); LogUtil.info("  ✓ ${gNames.topZoneTouch}") } catch (e: Exception) { LogUtil.warn("  ${gNames.topZoneTouch} 未找到") }
+    try { val c = Class.forName("android.app.Activity", false, classLoader); module.hook(c.getDeclaredMethod("dispatchTouchEvent", android.view.MotionEvent::class.java)).setId("tz2").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> if (gMasterOn && gTopZoneOn && handleTopZoneEvent(chain.getArg(0) as? android.view.MotionEvent)) true else chain.proceed() }); LogUtil.info("  ✓ dispatchTouch") } catch (e: Exception) { LogUtil.error("tz2", e) }
+
+    try {
+        val uiUtils = Class.forName("com.bytedance.common.utility.UIUtils", false, classLoader)
+        ham(uiUtils, "updateLayoutMargin", "uMargin") { chain ->
+            val result = chain.proceed()
+            try {
+                val view = chain.getArg(0) as? View
+                val mainThread = Looper.myLooper() == Looper.getMainLooper()
+                if (isAdaptedHomePager(view) && (mainThread || isCnPlayerLayout())) {
+                    if (mainThread) {
+                        val bottom = chain.getArg(4) as? Int
+                        syncHomeTabReserve(view!!, bottom?.takeIf { if (isCnPlayerLayout()) it != -3 else it >= 0 })
+                    }
+                    return@ham result
+                }
+                if (view != null && gMasterOn && (gControlOn || gPlayerOn) &&
+                    !(gControlOn && opacityEnabled(OpacityControl.BASIC)) &&
+                    !(gPlayerOn && opacityEnabled(OpacityControl.PLAYER))) {
+                    val cls = view.javaClass.name
+                    val idHit = gPkg == TargetNames.CN_PACKAGE && viewEntryName(view) == "kr9"
+                    if (idHit || (!isOversea74332() && cls.contains("SingleViewPager2Container"))) {
+                        val lp = view.layoutParams as? ViewGroup.MarginLayoutParams
+                        if (lp != null && lp.bottomMargin != 0) {
+                            val before = lp.bottomMargin
+
+                            if (before > gOriginalKpvBottomMarginPx) gOriginalKpvBottomMarginPx = before
+                            if (!(gRestoreControlsOnPause && gVideoPaused)) {
+                                rememberNativePagerLayout(view)
+                                lp.bottomMargin = 0
+                                view.layoutParams = lp
+                                view.requestLayout()
+                                LogUtil.info("底部预留 margin 已清零(源头) | id=${viewEntryName(view)} cls=$cls | $before -> 0")
+                            }
+                            LogUtil.incr("kpvMarginReclaim")
+                        }
+                    }
+                }
+            } catch (_: Throwable) {}
+            result
+        }
+        LogUtil.info("  ✓ updateLayoutMargin(底部预留源头拦截)")
+
+        ham(uiUtils, "updateLayout", "uLayout") { chain ->
+            val result = chain.proceed()
+            try {
+                val view = chain.getArg(0) as? View
+                if (view != null && gMasterOn && (gControlOn || gPlayerOn) &&
+                    !(gControlOn && opacityEnabled(OpacityControl.BASIC)) &&
+                    !(gPlayerOn && opacityEnabled(OpacityControl.PLAYER)) &&
+                    viewEntryName(view) == (if (gPkg == TargetNames.CN_PACKAGE) "arv" else "bottom_tab_mask") && view.visibility != View.GONE) {
+                    rememberViewState(view)
+                    setModuleVisibility(view, View.GONE)
+                    view.requestLayout()
+                    LogUtil.info("底部遮罩残条已 GONE(源头) | h=${view.height}px")
+                    LogUtil.incr("arcResidueGone")
+                }
+            } catch (_: Throwable) {}
+            result
+        }
+        LogUtil.info("  ✓ updateLayout(底部遮罩残条源头拦截)")
+    } catch (e: Exception) { LogUtil.warn("  UIUtils hook 未找到: $e") }
+
+    try {
+        val depend = Class.forName("com.dragon.read.component.NsCommonDependImpl", false, classLoader)
+        val methods = depend.declaredMethods.filter { it.name == "getMainBottomHeight" }
+        var hooked = 0
+        for (m in methods) {
+            try {
+                module.hook(m).setId("mainBH_$hooked").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain ->
+                    val r = chain.proceed()
+
+                    val ri = (r as? Int) ?: 0
+                    if (isCnHomeHeightRequest()) return@Hooker r
+                    if (ri > gOriginalMainBottomHeightPx) gOriginalMainBottomHeightPx = ri
+
+                    val collapseBottom = gMasterOn && gControlOn &&
+                        !(gRestoreControlsOnPause && gVideoPaused) && !opacityEnabled(OpacityControl.BASIC)
+                    if (collapseBottom && !isOversea74332()) 0 else ri
+                })
+                hooked++
+            } catch (_: Exception) {}
+        }
+        if (hooked > 0) LogUtil.info("  ✓ getMainBottomHeight -> 0（仅受首页基础控件隐藏控制，共 $hooked 处）")
+    } catch (e: Exception) { LogUtil.warn("  NsCommonDependImpl hook 失败: $e") }
+}
+
+internal fun Hooks.installDemoHooksInternal(module: MainHook, classLoader: ClassLoader) {
+    LogUtil.info("demo")
+    try { val c = Class.forName("xyz.kejiyu.hongguo.MainActivity", false, classLoader); module.hook(c.getMethod("onCreate", android.os.Bundle::class.java)).setPriority(XposedInterface.PRIORITY_DEFAULT).setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).setId("dm").intercept(Hooker { chain -> chain.proceed() }); LogUtil.info("demo ok") } catch (e: Exception) { LogUtil.error("demo", e) }
+}
+
+internal fun Hooks.installFeedHooks(module: MainHook, classLoader: ClassLoader, pkg: String) {
+    fun ham(clazz: Class<*>, methodName: String, hookId: String, block: (XposedInterface.Chain) -> Any?) {
+        clazz.declaredMethods.filter { it.name == methodName }.forEachIndexed { i, m ->
+            try {
+                module.hook(m).setId("${hookId}_$i").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> block(chain) })
+            } catch (_: Exception) {}
+        }
+    }
+    fun hac(clazz: Class<*>, hookId: String, block: (XposedInterface.Chain) -> Any?) {
+        clazz.declaredConstructors.forEachIndexed { i, c ->
+            try {
+                module.hook(c).setId("${hookId}_$i").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> block(chain) })
+            } catch (_: Exception) {}
+        }
+    }
+
+    if (pkg == TargetNames.CN_PACKAGE || pkg == TargetNames.OVERSEA_PACKAGE) {
+        try {
+            val mainClazz = Class.forName("com.dragon.read.pages.main.MainFragmentActivity", false, classLoader)
+            val nativeMethods = if (pkg == TargetNames.OVERSEA_PACKAGE) {
+                listOf("onCreate", "B2", "N1", "f1", "j2")
+            } else {
+                listOf("onCreate", "onResume", "onWindowFocusChanged")
+            }
+            for ((index, methodName) in nativeMethods.withIndex()) {
+                ham(mainClazz, methodName, "nativeBottomFrame_${pkg.hashCode()}_$index") { chain ->
+                    val act = chain.thisObject as? Activity
+                    val result = chain.proceed()
+                    if (act != null && gMasterOn && gControlOn && !(gRestoreControlsOnPause && gVideoPaused)) {
+                        mainHandler.post { enforceNativeMainBottomHidden(act) }
+                    }
+                    result
+                }
+            }
+            LogUtil.info("  ✓ native MainFragmentActivity BottomTabFrameLayout | pkg=$pkg")
+        } catch (e: Throwable) {
+            LogUtil.warn("  native BottomTabFrameLayout Hook 未命中 | pkg=$pkg: $e")
+        }
+
+        try {
+            val bottomFrameClazz = Class.forName("com.dragon.read.widget.BottomTabFrameLayout", false, classLoader)
+            ham(bottomFrameClazz, "setBottomTabBackground", "nativeBottomBackground_${pkg.hashCode()}") { chain ->
+                val frame = chain.thisObject as? View
+                val result = chain.proceed()
+                if (gMasterOn && gControlOn && !(gRestoreControlsOnPause && gVideoPaused)) {
+                    updateNativeNavBarRestoreColor(gCurrentActivity)
+                    collapseNativeMainBottomFrame(frame)
+                    applyBottomEdgeToEdge(gCurrentActivity, gNavBarOff)
+                }
+                result
+            }
+            LogUtil.info("  ✓ BottomTabFrameLayout.setBottomTabBackground/windowNavColor | pkg=$pkg")
+        } catch (e: Throwable) {
+            LogUtil.warn("  BottomTabFrameLayout 背景 Hook 未命中 | pkg=$pkg: $e")
+        }
+
+        try {
+            val maskClassName = gNames.feedTabMaskClass
+            val maskMethodName = gNames.feedTabMaskMethod
+            val maskIdName = if (pkg == TargetNames.OVERSEA_PACKAGE) "bottom_tab_mask" else "arv"
+            if (maskClassName.isBlank() || maskMethodName.isBlank()) throw NoSuchMethodException("feedTabMask not resolved")
+            val maskController = Class.forName(maskClassName, false, classLoader)
+            val bind = maskController.getDeclaredMethod(maskMethodName, View::class.java)
+            module.hook(bind).setId("videoFeedTabBottomMask_${pkg.hashCode()}")
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .intercept(Hooker { chain ->
+                    val root = try { chain.getArg(0) as? View } catch (_: Throwable) { null }
+                    val result = chain.proceed()
+                    if (gMasterOn && gControlOn && !(gRestoreControlsOnPause && gVideoPaused)) {
+                        try {
+
+                            val controllerMask = findFieldValue(chain.thisObject, "h") as? View
+                            val byId = if (root != null) {
+                                val id = root.resources.getIdentifier(maskIdName, "id", gPkg)
+                                if (id != 0) root.findViewById<View>(id) else null
+                            } else null
+                            collapseNativeVideoFeedBottomMask(controllerMask ?: byId)
+                            enforceNativeMainBottomHidden(gCurrentActivity)
+                        } catch (_: Throwable) {}
+                    }
+                    result
+                })
+            LogUtil.info("  ✓ VideoFeedTabBottomMask $maskClassName.$maskMethodName | id=$maskIdName")
+        } catch (e: Throwable) {
+            LogUtil.warn("  VideoFeedTabBottomMask Hook 未命中 | pkg=$pkg: $e")
+        }
+
+        try {
+            val feedClazz = Class.forName(
+                "com.dragon.read.component.shortvideo.impl.feedtab.VideoFeedTabFragmentImpl",
+                false,
+                classLoader,
+            )
+            val layoutMethod = gNames.feedTabLayoutMethod
+            if (layoutMethod.isBlank()) throw NoSuchMethodException("feedTabLayoutMethod not resolved")
+            ham(feedClazz, layoutMethod, "feedViewportBottomMargin_${pkg.hashCode()}") { chain ->
+                val root = try { chain.getArg(0) as? View } catch (_: Throwable) { null }
+                val result = chain.proceed()
+                if (gMasterOn && gControlOn && !(gRestoreControlsOnPause && gVideoPaused)) {
+                    mainHandler.post { reclaimFeedViewportBottomMargin(root) }
+                }
+                result
+            }
+
+            ham(feedClazz, "onConfigurationChanged", "feedViewportConfig_${pkg.hashCode()}") { chain ->
+                val result = chain.proceed()
+                if (gMasterOn && gControlOn && !(gRestoreControlsOnPause && gVideoPaused)) {
+                    val root = try { gCurrentActivity?.window?.decorView } catch (_: Throwable) { null }
+                    for (delay in longArrayOf(0L, 24L, 90L, 180L)) {
+                        mainHandler.postDelayed({
+                            if (gMasterOn && gControlOn && !(gRestoreControlsOnPause && gVideoPaused)) {
+                                reclaimFeedViewportBottomMargin(root)
+                                enforceKnownFeedViewportBottomMargin()
+                            }
+                        }, delay)
+                    }
+                }
+                result
+            }
+            LogUtil.info("  ✓ VideoFeedTabFragmentImpl.$layoutMethod(View) bottomMargin=0 | pkg=$pkg")
+        } catch (e: Throwable) {
+            LogUtil.warn("  VideoFeedTabFragmentImpl bottomMargin Hook 未命中 | pkg=$pkg: $e")
+        }
+
+
+    }
+}
+
+internal enum class RightControlKind { AUTHOR, LIKE, COMMENT, FAVORITE, SHARE, RELATED }
+internal data class SavedViewState(var visibility: Int, val alpha: Float)
+internal data class PauseForcedState(
+    val visibility: Int,
+    val alpha: Float,
+    val translationX: Float,
+    val translationY: Float,
+    val nativeVisibility: Int,
+    val nativeAlpha: Float,
+)
+internal data class SavedBottomLayoutState(
+    val width: Int,
+    val height: Int,
+    val paddingLeft: Int,
+    val paddingTop: Int,
+    val paddingRight: Int,
+    val paddingBottom: Int,
+    val marginLeft: Int?,
+    val marginTop: Int?,
+    val marginRight: Int?,
+    val marginBottom: Int?,
+    val bottomToTop: Int?,
+    val bottomToBottom: Int?,
+    val goneBottomMargin: Int?,
+)
+internal data class ShortVideoHolderState(
+    val ref: java.lang.ref.WeakReference<Any>,
+    var playbackState: Int,
+    var updatedAt: Long,
+)
+internal data class PanelPalette(
+    val page: Int,
+    val surface: Int,
+    val surfaceAlt: Int,
+    val text: Int,
+    val textSecondary: Int,
+    val accent: Int,
+    val accentSoft: Int,
+    val divider: Int,
+    val switchOffThumb: Int,
+    val switchOffTrack: Int,
+    val switchOnTrack: Int,
+)
+internal data class NativeSettingsSpec(
+    val listMethods: Set<String>,
+    val itemClass: String,
+    val clickClass: String,
+    val checkedClass: String?,
+    val style: String,
+    val callbackClass: String,
+    val callbackMethod: String,
+)
 
 object Hooks {
 
-    private var gPrefs: SharedPreferences? = null
+    internal var gPrefs: SharedPreferences? = null
 
-    private var gMasterOn = false
-    private var gStatusOn = false
-    private var gControlOn = false
-    private var gPlayerOn = false
-    private var gAdOn = false
-    private var gRefreshOff = false
-    private var gTopZoneOn = false
-    private var gNavBarOff = false
-    private var gProgressOff = false
-    private var gRestoreControlsOnPause = false
-    private var gVipOn = false
-    private var gVipIconOn = false
-    private var gMaxQualityOn = false
+    internal var gMasterOn = false
+    internal var gStatusOn = false
+    internal var gControlOn = false
+    internal var gRightAuthorOn = false
+    internal var gRightLikeOn = false
+    internal var gRightCommentOn = false
+    internal var gRightFavoriteOn = false
+    internal var gRightShareOn = false
+    internal var gRightRelatedOn = false
+    internal var gHomeTabsOn = false
+    internal var gHomeMenuOn = false
+    internal var gHomeSearchOn = false
+    internal var gVideoInfoOn = false
+    internal var gPlayerOn = false
+    internal var gAdOn = false
+    internal var gRefreshOff = false
+    internal var gTopZoneOn = false
+    internal var gNavBarOff = false
+    internal var gProgressOff = false
+    internal var gRestoreControlsOnPause = false
+    internal var gVipOn = false
+    internal var gVipIconOn = false
+    internal var gMaxQualityOn = false
+    internal var gHideQualityNoticeOn = false
+    @Volatile internal var gLastQualityNoticeResolution = ""
+    internal const val HIDE_QUALITY_NOTICE_PREF = "hide_quality_notice"
 
-    private var gDefaultSpeedOn = false
-    private var gDefaultSpeed = 1.0f
-    private const val DEFAULT_SPEED_PREF = "default_speed"
-    private const val DEFAULT_SPEED_VALUE_PREF = "default_speed_value"
-    private val DEFAULT_SPEED_OPTIONS = floatArrayOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 3.0f)
-    private var gDoubleTapCommentOn = false
+    internal var gDefaultSpeedOn = false
+    internal var gDefaultSpeed = 1.0f
+    @Volatile internal var gManualSpeedPriority = false
+    internal const val MANUAL_SPEED_PRIORITY_PREF = "manual_speed_priority"
+    private val gNativeSpeedScope = object : ThreadLocal<Int>() {
+        override fun initialValue(): Int = 0
+    }
+    private val gManualSpeedControllers = java.util.Collections.synchronizedMap(java.util.WeakHashMap<Any, String>())
+    private val gSpeedMediaMethods = java.util.concurrent.ConcurrentHashMap<Class<*>, Method>()
+    internal const val DEFAULT_SPEED_PREF = "default_speed"
+    internal const val DEFAULT_SPEED_VALUE_PREF = "default_speed_value"
+    internal val DEFAULT_SPEED_OPTIONS = floatArrayOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 3.0f)
+    internal var gDoubleTapCommentOn = false
 
-    private var gOledProtectOn = false
+    internal const val RIGHT_CONTROL_SPLIT_PREF = "right_controls_split_v1"
+    internal const val RIGHT_AUTHOR_PREF = "right_author_hide"
+    internal const val RIGHT_LIKE_PREF = "right_like_hide"
+    internal const val RIGHT_COMMENT_PREF = "right_comment_hide"
+    internal const val RIGHT_FAVORITE_PREF = "right_favorite_hide"
+    internal const val RIGHT_SHARE_PREF = "right_share_hide"
+    internal const val RIGHT_RELATED_PREF = "right_related_hide"
+    internal const val HOME_TABS_PREF = "home_tabs_hide"
+    internal const val HOME_MENU_PREF = "home_menu_hide"
+    internal const val HOME_SEARCH_PREF = "home_search_hide"
+    internal const val VIDEO_INFO_PREF = "video_info_hide"
 
-    private var gNotificationMenuOn = false
+    internal var gOledProtectOn = false
 
-    private var gDownloadLimitUnlimitOn = false
-    private const val DOWNLOAD_LIMIT_PREF = "download_limit_unlimit"
-    private const val DOWNLOAD_LIMIT_EPISODE_PREF = "download_limit_one_day_episode"
-    private const val DOWNLOAD_LIMIT_SERIES_PREF = "download_limit_one_day_series"
-    private const val DOWNLOAD_LIMIT_TOTAL_PREF = "download_limit_total_series"
-    private const val DOWNLOAD_LIMIT_AB_KEY = "video_download_limit_expansion_v711"
-    private const val DOWNLOAD_LIMIT_DEFAULT_VALUE = 99999
-    private var gDownloadOneDayEpisode = DOWNLOAD_LIMIT_DEFAULT_VALUE
-    private var gDownloadOneDaySeries = DOWNLOAD_LIMIT_DEFAULT_VALUE
-    private var gDownloadTotalSeries = DOWNLOAD_LIMIT_DEFAULT_VALUE
-    @Volatile private var gVideoPaused = false
+    internal var gNotificationMenuOn = false
+    @Volatile internal var gRecoverySafetyDialogShowing = false
+    @Volatile internal var gRecoverySafetyWarningIgnored = false
+    @Volatile internal var gRecoverySafetyStartupCheckScheduled = false
+    @Volatile internal var gRecoverySafetyStartupCheckDone = false
+    @Volatile internal var gRecoverySafetyStartedActivityCount = 0
+    @Volatile internal var gRecoverySafetyAppBackgrounded = true
+    @Volatile internal var gTargetUpdatePromptShowing = false
+    @Volatile internal var gTargetUpdatePromptVersion = ""
+    internal val gTargetUpdatePromptedVersions: MutableSet<String> =
+        java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
 
-    private val gEngineMaxResolution = java.util.Collections.synchronizedMap(
+    internal var gDownloadLimitUnlimitOn = false
+    internal const val DOWNLOAD_LIMIT_PREF = "download_limit_unlimit"
+    internal const val DOWNLOAD_LIMIT_EPISODE_PREF = "download_limit_one_day_episode"
+    internal const val DOWNLOAD_LIMIT_SERIES_PREF = "download_limit_one_day_series"
+    internal const val DOWNLOAD_LIMIT_TOTAL_PREF = "download_limit_total_series"
+    internal const val DOWNLOAD_LIMIT_AB_KEY = "video_download_limit_expansion_v711"
+    internal const val DOWNLOAD_LIMIT_DEFAULT_VALUE = 99999
+    internal var gDownloadOneDayEpisode = DOWNLOAD_LIMIT_DEFAULT_VALUE
+    internal var gDownloadOneDaySeries = DOWNLOAD_LIMIT_DEFAULT_VALUE
+    internal var gDownloadTotalSeries = DOWNLOAD_LIMIT_DEFAULT_VALUE
+    @Volatile internal var gVideoPaused = false
+
+    internal val gEngineMaxResolution = java.util.Collections.synchronizedMap(
         java.util.WeakHashMap<Any, Any>()
     )
 
-    private val gControllerMaxResolution = java.util.Collections.synchronizedMap(
+    internal val gControllerMaxResolution = java.util.Collections.synchronizedMap(
         java.util.WeakHashMap<Any, Any>()
     )
 
-    private val gKnownPercentSpeedPlayers = java.util.Collections.synchronizedMap(
+    internal val gKnownPercentSpeedPlayers = java.util.Collections.synchronizedMap(
         java.util.WeakHashMap<Any, Boolean>()
     )
-    private val gKnownFloatSpeedPlayers = java.util.Collections.synchronizedMap(
+    internal val gKnownFloatSpeedPlayers = java.util.Collections.synchronizedMap(
+        java.util.WeakHashMap<Any, Boolean>()
+    )
+    internal val gKnownSpeedControllers = java.util.Collections.synchronizedMap(
+        java.util.WeakHashMap<Any, Boolean>()
+    )
+    internal val gKnownSpeedLayouts = java.util.Collections.synchronizedMap(
         java.util.WeakHashMap<Any, Boolean>()
     )
 
-    private val gRightViewAgencies = mutableListOf<java.lang.ref.WeakReference<Any>>()
-    @Volatile private var gLastDoubleTapCommentAt = 0L
+    internal val gRightViewAgencies = mutableListOf<java.lang.ref.WeakReference<Any>>()
+    internal val gKnownRightControlViews = java.util.Collections.synchronizedMap(
+        java.util.WeakHashMap<View, RightControlKind>()
+    )
+    internal val gKnownRightRoots = java.util.Collections.synchronizedMap(
+        java.util.WeakHashMap<View, Boolean>()
+    )
+    @Volatile internal var gLastRightControlRefreshAt = 0L
+    @Volatile internal var gLastDoubleTapCommentAt = 0L
+    @Volatile internal var gCommentDialogClosedAt = 0L
+    @Volatile internal var gRightControlGesture = false
+    @Volatile internal var gLastManualTapAt = 0L
+    @Volatile internal var gLastManualTapX = 0f
+    @Volatile internal var gLastManualTapY = 0f
+    @Volatile internal var gCommentDialogShowing = false
+    internal val gCommentOpenInFlight = AtomicBoolean(false)
+    internal var gActiveCommentDialog: java.lang.ref.WeakReference<android.app.Dialog>? = null
+    @Volatile internal var gCommentLayoutFreezeUntil = 0L
 
-    @Volatile private var gSuppressDoubleTapLikeUntil = 0L
+    @Volatile internal var gSuppressDoubleTapLikeUntil = 0L
+    @Volatile internal var gResidualTapPauseMuteUntil = 0L
 
-    private val gForcedShortMaskVisibility = java.util.Collections.synchronizedMap(
+    internal val gForcedShortMaskVisibility = java.util.Collections.synchronizedMap(
         java.util.WeakHashMap<View, Int>()
     )
 
-    private data class SavedViewState(var visibility: Int, val alpha: Float)
-    private val gSavedViewStates = java.util.Collections.synchronizedMap(
+    internal val gSavedViewStates = java.util.Collections.synchronizedMap(
         java.util.WeakHashMap<View, SavedViewState>()
     )
 
-    private data class PauseForcedState(
-        val visibility: Int,
-        val alpha: Float,
-        val translationX: Float,
-        val translationY: Float,
-    )
-    private val gPauseForcedStates = java.util.Collections.synchronizedMap(
+    internal val gPauseForcedStates = java.util.Collections.synchronizedMap(
         java.util.WeakHashMap<View, PauseForcedState>()
     )
 
-    private val gCleanMaskViews = java.util.Collections.synchronizedMap(
+    internal val gCleanMaskViews = java.util.Collections.synchronizedMap(
         java.util.WeakHashMap<View, Boolean>()
     )
-    private val gInternalViewMutation = object : ThreadLocal<Boolean>() {
+    internal val gKnownQualityNoticeViews = java.util.Collections.synchronizedMap(
+        java.util.WeakHashMap<View, Boolean>()
+    )
+    internal val gQualityNoticeInlineViews = java.util.Collections.synchronizedMap(
+        java.util.WeakHashMap<View, Boolean>()
+    )
+    internal val gInternalViewMutation = object : ThreadLocal<Boolean>() {
         override fun initialValue(): Boolean = false
     }
 
-    private val gInsideFeedBottomMarginWrite = object : ThreadLocal<Boolean>() {
-        override fun initialValue(): Boolean = false
-    }
-
-    private val gSavedTopMargins = java.util.Collections.synchronizedMap(
+    internal val gSavedTopMargins = java.util.Collections.synchronizedMap(
         java.util.WeakHashMap<View, Int>()
     )
 
-    private data class SavedBottomLayoutState(
-        val width: Int,
-        val height: Int,
-        val paddingLeft: Int,
-        val paddingTop: Int,
-        val paddingRight: Int,
-        val paddingBottom: Int,
-        val marginLeft: Int?,
-        val marginTop: Int?,
-        val marginRight: Int?,
-        val marginBottom: Int?,
-        val bottomToTop: Int?,
-        val bottomToBottom: Int?,
-        val goneBottomMargin: Int?,
-    )
-    private val gSavedBottomLayoutStates = java.util.Collections.synchronizedMap(
+    internal val gSavedBottomLayoutStates = java.util.Collections.synchronizedMap(
         java.util.WeakHashMap<View, SavedBottomLayoutState>()
     )
 
-    private val gSeriesGuardedViews = java.util.Collections.synchronizedMap(
+    internal val gSeriesGuardedViews = java.util.Collections.synchronizedMap(
         java.util.WeakHashMap<View, Boolean>()
     )
 
-    private val gKnownSeriesToolbars = java.util.Collections.synchronizedMap(
+    internal val gKnownSeriesToolbars = java.util.Collections.synchronizedMap(
         java.util.WeakHashMap<View, Int>()
     )
 
-    private val gKnownRefreshAccessoryViews = java.util.Collections.synchronizedMap(
+    internal val gSeriesKindLoggedViews: MutableSet<View> =
+        java.util.Collections.newSetFromMap(java.util.WeakHashMap<View, Boolean>())
+
+    internal val gWatchPlayerPaddingReserves = java.util.Collections.synchronizedMap(
+        java.util.WeakHashMap<View, Int>()
+    )
+    internal val gWatchPlayerRatioReserves = java.util.Collections.synchronizedMap(
+        java.util.WeakHashMap<View, String>()
+    )
+    internal val gWatchPlayerHeightReserves = java.util.Collections.synchronizedMap(
+        java.util.WeakHashMap<View, Int>()
+    )
+    internal val gWatchPlayerBottomToBottomReserves = java.util.Collections.synchronizedMap(
+        java.util.WeakHashMap<View, Int>()
+    )
+
+    internal val gPlayerChainDumped: MutableSet<View> =
+        java.util.Collections.newSetFromMap(java.util.WeakHashMap<View, Boolean>())
+
+    private val WATCH_PLAYER_CLASSES = setOf(
+        "com.ss.android.videoshop.mediaview.LayerHostMediaLayout",
+        "com.ss.android.videoshop.mediaview.SimpleMediaView",
+        "com.dragon.read.video.BaseVideoView",
+        "com.dragon.read.novelvideo.SimpleVideoView"
+    )
+
+    private fun isWatchPlayerNode(v: View?): Boolean {
+        if (v == null) return false
+        val cls = try { v.javaClass.name } catch (_: Throwable) { return false }
+        return cls in WATCH_PLAYER_CLASSES || cls == gNames.playbackState
+    }
+
+    internal val gKnownRefreshAccessoryViews = java.util.Collections.synchronizedMap(
+        java.util.WeakHashMap<View, Boolean>()
+    )
+    internal val gKnownHomeTabViews = java.util.Collections.synchronizedMap(
+        java.util.WeakHashMap<View, Boolean>()
+    )
+    internal val gKnownHomeMenuViews = java.util.Collections.synchronizedMap(
+        java.util.WeakHashMap<View, Boolean>()
+    )
+    internal val gKnownHomeSearchViews = java.util.Collections.synchronizedMap(
+        java.util.WeakHashMap<View, Boolean>()
+    )
+    internal val gKnownVideoInfoViews = java.util.Collections.synchronizedMap(
         java.util.WeakHashMap<View, Boolean>()
     )
 
-    private val gKnownMainBottomNavViews = java.util.Collections.synchronizedMap(
+    internal val gKnownMainBottomNavViews = java.util.Collections.synchronizedMap(
         java.util.WeakHashMap<View, Boolean>()
     )
 
-    private val gKnownFullSeriesEntryViews = java.util.Collections.synchronizedMap(
+    internal val gKnownFullSeriesEntryViews = java.util.Collections.synchronizedMap(
         java.util.WeakHashMap<View, Boolean>()
     )
 
-    private val gKnownBottomBackdropViews = java.util.Collections.synchronizedMap(
+    internal val gKnownFeedSeriesEntryViews = java.util.Collections.synchronizedMap(
         java.util.WeakHashMap<View, Boolean>()
     )
 
-    private val gSavedNativeNavBarColors = java.util.Collections.synchronizedMap(
+    internal var gOriginalMainBottomHeightPx = 0
+
+    internal var gOriginalKpvBottomMarginPx = 0
+
+    @Volatile internal var gLastPauseLineDumpAt = 0L
+
+    internal val gKnownBottomBackdropViews = java.util.Collections.synchronizedMap(
+        java.util.WeakHashMap<View, Boolean>()
+    )
+
+    internal val gSavedNativeNavBarColors = java.util.Collections.synchronizedMap(
         java.util.WeakHashMap<Activity, Int>()
     )
 
-    private val gFeedViewportNativeBottomMargins = java.util.Collections.synchronizedMap(
+    internal val gFeedViewportNativeBottomMargins = java.util.Collections.synchronizedMap(
         java.util.WeakHashMap<View, Int>()
     )
-    private val gKnownFeedViewportViews = java.util.Collections.synchronizedMap(
+    internal val gKnownFeedViewportViews = java.util.Collections.synchronizedMap(
         java.util.WeakHashMap<View, Boolean>()
     )
 
-    private val gVideoToolbarLayers = mutableListOf<java.lang.ref.WeakReference<Any>>()
-    private val gToolbarBaseLayers = mutableListOf<java.lang.ref.WeakReference<Any>>()
-    private data class ShortVideoHolderState(
-        val ref: java.lang.ref.WeakReference<Any>,
-        var playbackState: Int,
-        var updatedAt: Long,
-    )
-    private val gShortVideoHolders = mutableListOf<ShortVideoHolderState>()
-    private val gShortSeriesFragments =
+    internal val gVideoToolbarLayers = mutableListOf<java.lang.ref.WeakReference<Any>>()
+    internal val gToolbarBaseLayers = mutableListOf<java.lang.ref.WeakReference<Any>>()
+    internal val gShortVideoHolders = mutableListOf<ShortVideoHolderState>()
+    internal val gShortSeriesFragments =
         mutableListOf<java.lang.ref.WeakReference<Any>>()
-    private val gCnHomeFragments =
+    internal val gCnHomeFragments =
         mutableListOf<java.lang.ref.WeakReference<Any>>()
-    private var gLastVideoStateAt = 0L
-    private var gLastVideoStateReason = "init"
-    private var gLastWindowedMode: Boolean? = null
+    internal var gLastVideoStateAt = 0L
+    internal var gLastVideoStateReason = "init"
+    @Volatile internal var gLastHeavyRestoreAt = 0L
+    internal val gShortControlsUnsupported = java.util.Collections.synchronizedSet(HashSet<String>())
+    internal val gCleanManagerUnsupported = java.util.Collections.synchronizedSet(HashSet<String>())
+    internal var gLastWindowedMode: Boolean? = null
 
-    private var gReceiverRegistered = false
-    private var gCurrentActivity: Activity? = null
+    internal var gReceiverRegistered = false
+    internal var gCurrentActivity: Activity? = null
 
-    private val gTargetIdSet = mutableSetOf<Int>()
-    private val gProgressIdSet = mutableSetOf<Int>()
-    private val gPauseRestoreIdSet = mutableSetOf<Int>()
-    private val hideClasses: List<String> get() = listOf(gNames.hideView1, gNames.hideView2).filter { it.isNotBlank() }
-    @Volatile private var gNames: TargetNames.Names = TargetNames.CN
-    @Volatile private var gPkg = TargetNames.CN_PACKAGE
-    @Volatile private var gTargetVersionName = "未知"
-    @Volatile private var gTargetVersionCode = -1L
+    internal val gTargetIdSet = mutableSetOf<Int>()
+    internal val gRightContainerIdSet = mutableSetOf<Int>()
+    internal val gProgressIdSet = mutableSetOf<Int>()
+    internal val gPauseRestoreIdSet = mutableSetOf<Int>()
+    internal val gPlayerToolbarIdSet = mutableSetOf<Int>()
+    internal val hideClasses: List<String> get() = listOf(gNames.hideView1, gNames.hideView2).filter { it.isNotBlank() }
+    @Volatile internal var gNames: TargetNames.Names = TargetNames.CN
+    @Volatile internal var gPkg = TargetNames.CN_PACKAGE
+    @Volatile internal var gTargetVersionName = "未知"
+    @Volatile internal var gTargetVersionCode = -1L
 
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private var appCtx: Context? = null
-    private var gIsNight = false
-    private var gSettingsActivity: Activity? = null
-    private val gKejiyuBtnTag = "KEJIYU_BTN_TAG"
-    private val gKejiyuSettingsWrapperTag = "KEJIYU_SETTINGS_WRAPPER_TAG"
+    internal val mainHandler = Handler(Looper.getMainLooper())
+    internal var appCtx: Context? = null
+    internal var gIsNight = false
+    internal var gSettingsActivity: Activity? = null
+    internal val gKejiyuBtnTag = "KEJIYU_BTN_TAG"
+    internal val gKejiyuSettingsWrapperTag = "KEJIYU_SETTINGS_WRAPPER_TAG"
 
-    private var gTopZoneTracking = false
-    private var gTopZoneActive = false
-    private var gTopZoneStartY = 0f
-    private const val TOP_ZONE_HEIGHT = 250
+    internal var gTopZoneTracking = false
+    internal var gTopZoneActive = false
+    internal var gTopZoneStartY = 0f
+    internal const val TOP_ZONE_HEIGHT = 250
 
-    private val seedIds = intArrayOf(
-        0x7F0B03E3, 0x7F0B071E, 0x7F0B0412,
-        0x7F0B0BCB, 0x7F0A00D2, 0x7F0B0C6A,
-    )
+    internal fun refreshRuntimeContext(ctx: Context) {
+        val context = ctx.applicationContext ?: ctx
+        if (context.packageName != gPkg) return
+        appCtx = context
+        if (gTargetVersionCode >= 0L && gTargetVersionName.isNotBlank() && gTargetVersionName != "未知") return
+        try {
+            @Suppress("DEPRECATION")
+            val info = context.packageManager.getPackageInfo(gPkg, 0)
+            val version = info.versionName?.trim()?.substringBefore(' ')
+            if (!version.isNullOrEmpty()) {
+                gTargetVersionName = version
+                gTargetVersionCode = info.longVersionCode
+                LogUtil.info("运行上下文就绪 | target=$gPkg | version=$version | code=$gTargetVersionCode")
+            }
+        } catch (e: Throwable) {
+            LogUtil.debug("启动版本读取暂未就绪: ${e.javaClass.simpleName}")
+        }
+    }
 
-    private fun initPrefs(ctx: Context) {
+    internal fun scheduleStartupUiApply(activity: Activity) {
+        if (activity.packageName != gPkg || activity.isFinishing || activity.isDestroyed) return
+        initPrefs(activity.applicationContext)
+        gCurrentActivity = activity
+        startPeriodicScan()
+        requestUiRefresh()
+    }
+
+    @Synchronized
+    internal fun initPrefs(ctx: Context) {
+        refreshRuntimeContext(ctx)
         if (gPrefs == null) {
-            gPrefs = ctx.getSharedPreferences("lspilot_kejiyu", 0)
+            gPrefs = ctx.getSharedPreferences("kejiyu", 0)
+            ControlOpacityStore.load(gPrefs!!)
 
             gMasterOn = gPrefs!!.getBoolean("master_on", false)
             gStatusOn = gPrefs!!.getBoolean("status_bar", false)
             gControlOn = gPrefs!!.getBoolean("control_hide", false)
+            if (!gPrefs!!.contains(RIGHT_CONTROL_SPLIT_PREF)) {
+                gPrefs!!.edit()
+                    .putBoolean(RIGHT_AUTHOR_PREF, gControlOn)
+                    .putBoolean(RIGHT_LIKE_PREF, gControlOn)
+                    .putBoolean(RIGHT_COMMENT_PREF, gControlOn)
+                    .putBoolean(RIGHT_FAVORITE_PREF, gControlOn)
+                    .putBoolean(RIGHT_SHARE_PREF, gControlOn)
+                    .putBoolean(RIGHT_RELATED_PREF, gControlOn)
+                    .putBoolean(RIGHT_CONTROL_SPLIT_PREF, true)
+                    .commit()
+            }
+            gRightAuthorOn = gPrefs!!.getBoolean(RIGHT_AUTHOR_PREF, false)
+            gRightLikeOn = gPrefs!!.getBoolean(RIGHT_LIKE_PREF, false)
+            gRightCommentOn = gPrefs!!.getBoolean(RIGHT_COMMENT_PREF, false)
+            gRightFavoriteOn = gPrefs!!.getBoolean(RIGHT_FAVORITE_PREF, false)
+            gRightShareOn = gPrefs!!.getBoolean(RIGHT_SHARE_PREF, false)
+            gRightRelatedOn = gPrefs!!.getBoolean(RIGHT_RELATED_PREF, false)
+            gHomeTabsOn = gPrefs!!.getBoolean(HOME_TABS_PREF, false)
+            gHomeMenuOn = gPrefs!!.getBoolean(HOME_MENU_PREF, false)
+            gHomeSearchOn = gPrefs!!.getBoolean(HOME_SEARCH_PREF, false)
+            gVideoInfoOn = gPrefs!!.getBoolean(VIDEO_INFO_PREF, false)
+            LogUtil.info("prefs dump | master=$gMasterOn control=$gControlOn tabs=$gHomeTabsOn menu=$gHomeMenuOn search=$gHomeSearchOn videoInfo=$gVideoInfoOn status=$gStatusOn player=$gPlayerOn ad=$gAdOn refresh=$gRefreshOff topZone=$gTopZoneOn")
             gPlayerOn = gPrefs!!.getBoolean("player_bar", false)
             gAdOn = gPrefs!!.getBoolean("ad_block", false)
             gRefreshOff = gPrefs!!.getBoolean("pull_refresh", false)
@@ -243,8 +1167,10 @@ object Hooks {
             gVipOn = gPrefs!!.getBoolean("vip_unlock", false)
             gVipIconOn = gPrefs!!.getBoolean("vip_icon", false)
             gMaxQualityOn = gPrefs!!.getBoolean("max_quality", false)
+            gHideQualityNoticeOn = gPrefs!!.getBoolean(HIDE_QUALITY_NOTICE_PREF, false)
             gDefaultSpeedOn = gPrefs!!.getBoolean(DEFAULT_SPEED_PREF, false)
             gDefaultSpeed = normalizeDefaultSpeed(gPrefs!!.getFloat(DEFAULT_SPEED_VALUE_PREF, 1.0f))
+            gManualSpeedPriority = gPrefs!!.getBoolean(MANUAL_SPEED_PRIORITY_PREF, false)
             gDoubleTapCommentOn = gPrefs!!.getBoolean("double_tap_comment", false)
             gOledProtectOn = gPrefs!!.getBoolean("oled_protect", false)
             gNotificationMenuOn = gPrefs!!.getBoolean("notification_menu", false)
@@ -254,40 +1180,177 @@ object Hooks {
             gDownloadTotalSeries = gPrefs!!.getInt(DOWNLOAD_LIMIT_TOTAL_PREF, DOWNLOAD_LIMIT_DEFAULT_VALUE)
         }
     }
-    private fun savePref(key: String, value: Boolean) {
-        val editor = gPrefs?.edit()?.putBoolean(key, value) ?: return
+    internal fun opacityHideEnabled(control: OpacityControl): Boolean = when (control) {
+        OpacityControl.BASIC -> gControlOn
+        OpacityControl.AUTHOR -> gRightAuthorOn
+        OpacityControl.LIKE -> gRightLikeOn
+        OpacityControl.COMMENT -> gRightCommentOn
+        OpacityControl.FAVORITE -> gRightFavoriteOn
+        OpacityControl.SHARE -> gRightShareOn
+        OpacityControl.RELATED -> gRightRelatedOn
+        OpacityControl.HOME_TABS -> gHomeTabsOn
+        OpacityControl.HOME_MENU -> gHomeMenuOn
+        OpacityControl.HOME_SEARCH -> gHomeSearchOn
+        OpacityControl.VIDEO_INFO -> gVideoInfoOn
+        OpacityControl.PLAYER -> gPlayerOn
+        OpacityControl.PROGRESS -> gProgressOff
+    }
 
-        if (key == DOWNLOAD_LIMIT_PREF || key == "master_on") editor.commit()
+    internal fun opacityEnabled(control: OpacityControl): Boolean =
+        ControlOpacityPolicy.transparentVisible(
+            gMasterOn && opacityHideEnabled(control),
+            ControlOpacityStore.isEnabled(control),
+            gRestoreControlsOnPause && gVideoPaused,
+        )
+
+    internal fun opacityValue(control: OpacityControl): Float = ControlOpacityStore.alpha(control)
+
+    internal fun opacityControlForRight(kind: RightControlKind): OpacityControl = when (kind) {
+        RightControlKind.AUTHOR -> OpacityControl.AUTHOR
+        RightControlKind.LIKE -> OpacityControl.LIKE
+        RightControlKind.COMMENT -> OpacityControl.COMMENT
+        RightControlKind.FAVORITE -> OpacityControl.FAVORITE
+        RightControlKind.SHARE -> OpacityControl.SHARE
+        RightControlKind.RELATED -> OpacityControl.RELATED
+    }
+
+    internal fun opacityControlForView(view: View): OpacityControl? {
+        synchronized(gKnownRightControlViews) { gKnownRightControlViews[view] }?.let { return opacityControlForRight(it) }
+        if (synchronized(gKnownHomeTabViews) { gKnownHomeTabViews.containsKey(view) }) return OpacityControl.HOME_TABS
+        if (synchronized(gKnownHomeMenuViews) { gKnownHomeMenuViews.containsKey(view) }) return OpacityControl.HOME_MENU
+        if (synchronized(gKnownHomeSearchViews) { gKnownHomeSearchViews.containsKey(view) }) return OpacityControl.HOME_SEARCH
+        if (synchronized(gKnownVideoInfoViews) { gKnownVideoInfoViews.containsKey(view) }) return OpacityControl.VIDEO_INFO
+        if (synchronized(gUiProgressTargets) { gUiProgressTargets.containsKey(view) }) return OpacityControl.PROGRESS
+        if (synchronized(gKnownSeriesToolbars) { gKnownSeriesToolbars.containsKey(view) } || isKnownSeriesBarAny(view)) return OpacityControl.PLAYER
+        if (synchronized(gSavedViewStates) { gSavedViewStates.containsKey(view) } || gUiHiddenTargets.containsKey(view)) return OpacityControl.BASIC
+        return null
+    }
+
+    internal fun preserveOverseaHostVisibility(control: OpacityControl, view: View): Boolean = isOversea74332() && when (control) {
+        OpacityControl.HOME_TABS, OpacityControl.HOME_MENU, OpacityControl.HOME_SEARCH, OpacityControl.VIDEO_INFO -> true
+        OpacityControl.PLAYER -> gKnownSeriesToolbars[view] == OVERSEA_EPISODE_STRIP || gKnownFeedSeriesEntryViews.containsKey(view)
+        else -> false
+    }
+
+    internal fun applyOpacity(view: View, control: OpacityControl): Boolean {
+        if (!opacityEnabled(control)) return false
+        rememberViewState(view)
+        gUiHiddenTargets.remove(view)
+        val visibility = if (preserveOverseaHostVisibility(control, view)) gSavedViewStates[view]?.visibility ?: view.visibility else View.VISIBLE
+        internalViewMutation {
+            view.visibility = visibility
+            view.alpha = opacityValue(control)
+        }
+        view.requestLayout()
+        return true
+    }
+
+    internal fun clearOpacity(view: View, control: OpacityControl? = opacityControlForView(view)) {
+        if (control == null || opacityEnabled(control)) return
+        if (!gMasterOn || !opacityHideEnabled(control) || gRestoreControlsOnPause && gVideoPaused) {
+            restoreView(view)
+            return
+        }
+        val state = synchronized(gSavedViewStates) { gSavedViewStates[view] } ?: return
+        internalViewMutation { view.alpha = state.alpha }
+    }
+
+    internal fun savePref(key: String, value: Boolean) {
+        val editor = gPrefs?.edit()?.putBoolean(key, value) ?: return
+        if (key == MANUAL_SPEED_PRIORITY_PREF || key == DEFAULT_SPEED_PREF || key == "master_on") resetManualSpeed()
+
+        if (key == DOWNLOAD_LIMIT_PREF || key == DEFAULT_SPEED_PREF || key == "master_on") editor.commit()
         else editor.apply()
     }
 
-    private fun normalizeDefaultSpeed(value: Float): Float {
+    internal fun normalizeDefaultSpeed(value: Float): Float {
         if (!value.isFinite()) return 1.0f
         return DEFAULT_SPEED_OPTIONS.minByOrNull { kotlin.math.abs(it - value) } ?: 1.0f
     }
 
-    private fun defaultSpeedPercent(): Int = (normalizeDefaultSpeed(gDefaultSpeed) * 100f + 0.5f).toInt()
+    internal fun defaultSpeedPercent(): Int = (normalizeDefaultSpeed(gDefaultSpeed) * 100f + 0.5f).toInt()
 
-    private fun formatSpeed(value: Float): String {
+    internal fun formatSpeed(value: Float): String {
         val v = normalizeDefaultSpeed(value)
         return if (kotlin.math.abs(v - v.toInt().toFloat()) < 0.001f) "${v.toInt()}.0x"
         else ("%.2fx".format(java.util.Locale.US, v)).replace("0x", "x")
     }
 
-    private fun defaultSpeedSummary(): String = "当前 ${formatSpeed(gDefaultSpeed)}"
+    internal fun defaultSpeedSummary(): String = "当前 ${formatSpeed(gDefaultSpeed)}"
 
-    private fun saveDefaultSpeedValue(value: Float) {
+    internal fun saveDefaultSpeedValue(value: Float) {
+        resetManualSpeed()
         gDefaultSpeed = normalizeDefaultSpeed(value)
-        gPrefs?.edit()?.putFloat(DEFAULT_SPEED_VALUE_PREF, gDefaultSpeed)?.apply()
+        gPrefs?.edit()?.putFloat(DEFAULT_SPEED_VALUE_PREF, gDefaultSpeed)?.commit()
     }
 
-    private fun defaultSpeedEnabledNow(): Boolean = gMasterOn && gDefaultSpeedOn
+    internal fun speedMediaKey(controller: Any): String {
+        return try {
+            val method = gSpeedMediaMethods.getOrPut(controller.javaClass) {
+                controller.javaClass.getMethod(gNames.speedControllerMediaKeyMethod)
+            }
+            method.invoke(controller)?.toString().orEmpty()
+        } catch (_: Throwable) { "" }
+    }
 
-    private fun weakPlayerSnapshot(map: MutableMap<Any, Boolean>): List<Any> {
+    internal fun resetManualSpeed() {
+        synchronized(gManualSpeedControllers) { gManualSpeedControllers.clear() }
+    }
+
+    internal fun isManualSpeedActive(): Boolean {
+        if (!gManualSpeedPriority) return false
+        if ((gNativeSpeedScope.get() ?: 0) > 0) return true
+        val active = synchronized(gManualSpeedControllers) { gManualSpeedControllers.entries.map { it.key to it.value } }
+        var found = false
+        for ((controller, key) in active) {
+            if (speedMediaKey(controller) != key) gManualSpeedControllers.remove(controller)
+            else found = true
+        }
+        return found
+    }
+
+    internal fun withSpeedSource(controller: Any, source: String, action: () -> Any?): Any? {
+        if (!gMasterOn || !gDefaultSpeedOn || !gManualSpeedPriority) return action()
+        val manual = source == "LONG_PRESS" || source == "HORIZONTAL_DRAG" || source == "SPEED_LOCK"
+        val release = source == "LONG_PRESS_RELEASE" || source == "PLAYER_RESTORE"
+        if (!manual && !release) return action()
+        if (manual) gManualSpeedControllers[controller] = speedMediaKey(controller)
+        val previous = gNativeSpeedScope.get() ?: 0
+        gNativeSpeedScope.set(previous + 1)
+        return try {
+            action()
+        } finally {
+            gNativeSpeedScope.set(previous)
+            if (release) {
+                gManualSpeedControllers.remove(controller)
+                mainHandler.post { applySpeedToController(controller, "manual-release") }
+            }
+        }
+    }
+
+    internal fun defaultSpeedEnabledNow(): Boolean = gMasterOn && gDefaultSpeedOn && !isManualSpeedActive()
+
+    internal fun weakPlayerSnapshot(map: MutableMap<Any, Boolean>): List<Any> {
         return try { synchronized(map) { map.keys.toList() } } catch (_: Throwable) { emptyList() }
     }
 
-    private fun applySpeedToPercentPlayer(player: Any, reason: String): Boolean {
+    internal fun findSpeedMethod(clazz: Class<*>, name: String, vararg parameterTypes: Class<*>): java.lang.reflect.Method? {
+        try {
+            return clazz.getMethod(name, *parameterTypes).apply { isAccessible = true }
+        } catch (_: Throwable) {}
+
+        var current: Class<*>? = clazz
+        while (current != null) {
+            val type = current
+            try {
+                return type.getDeclaredMethod(name, *parameterTypes).apply { isAccessible = true }
+            } catch (_: Throwable) {}
+            current = type.superclass
+        }
+        return null
+    }
+
+    internal fun applySpeedToPercentPlayer(player: Any, reason: String): Boolean {
         if (!defaultSpeedEnabledNow()) return false
         return try {
             val method = player.javaClass.getMethod("setPlaySpeed", Integer.TYPE)
@@ -307,7 +1370,7 @@ object Hooks {
         }
     }
 
-    private fun applySpeedToFloatPlayer(player: Any, reason: String): Boolean {
+    internal fun applySpeedToFloatPlayer(player: Any, reason: String): Boolean {
         if (!defaultSpeedEnabledNow()) return false
         return try {
             val method = player.javaClass.getMethod("setSpeed", java.lang.Float.TYPE)
@@ -327,25 +1390,85 @@ object Hooks {
         }
     }
 
-    private fun applyDefaultSpeedNow(reason: String) {
+    internal fun applySpeedToController(controller: Any, reason: String): Boolean {
+        if (!defaultSpeedEnabledNow()) return false
+        var applied = false
+
+        val setterNames = arrayOf(gNames.speedControllerSetMethod)
+        for (name in setterNames) {
+            try {
+                val method = findSpeedMethod(
+                    controller.javaClass,
+                    name,
+                    Boolean::class.javaPrimitiveType!!,
+                    java.lang.Float.TYPE,
+                    Boolean::class.javaPrimitiveType!!,
+                ) ?: continue
+                method.invoke(controller, false, gDefaultSpeed, false)
+                LogUtil.incr("defaultSpeedImmediateController")
+                applied = true
+                break
+            } catch (e: Throwable) {
+                LogUtil.debug("默认倍速 controller.$name 应用失败[$reason]: ${e.javaClass.simpleName}: ${e.message}")
+            }
+        }
+
+        try {
+            val uiMethod = findSpeedMethod(
+                controller.javaClass,
+                gNames.speedControllerUiMethod,
+                java.lang.Float.TYPE,
+                Boolean::class.javaPrimitiveType!!,
+            )
+            if (uiMethod != null) {
+                uiMethod.invoke(controller, gDefaultSpeed, false)
+                LogUtil.incr("defaultSpeedImmediateControllerUi")
+                applied = true
+            }
+        } catch (e: Throwable) {
+            LogUtil.debug("默认倍速 controller UI 同步失败[$reason]: ${e.javaClass.simpleName}: ${e.message}")
+        }
+        return applied
+    }
+
+    internal fun applySpeedToLayout(layout: Any, reason: String): Boolean {
+        if (!defaultSpeedEnabledNow()) return false
+        return try {
+            val method = findSpeedMethod(layout.javaClass, gNames.speedLayoutTextMethod, java.lang.Float.TYPE) ?: return false
+            method.invoke(layout, gDefaultSpeed)
+            LogUtil.incr("defaultSpeedImmediateUi")
+            true
+        } catch (e: Throwable) {
+            LogUtil.debug("默认倍速标题显示同步失败[$reason]: ${e.javaClass.simpleName}: ${e.message}")
+            false
+        }
+    }
+
+    internal fun applyDefaultSpeedNow(reason: String) {
         if (!defaultSpeedEnabledNow()) return
         val run = Runnable {
-            var applied = 0
-            weakPlayerSnapshot(gKnownPercentSpeedPlayers).forEach { if (applySpeedToPercentPlayer(it, reason)) applied++ }
-            weakPlayerSnapshot(gKnownFloatSpeedPlayers).forEach { if (applySpeedToFloatPlayer(it, reason)) applied++ }
-            LogUtil.info("默认倍速立即应用 | speed=${formatSpeed(gDefaultSpeed)} | players=$applied | reason=$reason")
+            if (!defaultSpeedEnabledNow()) return@Runnable
+            var players = 0
+            var controllers = 0
+            var layouts = 0
+            weakPlayerSnapshot(gKnownPercentSpeedPlayers).forEach { if (applySpeedToPercentPlayer(it, reason)) players++ }
+            weakPlayerSnapshot(gKnownFloatSpeedPlayers).forEach { if (applySpeedToFloatPlayer(it, reason)) players++ }
+            weakPlayerSnapshot(gKnownSpeedControllers).forEach { if (applySpeedToController(it, reason)) controllers++ }
+            weakPlayerSnapshot(gKnownSpeedLayouts).forEach { if (applySpeedToLayout(it, reason)) layouts++ }
+            LogUtil.info("默认倍速立即应用 | speed=${formatSpeed(gDefaultSpeed)} | players=$players | controllers=$controllers | layouts=$layouts | reason=$reason")
         }
         if (Looper.myLooper() == Looper.getMainLooper()) run.run() else mainHandler.post(run)
     }
 
-    private fun scheduleDefaultSpeedApply(reason: String) {
+    internal fun scheduleDefaultSpeedApply(reason: String) {
         if (!defaultSpeedEnabledNow()) return
         mainHandler.post { applyDefaultSpeedNow("$reason/0") }
         mainHandler.postDelayed({ applyDefaultSpeedNow("$reason/120") }, 120L)
         mainHandler.postDelayed({ applyDefaultSpeedNow("$reason/420") }, 420L)
+        mainHandler.postDelayed({ applyDefaultSpeedNow("$reason/900") }, 900L)
     }
 
-    private fun saveDownloadLimitValues(episode: Int, series: Int, total: Int) {
+    internal fun saveDownloadLimitValues(episode: Int, series: Int, total: Int) {
         gDownloadOneDayEpisode = episode
         gDownloadOneDaySeries = series
         gDownloadTotalSeries = total
@@ -356,12 +1479,12 @@ object Hooks {
             ?.commit()
     }
 
-    private fun readBooleanPrefFromDisk(key: String, defaultValue: Boolean = false): Boolean {
+    internal fun readBooleanPrefFromDisk(key: String, defaultValue: Boolean = false): Boolean {
         try {
             val dataDir = try {
                 appCtx?.applicationInfo?.dataDir
             } catch (_: Throwable) { null } ?: "/data/user/0/$gPkg"
-            val file = java.io.File(dataDir, "shared_prefs/lspilot_kejiyu.xml")
+            val file = java.io.File(dataDir, "shared_prefs/kejiyu.xml")
             if (!file.isFile) return defaultValue
             java.io.FileInputStream(file).use { input ->
                 val parser = android.util.Xml.newPullParser()
@@ -380,12 +1503,12 @@ object Hooks {
         return defaultValue
     }
 
-    private fun readIntPrefFromDisk(key: String, defaultValue: Int): Int {
+    internal fun readIntPrefFromDisk(key: String, defaultValue: Int): Int {
         try {
             val dataDir = try {
                 appCtx?.applicationInfo?.dataDir
             } catch (_: Throwable) { null } ?: "/data/user/0/$gPkg"
-            val file = java.io.File(dataDir, "shared_prefs/lspilot_kejiyu.xml")
+            val file = java.io.File(dataDir, "shared_prefs/kejiyu.xml")
             if (!file.isFile) return defaultValue
             java.io.FileInputStream(file).use { input ->
                 val parser = android.util.Xml.newPullParser()
@@ -404,13 +1527,13 @@ object Hooks {
         return defaultValue
     }
 
-    private fun downloadUnlimitEnabledNow(): Boolean {
+    internal fun downloadUnlimitEnabledNow(): Boolean {
         val master = readBooleanPrefFromDisk("master_on", gMasterOn)
         val feature = readBooleanPrefFromDisk(DOWNLOAD_LIMIT_PREF, gDownloadLimitUnlimitOn)
         return master && feature
     }
 
-    private fun currentDownloadLimitValues(): Triple<Int, Int, Int> {
+    internal fun currentDownloadLimitValues(): Triple<Int, Int, Int> {
         fun clean(v: Int): Int = v.coerceIn(1, 999_999_999)
         val episode = clean(readIntPrefFromDisk(DOWNLOAD_LIMIT_EPISODE_PREF, gDownloadOneDayEpisode))
         val series = clean(readIntPrefFromDisk(DOWNLOAD_LIMIT_SERIES_PREF, gDownloadOneDaySeries))
@@ -418,14 +1541,14 @@ object Hooks {
         return Triple(episode, series, total)
     }
 
-    private fun customDownloadLimitJson(): String {
+    internal fun customDownloadLimitJson(): String {
         val (episode, series, total) = currentDownloadLimitValues()
         return "{\"one_day_max_episode_limit\":" + episode +
             ",\"one_day_max_series_limit\":" + series +
             ",\"total_max_series_limit\":" + total + "}"
     }
 
-    private fun overwriteDownloadLimitObject(obj: Any?): Boolean {
+    internal fun overwriteDownloadLimitObject(obj: Any?): Boolean {
         if (obj == null) return false
         val (episode, series, total) = currentDownloadLimitValues()
         val values = mapOf("a" to episode, "b" to series, "c" to total)
@@ -444,7 +1567,7 @@ object Hooks {
             changed
         } catch (_: Throwable) { false }
     }
-    private fun resolveEntryId(
+    internal fun resolveEntryId(
         entry: String,
         root: View?,
         targetSet: MutableSet<Int> = gTargetIdSet,
@@ -456,28 +1579,94 @@ object Hooks {
             if (id > 0 && targetSet.add(id)) LogUtil.info("$logPrefix $entry ID: $id")
         } catch (_: Exception) {}
     }
-    private fun resolvePauseRestoreIds(root: View?) {
+    internal fun resolvePauseRestoreIds(root: View?) {
         if (root == null) return
-        when (gNames.profileId) {
-            "OVERSEA-7.3.1.32" -> {
-                resolveEntryId("right_interact_container", root, gPauseRestoreIdSet, "暂停恢复资源")
-                resolveEntryId("ly_tools_bar_icon", root, gPauseRestoreIdSet, "暂停恢复资源")
-            }
-            "CN-7.3.3.18" -> resolveEntryId("fxu", root, gPauseRestoreIdSet, "暂停恢复资源")
+        if (gPkg == TargetNames.OVERSEA_PACKAGE) {
+            resolveEntryId("right_interact_container", root, gPauseRestoreIdSet, "暂停恢复资源")
+            resolveEntryId("ly_tools_bar_icon", root, gPauseRestoreIdSet, "暂停恢复资源")
+        } else {
+            resolveEntryId("hen", root, gPauseRestoreIdSet, "暂停恢复资源")
         }
     }
-    private fun quickMatch(v: View?): Boolean {
+    private val gVideoRenderSafetyLogged = java.util.Collections.synchronizedMap(java.util.WeakHashMap<View, Boolean>())
+
+    internal fun isVideoRenderNode(v: View?): Boolean {
         if (v == null) return false
+        fun nameMatches(view: View): Boolean {
+            val name = view.javaClass.name
+            return name.contains("TextureContainerLayout") || name.contains("SurfaceContainerLayout") ||
+                name.contains("LayerHostMediaLayout") || name.contains("VideoPatchLayout") ||
+                name.contains("SimpleMediaView") || name.contains("TextureVideoView") ||
+                name.contains("TTTextureView") || name.contains("TTSurfaceView") ||
+                name == "android.view.TextureView" || name == "android.view.SurfaceView"
+        }
+        if (nameMatches(v) || v !is ViewGroup || v.childCount > 8) return nameMatches(v)
+        for (i in 0 until v.childCount) {
+            if (nameMatches(v.getChildAt(i))) return true
+        }
+        return false
+    }
+
+    internal fun blockVideoRenderHide(v: View, source: String): Boolean {
+        if (!isVideoRenderNode(v)) return false
+        if (gVideoRenderSafetyLogged.put(v, true) == null) {
+            LogUtil.warn("已阻止国际版播放器渲染节点隐藏 | source=$source | class=${v.javaClass.name} | id=${viewEntryName(v)}")
+        }
+        return true
+    }
+
+    internal fun quickMatch(v: View?): Boolean {
+        if (v == null || isVideoRenderNode(v)) return false
         LogUtil.incr("matchCall")
         try { val id = v.id; if (id > 0 && gTargetIdSet.contains(id)) { LogUtil.incr("matchHit"); return true } } catch (_: Exception) {}
         try { if (v.javaClass.name in hideClasses) { LogUtil.incr("matchHit"); return true } } catch (_: Exception) {}
         if (isFullscreenWatchControl(v)) { LogUtil.incr("matchHit"); return true }
-        if (isKnownFullSeriesEntry(v) || isHomeFullSeriesEntry(v)) { LogUtil.incr("matchHit"); return true }
+        if ((isKnownFullSeriesEntry(v) || isHomeFullSeriesEntry(v)) && !inCnHomeFeed(v)) { LogUtil.incr("matchHit"); return true }
         if (isKnownBottomBackdrop(v) || isHomeBottomBackdropMarker(v)) { LogUtil.incr("matchHit"); return true }
         return false
     }
 
-    private fun isFullscreenWatchControl(v: View?): Boolean {
+    private const val SERIES_CORNER = 3
+    internal const val OVERSEA_EPISODE_STRIP = 4
+
+    internal fun isOverseaEpisodeStrip(view: View?): Boolean {
+        if (!isOversea74332() || view !is FrameLayout || viewEntryName(view) != "bottom_container" ||
+            viewEntryName(view.parent as? View) != "series_controller_content_new" || view.childCount != 1) return false
+        val row = view.getChildAt(0) as? ViewGroup ?: return false
+        var catalog = false
+        var operations = false
+        for (i in 0 until row.childCount) {
+            val child = row.getChildAt(i)
+            when (viewEntryName(child)) {
+                "bottom_bar_container" -> catalog = child is LinearLayout
+                "more_operation_view" -> operations = child is ViewGroup
+            }
+        }
+        if (!catalog || !operations) return false
+        var ancestor = view.parent as? View
+        while (ancestor != null) {
+            if (viewEntryName(ancestor) == "fragment_view_pager" && ancestor.javaClass.name.endsWith(".SeriesScrollViewPager")) return true
+            ancestor = ancestor.parent as? View
+        }
+        return false
+    }
+
+    internal fun isSeriesCornerSlot(view: View?): Boolean {
+        if (!isCnPlayerLayout() || view == null) return false
+        val parent = view.parent as? View ?: return false
+        return when (view) {
+            is FrameLayout -> viewEntryName(view) == "c97" && viewEntryName(parent) == "i3y"
+            is LinearLayout -> parent.javaClass.name == "com.dragon.read.component.shortvideo.ssbiz.bottom.view.BottomOperationsView" &&
+                viewEntryName(view) == "apn"
+            else -> false
+        }
+    }
+
+    internal fun isFullscreenWatchControl(v: View?): Boolean {
+        if (v is LinearLayout && isCnPlayerLayout() && viewEntryName(v.parent as? View) == "jte" &&
+            (0 until v.childCount).any { (v.getChildAt(it) as? TextView)?.let { label ->
+                viewEntryName(label) == "cz3" && label.text.toString() == "全屏观看"
+            } == true }) return true
         if (!gNames.structuralFullscreenWatch || v !is LinearLayout) return false
         try { if (v.id > 0) return false } catch (_: Throwable) {}
         val density = try { v.resources.displayMetrics.density.coerceAtLeast(0.1f) } catch (_: Throwable) { 1f }
@@ -496,7 +1685,7 @@ object Hooks {
             topDp in 4f..8f && bottomDp in 4f..8f
     }
 
-    private fun isInsideCurrentActivityDecor(v: View?): Boolean {
+    internal fun isInsideCurrentActivityDecor(v: View?): Boolean {
         if (v == null) return false
         val decor = try { gCurrentActivity?.window?.decorView } catch (_: Throwable) { null } ?: return false
         var node: View? = v
@@ -508,14 +1697,14 @@ object Hooks {
         return false
     }
 
-    private fun viewEntryName(v: View?): String {
+    internal fun viewEntryName(v: View?): String {
         if (v == null) return ""
         return try {
             if (v.id > 0) v.resources.getResourceEntryName(v.id) else ""
         } catch (_: Throwable) { "" }
     }
 
-    private fun collectUiTexts(root: View?, maxDepth: Int = 4): List<String> {
+    internal fun collectUiTexts(root: View?, maxDepth: Int = 4): List<String> {
         if (root == null) return emptyList()
         val out = ArrayList<String>(8)
         fun walk(v: View, depth: Int) {
@@ -534,14 +1723,479 @@ object Hooks {
         return out
     }
 
-    private fun isRefreshText(text: String): Boolean {
+    internal fun isInsideHomeHeader(view: View?): Boolean {
+        var node = view
+        var depth = 0
+        while (node != null && depth++ < 10) {
+            val entryName = viewEntryName(node)
+            if (entryName in setOf("j0d", "j0e")) return true
+            if (gPkg == TargetNames.OVERSEA_PACKAGE && entryName == "top_header_container") return true
+            node = node.parent as? View
+        }
+        return false
+    }
+
+    internal fun isOverseaHomeHeaderContainer(view: View?): Boolean {
+        return gPkg == TargetNames.OVERSEA_PACKAGE &&
+            viewEntryName(view) == "top_header_container"
+    }
+
+    internal fun isOverseaHomeHeaderDirectChild(view: View?): Boolean {
+        return view != null && isOverseaHomeHeaderContainer(view.parent as? View)
+    }
+
+    internal fun isOversea74332(): Boolean = gPkg == TargetNames.OVERSEA_PACKAGE && gTargetVersionCode == 74332L
+
+    private fun hasParentPath(view: View, vararg entries: String): Boolean {
+        var node = view
+        for (entry in entries) {
+            node = node.parent as? View ?: return false
+            if (viewEntryName(node) != entry) return false
+        }
+        return true
+    }
+
+    private fun isOverseaHeaderAction(view: View?, entry: String): Boolean =
+        view != null && viewEntryName(view) == entry && hasParentPath(view, "top_header_constraint_layout", "top_header_container")
+
+    internal fun isOverseaHomeTopTab(view: View?): Boolean {
+        if (isOversea74332()) return view is ViewGroup && isOverseaHeaderAction(view, "series_mall_tab")
+        if (view !is ViewGroup || !isOverseaHomeHeaderDirectChild(view)) return false
+        val labels = collectUiTexts(view, 5)
+        return labels.count { it in setOf("关注", "漫剧", "真人剧", "推荐") } >= 2
+    }
+
+    internal fun isOverseaHomeSearchButton(view: View?): Boolean {
+        if (isOversea74332()) return isOverseaHeaderAction(view, "search_tool_container") ||
+            (view != null && viewEntryName(view) == "scroll_search_bar" && hasParentPath(view, "new_search_area", "top_header_container"))
+        if (!isOverseaHomeHeaderDirectChild(view) || isOverseaHomeTopTab(view)) return false
+        val target = view ?: return false
+        val header = target.parent as? View ?: return false
+        val width = if (target.width > 0) target.width else target.measuredWidth
+        val height = if (target.height > 0) target.height else target.measuredHeight
+        val headerWidth = if (header.width > 0) header.width else header.measuredWidth
+        val density = try { target.resources.displayMetrics.density.coerceAtLeast(0.1f) } catch (_: Throwable) { return false }
+        if (width <= 0 || height <= 0 || headerWidth <= 0) return false
+        val location = IntArray(2)
+        val headerLocation = IntArray(2)
+        try {
+            target.getLocationOnScreen(location)
+            header.getLocationOnScreen(headerLocation)
+        } catch (_: Throwable) {
+            return false
+        }
+        val rightAligned = location[0] >= headerLocation[0] + headerWidth * 0.72f
+        val compact = width / density in 20f..88f && height / density in 20f..60f
+        return rightAligned && compact
+    }
+
+    internal fun isCnProfile(): Boolean = gPkg == TargetNames.CN_PACKAGE
+
+    internal fun isCnPlayerLayout(): Boolean = isCnProfile()
+
+    internal fun isCnHomeHeightRequest(): Boolean = isCnPlayerLayout() && Thread.currentThread().stackTrace.any {
+        it.className == "com.dragon.read.component.biz.impl.bookmall.rb" && it.methodName == "ob"
+    }
+
+    private fun isCnFeedHeaderChild(view: View?, id: String): Boolean {
+        if (!isCnPlayerLayout() || viewEntryName(view) != id) return false
+        val parent = view?.parent as? View ?: return false
+        return viewEntryName(parent) == "j93" && viewEntryName(parent.parent as? View) == "j94"
+    }
+
+    internal fun isHomeTopTab(view: View?): Boolean {
+        if (view == null) return false
+        if (isCnProfile()) {
+            return (viewEntryName(view) == "hy7" && isInsideHomeHeader(view)) ||
+                (isCnFeedHeaderChild(view, "i4t") && view.javaClass.name.endsWith(".SlidingTabLayout"))
+        }
+        return isOverseaHomeTopTab(view)
+    }
+
+    internal fun isHomeMenuButton(view: View?): Boolean {
+        if (isOversea74332()) return isOverseaHeaderAction(view, "iv_drawer")
+        return (isCnProfile() && viewEntryName(view) == "eqk" && isInsideHomeHeader(view)) ||
+            isCnFeedHeaderChild(view, "ew6")
+    }
+
+    internal fun isHomeSearchButton(view: View?): Boolean {
+        if (isCnProfile()) {
+            val idName = viewEntryName(view)
+            return ((idName == "hs2" || idName == "hny") && isInsideHomeHeader(view)) ||
+                isCnFeedHeaderChild(view, "hyz")
+        }
+        return isOverseaHomeSearchButton(view)
+    }
+
+    private val overseaInfoSections = setOf("main_info_container", "secondary_info_container", "short_series_info_tag_list",
+        "short_series_sub_info_container", "lower_hot_comment_view")
+
+    internal fun isVideoInfoBlock(view: View?): Boolean {
+        if (isOversea74332()) {
+            if (view !is ViewGroup) return false
+            return when (viewEntryName(view)) {
+                in overseaInfoSections -> hasParentPath(view, "series_info_panel_container", "series_info_panel")
+                "root_view" -> view.javaClass.name.endsWith(".infoheader.WrapWidthLinearLayout") &&
+                    hasParentPath(view, "", "series_info_header_view", "info_header_container", "series_info_panel_container")
+                "series_info_bottom_root" -> view.parent.let { it is View && it.javaClass.name.endsWith(".infobottom.ShortSeriesInfoBottomView") &&
+                    hasParentPath(it, "info_bottom_container", "series_info_panel_container") }
+                else -> false
+            }
+        }
+        if (!isCnProfile() || view == null) return false
+        return view is FrameLayout && (viewEntryName(view) == "ach" ||
+            (isCnPlayerLayout() && viewEntryName(view) == "i4n" && (0 until view.childCount).any {
+                val child = view.getChildAt(it)
+                child is LinearLayout && viewEntryName(child) == "i4o"
+            }))
+    }
+
+    internal fun applyOptionalHide(
+        view: View,
+        enabled: Boolean,
+        tracked: MutableMap<View, Boolean>,
+        counter: String,
+        hiddenVisibility: Int = View.GONE,
+    ) {
+        if (gMasterOn && enabled && gRestoreControlsOnPause && gVideoPaused && tracked === gKnownVideoInfoViews) {
+            restorePausedVideoInfoView(view)
+            return
+        }
+        if (!gMasterOn || !enabled || (gRestoreControlsOnPause && gVideoPaused)) {
+            val wasTracked = synchronized(tracked) { tracked.remove(view) != null }
+            if (wasTracked) restoreView(view)
+            return
+        }
+        synchronized(tracked) { tracked[view] = true }
+        val control = when {
+            tracked === gKnownHomeTabViews -> OpacityControl.HOME_TABS
+            tracked === gKnownHomeMenuViews -> OpacityControl.HOME_MENU
+            tracked === gKnownHomeSearchViews -> OpacityControl.HOME_SEARCH
+            tracked === gKnownVideoInfoViews -> OpacityControl.VIDEO_INFO
+            else -> null
+        }
+        if (control != null && applyOpacity(view, control)) return
+        clearOpacity(view, control)
+        try {
+            if (view.visibility != hiddenVisibility) {
+                rememberViewState(view)
+                setModuleVisibility(view, hiddenVisibility)
+                view.requestLayout()
+                (view.parent as? View)?.requestLayout()
+                LogUtil.incr(counter)
+            }
+        } catch (_: Throwable) {}
+    }
+
+    internal fun restoreOptionalViews(tracked: MutableMap<View, Boolean>) {
+        val views = synchronized(tracked) { tracked.keys.toList().also { tracked.clear() } }
+        for (view in views) restoreView(view)
+    }
+
+    internal fun scanTreeHomeCompact(view: View?) {
+        if (view == null) return
+        if (isHomeTopTab(view)) {
+            applyOptionalHide(view, gHomeTabsOn, gKnownHomeTabViews, "homeTopTabHide", View.INVISIBLE)
+            return
+        }
+        if (isHomeMenuButton(view)) {
+            applyOptionalHide(view, gHomeMenuOn, gKnownHomeMenuViews, "homeMenuHide")
+            return
+        }
+        if (isHomeSearchButton(view)) {
+            applyOptionalHide(view, gHomeSearchOn, gKnownHomeSearchViews, "homeSearchHide")
+            return
+        }
+        if (isVideoInfoBlock(view)) {
+            applyOptionalHide(view, gVideoInfoOn, gKnownVideoInfoViews, "videoInfoHide")
+            return
+        }
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) scanTreeHomeCompact(view.getChildAt(i))
+        }
+    }
+
+    internal fun rightControlEnabled(kind: RightControlKind): Boolean = when (kind) {
+        RightControlKind.AUTHOR -> gRightAuthorOn
+        RightControlKind.LIKE -> gRightLikeOn
+        RightControlKind.COMMENT -> gRightCommentOn
+        RightControlKind.FAVORITE -> gRightFavoriteOn
+        RightControlKind.SHARE -> gRightShareOn
+        RightControlKind.RELATED -> gRightRelatedOn
+    }
+
+    internal fun anyRightControlEnabled(): Boolean {
+        return gRightAuthorOn || gRightLikeOn || gRightCommentOn || gRightFavoriteOn || gRightShareOn || gRightRelatedOn
+    }
+
+    internal fun rightControlHidingActive(): Boolean {
+        return gMasterOn && anyRightControlEnabled() && !(gRestoreControlsOnPause && gVideoPaused)
+    }
+
+    internal fun isRightContainer(v: View?): Boolean {
+        if (v == null) return false
+        if (synchronized(gKnownRightRoots) { gKnownRightRoots.containsKey(v) }) return true
+        val className = try { v.javaClass.name } catch (_: Throwable) { "" }
+        if (className == "com.dragon.read.component.shortvideo.impl.rightview.ShortSeriesRightView" ||
+            className == "com.dragon.read.component.shortvideo.impl.rightview.LimitHeightByChildrenConstraintLayout") return true
+        return try { v.id > 0 && gRightContainerIdSet.contains(v.id) } catch (_: Throwable) { false }
+    }
+
+    internal fun rightKindByKnownId(v: View): RightControlKind? {
+        val id = viewEntryName(v)
+        if (isCnPlayerLayout() && v is ViewGroup && (id == "cke" || id == "i6z") &&
+            v.parent?.javaClass?.name == "com.dragon.read.component.shortvideo.impl.rightview.LimitHeightByChildrenConstraintLayout") {
+            return if (id == "cke") RightControlKind.COMMENT else RightControlKind.SHARE
+        }
+        return when (id) {
+            "avatar_compose_component", "iv_pugc_follow_status", "eyv", "dqz" -> RightControlKind.AUTHOR
+            "fn8", "flw", "like_btn" -> RightControlKind.LIKE
+            "cgr", "cgl", "comment_btn" -> RightControlKind.COMMENT
+            "fdf", "fc4", "short_series_follow_container", "layout_follow" -> RightControlKind.FAVORITE
+            "i1y", "i09", "share_btn" -> RightControlKind.SHARE
+            "h_u", "g9c", "h_v", "h9e", "g80", "relate_works_entrance", "more_adaptation_entrance",
+            "relate_works_entrance_container" -> RightControlKind.RELATED
+            else -> null
+        }
+    }
+
+    internal fun rightKindFromSemantic(value: String): RightControlKind? {
+        val text = value.lowercase(java.util.Locale.ROOT)
+        return when {
+            text.contains("relateworks") || text.contains("relatedworks") || text.contains("related_work") ||
+                text.contains("相关作品") || text.contains("相关推荐") -> RightControlKind.RELATED
+            text.contains("seriesshare") || text.contains("shareview") || text.contains("share_button") ||
+                text.contains("share_layout") || text.contains("分享") || text.contains("转发") -> RightControlKind.SHARE
+            text.contains("seriescomment") || text.contains("commentview") || text.contains("comment_button") ||
+                text.contains("comment_layout") || text.contains("评论") -> RightControlKind.COMMENT
+            text.contains("seriesfollowbutton") || text.contains("collectview") || text.contains("collectionview") ||
+                text.contains("favoriteview") || text.contains("favouriteview") || text.contains("bookmark") ||
+                text.contains("collect_button") || text.contains("favorite_button") || text.contains("收藏") ||
+                text.contains("追剧") -> RightControlKind.FAVORITE
+            text.contains("seriesdigg") || text.contains("diggview") || text.contains("likeview") ||
+                text.contains("like_button") || text.contains("digg_button") || text.contains("点赞") ||
+                text.contains("喜欢") -> RightControlKind.LIKE
+            text.contains("avatarcompose") || text.contains("avatarview") || text.contains("pugcsubscribe") ||
+                text.contains("followupdate") || text.contains("authorview") || text.contains("avatar_layout") ||
+                text.contains("头像") || text.contains("关注") -> RightControlKind.AUTHOR
+            else -> null
+        }
+    }
+
+    private val rightKindClassCache = java.util.Collections.synchronizedMap(
+        java.util.WeakHashMap<Class<*>, RightControlKind?>(),
+    )
+
+    private fun rightKindByClassName(clazz: Class<*>): RightControlKind? {
+        if (rightKindClassCache.containsKey(clazz)) return rightKindClassCache[clazz]
+        val name = clazz.name.lowercase(java.util.Locale.ROOT)
+        val kind = when {
+            name.contains("collect.ui") || name.contains(".ssbiz.collect.") -> RightControlKind.FAVORITE
+            name.contains(".ssbiz.like.ui") -> RightControlKind.LIKE
+            name.contains("relateworksentranceview") -> RightControlKind.RELATED
+            name.contains("pugcsubscribeview") || name.contains("followupdateview") -> RightControlKind.AUTHOR
+            name.contains("seriesfollowview") -> RightControlKind.FAVORITE
+            clazz.name == "com.dragon.read.component.shortvideo.impl.rightview.b" -> RightControlKind.COMMENT
+            clazz.name == "com.dragon.read.component.shortvideo.impl.rightview.c" -> RightControlKind.SHARE
+            else -> null
+        }
+        rightKindClassCache[clazz] = kind
+        return kind
+    }
+
+    internal fun rightStructuralKind(view: View): RightControlKind? =
+        rightKindByKnownId(view) ?: rightKindByClassName(view.javaClass)
+            ?: rightKindFromSemantic(view.javaClass.name + " " + viewEntryName(view))
+
+    internal fun rightKindForView(v: View, extraType: String = ""): RightControlKind? {
+        if (isRightContainer(v) || v is android.view.ViewStub) return null
+        rightStructuralKind(v)?.let { return it }
+        rightKindFromSemantic(extraType)?.let { return it }
+        val ownText = if (v is TextView) v.text?.toString().orEmpty() else ""
+        val ownDescription = v.contentDescription?.toString().orEmpty()
+        return listOf(ownText, ownDescription).mapNotNull(::rightKindFromSemantic).distinct().singleOrNull()
+    }
+
+    internal fun isIndependentRightControl(view: View, kind: RightControlKind): Boolean {
+        if (isRightContainer(view) || view is android.view.ViewStub || isVideoRenderNode(view)) return false
+        var visited = 0
+        fun containsOther(node: View, depth: Int): Boolean {
+            if (++visited > 512 || depth > 16) return true
+            if (node !== view) {
+                if (isRightContainer(node)) return true
+                val other = rightStructuralKind(node)
+                if (other != null && other != kind) return true
+            }
+            if (node is ViewGroup) {
+                for (index in 0 until node.childCount) {
+                    if (containsOther(node.getChildAt(index), depth + 1)) return true
+                }
+            }
+            return false
+        }
+        return !containsOther(view, 0)
+    }
+
+    internal fun isDescendantOf(view: View, root: View): Boolean {
+        var node: View? = view
+        var depth = 0
+        while (node != null && depth++ < 40) {
+            if (node === root) return true
+            node = node.parent as? View
+        }
+        return false
+    }
+
+    internal fun rightActionContainer(view: View, root: View, kind: RightControlKind): View {
+        if (rightStructuralKind(view) == kind) return view
+        var node = view.parent as? View
+        var depth = 0
+        while (node != null && node !== root && depth++ < 3) {
+            if (isRightContainer(node)) break
+            val parentKind = rightStructuralKind(node)
+            if (parentKind != null) {
+                return if (parentKind == kind && isIndependentRightControl(node, kind)) node else view
+            }
+            node = node.parent as? View
+        }
+        return view
+    }
+
+    internal fun registerRightControlView(view: View, root: View, kind: RightControlKind) {
+        val target = rightActionContainer(view, root, kind)
+        if (target === root || !isDescendantOf(target, root) || !isIndependentRightControl(target, kind)) return
+        synchronized(gKnownRightControlViews) {
+            val sameKind = gKnownRightControlViews.entries.filter { it.value == kind }.map { it.key }
+            if (sameKind.any { isDescendantOf(target, it) }) return
+            for (nested in sameKind.filter { isDescendantOf(it, target) }) gKnownRightControlViews.remove(nested)
+            gKnownRightControlViews[target] = kind
+        }
+    }
+
+    private val gRightViewFields = java.util.concurrent.ConcurrentHashMap<Class<*>, List<Field>>()
+
+    internal fun discoverRightControlViews(root: View) {
+        synchronized(gKnownRightRoots) { gKnownRightRoots[root] = true }
+        val previous = synchronized(gKnownRightControlViews) {
+            gKnownRightControlViews.keys.filter { isDescendantOf(it, root) }.also { views ->
+                for (view in views) gKnownRightControlViews.remove(view)
+            }
+        }
+        val fields = gRightViewFields.getOrPut(root.javaClass) {
+            val result = ArrayList<Field>()
+            var owner: Class<*>? = root.javaClass
+            while (owner != null && !owner.name.startsWith("android.")) {
+                result.addAll(owner.declaredFields.filter { View::class.java.isAssignableFrom(it.type) })
+                owner = owner.superclass
+            }
+            result
+        }
+        run {
+            for (field in fields) {
+                if (java.lang.reflect.Modifier.isStatic(field.modifiers)) continue
+                try {
+                    field.isAccessible = true
+                    val view = field.get(root) as? View ?: continue
+                    if (!isDescendantOf(view, root)) continue
+                    val kind = rightKindForView(view, field.type.name + " " + field.name) ?: continue
+                    registerRightControlView(view, root, kind)
+                } catch (_: Throwable) {}
+            }
+        }
+        fun walk(view: View, depth: Int) {
+            if (depth > 12) return
+            val kind = rightKindForView(view)
+            if (kind != null && view !== root) registerRightControlView(view, root, kind)
+            if (view is ViewGroup) {
+                for (i in 0 until view.childCount) walk(view.getChildAt(i), depth + 1)
+            }
+        }
+        walk(root, 0)
+        for (view in previous) {
+            if (!gKnownRightControlViews.containsKey(view)) {
+                restoreView(view)
+                gUiHiddenTargets.remove(view)
+                LogUtil.incr("rightControlInvalidTargetRestored")
+            }
+        }
+    }
+
+    internal fun applyKnownRightControlViews(root: View? = null) {
+        val entries = synchronized(gKnownRightControlViews) {
+            gKnownRightControlViews.entries.map { Pair(it.key, it.value) }
+        }
+        for ((view, kind) in entries) {
+            if (root != null && !isDescendantOf(view, root)) continue
+            val control = opacityControlForRight(kind)
+            if (rightControlHidingActive() && rightControlEnabled(kind)) {
+                if (applyOpacity(view, control)) continue
+                clearOpacity(view, control)
+                try {
+                    if (view.visibility != View.GONE) {
+                        rememberViewState(view)
+                        setModuleVisibility(view, View.GONE)
+                        view.requestLayout()
+                        (view.parent as? View)?.requestLayout()
+                        LogUtil.incr("rightControlHide${kind.name}")
+                    }
+                } catch (_: Throwable) {}
+            } else {
+                restoreView(view)
+            }
+        }
+    }
+
+    internal fun applyRightControlRoot(root: View?) {
+        if (root == null) return
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            enqueueUiRoot(root)
+            return
+        }
+        discoverRightControlViews(root)
+        applyKnownRightControlViews(root)
+    }
+
+    internal fun scanRightControlRoots(view: View?) {
+        if (view == null) return
+        if (view is ViewGroup && anyRightControlEnabled() && !isRightContainer(view)) {
+            val kind = rightKindByClassName(view.javaClass)
+            if ((kind == RightControlKind.LIKE || kind == RightControlKind.FAVORITE) &&
+                isVideoEventView(view) && isIndependentRightControl(view, kind)) {
+                val parent = view.parent as? View
+                if (parent != null) {
+                    registerRightControlView(view, parent, kind)
+                    applyKnownRightControlViews(view)
+                }
+            }
+        }
+        if (isRightContainer(view)) {
+            applyRightControlRoot(view)
+            return
+        }
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) scanRightControlRoots(view.getChildAt(i))
+        }
+    }
+
+    internal fun refreshRightControlVisibility() {
+        gLastRightControlRefreshAt = android.os.SystemClock.uptimeMillis()
+        for (agency in rightViewAgencySnapshot()) applyRightControlRoot(rightViewAgencyRoot(agency))
+        gCurrentActivity?.window?.decorView?.let { scanRightControlRoots(it) }
+        applyKnownRightControlViews()
+    }
+
+    internal fun maintainRightControlVisibility() {
+        applyKnownRightControlViews()
+    }
+
+    internal fun isRefreshText(text: String): Boolean {
         val t = text.lowercase()
         return text.contains("下拉刷新") || text.contains("刷新内容") || text.contains("松开刷新") ||
             text.contains("正在刷新") || t.contains("pull to refresh") || t.contains("release to refresh") ||
             t.contains("refreshing")
     }
 
-    private fun isRefreshAccessoryContainer(v: View?): Boolean {
+    internal fun isRefreshAccessoryContainer(v: View?): Boolean {
         if (v !is ViewGroup || !isInsideCurrentActivityDecor(v)) return false
         val density = try { v.resources.displayMetrics.density.coerceAtLeast(0.1f) } catch (_: Throwable) { 1f }
         val width = if (v.width > 0) v.width else v.measuredWidth
@@ -561,7 +2215,7 @@ object Hooks {
         return false
     }
 
-    private fun hideRefreshAccessory(v: View?) {
+    internal fun hideRefreshAccessory(v: View?) {
         if (v == null || !gMasterOn || !gRefreshOff) return
         try {
             synchronized(gKnownRefreshAccessoryViews) { gKnownRefreshAccessoryViews[v] = true }
@@ -576,7 +2230,7 @@ object Hooks {
         } catch (_: Throwable) {}
     }
 
-    private fun scanTreeRefreshAccessory(v: View?) {
+    internal fun scanTreeRefreshAccessory(v: View?) {
         if (v == null || !gMasterOn || !gRefreshOff) return
         if (isRefreshAccessoryContainer(v)) {
             hideRefreshAccessory(v)
@@ -585,7 +2239,7 @@ object Hooks {
         if (v is ViewGroup) for (i in 0 until v.childCount) scanTreeRefreshAccessory(v.getChildAt(i))
     }
 
-    private fun restoreRefreshAccessories() {
+    internal fun restoreRefreshAccessories() {
         val views = synchronized(gKnownRefreshAccessoryViews) {
             gKnownRefreshAccessoryViews.keys.toList().also { gKnownRefreshAccessoryViews.clear() }
         }
@@ -593,14 +2247,21 @@ object Hooks {
         if (views.isNotEmpty()) LogUtil.info("restore refresh accessories: ${views.size}")
     }
 
-    private fun isHomeFullSeriesEntry(v: View?): Boolean {
+    private fun inOverseaHomeFeed(v: View?): Boolean = isOversea74332() &&
+        generateSequence(v) { it.parent as? View }.any { it.javaClass.name.endsWith(".SingleViewPager2Container") }
+
+    private fun isOverseaHomeCatalog(v: View?): Boolean = v is FrameLayout && viewEntryName(v) == "bottom_relate_series_container" &&
+        viewEntryName(v.parent as? View) == "series_controller_content_new" && inOverseaHomeFeed(v)
+
+    internal fun isHomeFullSeriesEntry(v: View?): Boolean {
+        if (isOversea74332()) return false
         if (gPkg !in setOf(TargetNames.CN_PACKAGE, TargetNames.OVERSEA_PACKAGE) ||
             v !is ViewGroup || !isInsideCurrentActivityDecor(v)) return false
         synchronized(gKnownFullSeriesEntryViews) {
             if (gKnownFullSeriesEntryViews.containsKey(v)) return true
         }
-        if (v.javaClass.name != "android.widget.FrameLayout") return false
-        if (viewEntryName(v) != "root_layout") return false
+        if (v.javaClass.name != "android.widget.FrameLayout") return isHomeFullSeriesEntryRelaxed(v)
+        if (viewEntryName(v) != "root_layout") return isHomeFullSeriesEntryRelaxed(v)
 
         val dm = try { v.resources.displayMetrics } catch (_: Throwable) { return false }
         val density = dm.density.coerceAtLeast(0.1f)
@@ -633,19 +2294,398 @@ object Hooks {
         return true
     }
 
-    private fun isKnownFullSeriesEntry(v: View?): Boolean = if (v == null) false else
+    internal fun isHomeFullSeriesEntryRelaxed(v: View?): Boolean {
+        if (v !is ViewGroup) return false
+        val dm = try { v.resources.displayMetrics } catch (_: Throwable) { return false }
+        val density = dm.density.coerceAtLeast(0.1f)
+        val width = if (v.width > 0) v.width else v.measuredWidth
+        val height = if (v.height > 0) v.height else v.measuredHeight
+        if (width <= 0 || height <= 0) return false
+        val hDp = height / density
+        if (hDp !in 38f..56f) return false
+        if (width.toFloat() / dm.widthPixels.coerceAtLeast(1).toFloat() < 0.90f) return false
+        val loc = IntArray(2)
+        try { v.getLocationOnScreen(loc) } catch (_: Throwable) { return false }
+        if (loc[1] < dm.heightPixels * 0.60f) return false
+
+        val matchedByText = collectUiTexts(v, 5).any { raw ->
+            val text = raw.replace(" ", "")
+            text.contains("观看完整漫剧") || text.contains("观看完整短剧") ||
+                text.contains("观看全集") || text.contains("完整剧集") ||
+                (text.contains("观看") && Regex("全\\d+集").containsMatchIn(text))
+        }
+        if (!matchedByText) return false
+
+        synchronized(gKnownFullSeriesEntryViews) { gKnownFullSeriesEntryViews[v] = true }
+        LogUtil.info("home full-series entry recognized: relaxed, h=${"%.1f".format(hDp)}dp y=${loc[1]} cls=${v.javaClass.name}")
+        return true
+    }
+
+    internal fun isKnownFullSeriesEntry(v: View?): Boolean = if (v == null) false else
         synchronized(gKnownFullSeriesEntryViews) { gKnownFullSeriesEntryViews.containsKey(v) }
 
-    private fun isHomeBottomBackdropMarker(v: View?): Boolean {
+    internal fun isFeedSeriesEntryBar(v: View?): Boolean {
+        if (isOversea74332()) return gPlayerOn && isOverseaHomeCatalog(v)
+        if (isCnPlayerLayout() && v is FrameLayout && viewEntryName(v) == "bottom_relate_series_container" &&
+            viewEntryName(v.parent as? View) == "i3y" && inCnHomeFeed(v)) return gPlayerOn
+        if (!gPlayerOn || v !is ViewGroup || !isInsideCurrentActivityDecor(v)) return false
+        synchronized(gKnownFeedSeriesEntryViews) {
+            if (gKnownFeedSeriesEntryViews.containsKey(v)) return true
+        }
+        if (v.javaClass.name != "android.widget.FrameLayout") return isFeedSeriesEntryBarRelaxed(v)
+        if (viewEntryName(v) != "root_layout") return isFeedSeriesEntryBarRelaxed(v)
+        val dm = try { v.resources.displayMetrics } catch (_: Throwable) { return false }
+        val density = dm.density.coerceAtLeast(0.1f)
+        val width = if (v.width > 0) v.width else v.measuredWidth
+        val height = if (v.height > 0) v.height else v.measuredHeight
+        if (width <= 0 || height <= 0) return false
+        val hDp = height / density
+        if (hDp !in 41f..47.5f) return false
+        if (width.toFloat() / dm.widthPixels.coerceAtLeast(1).toFloat() < 0.94f) return false
+        try {
+            val lp = v.layoutParams
+            if (lp is ViewGroup.MarginLayoutParams && lp.bottomMargin != 0) return false
+        } catch (_: Throwable) {}
+        val loc = IntArray(2)
+        try { v.getLocationOnScreen(loc) } catch (_: Throwable) { return false }
+        if (loc[1] < dm.heightPixels * 0.68f) return false
+        val hit = collectUiTexts(v, 5).any { raw ->
+            val t = raw.replace(" ", "")
+            t.contains("漫剧") && Regex("全\\d+集").containsMatchIn(t)
+        }
+        if (!hit) return false
+        synchronized(gKnownFeedSeriesEntryViews) { gKnownFeedSeriesEntryViews[v] = true }
+        LogUtil.info("首页追剧入口条识别(选集相关) | h=${"%.1f".format(hDp)}dp y=${loc[1]}")
+        return true
+    }
+
+    internal fun isFeedSeriesEntryBarRelaxed(v: View?): Boolean {
+        if (v !is ViewGroup) return false
+        val dm = try { v.resources.displayMetrics } catch (_: Throwable) { return false }
+        val density = dm.density.coerceAtLeast(0.1f)
+        val width = if (v.width > 0) v.width else v.measuredWidth
+        val height = if (v.height > 0) v.height else v.measuredHeight
+        if (width <= 0 || height <= 0) return false
+        val hDp = height / density
+        if (hDp !in 38f..56f) return false
+        if (width.toFloat() / dm.widthPixels.coerceAtLeast(1).toFloat() < 0.90f) return false
+        try {
+            val lp = v.layoutParams
+            if (lp is ViewGroup.MarginLayoutParams && lp.bottomMargin >= density * 20f) return false
+        } catch (_: Throwable) {}
+        val loc = IntArray(2)
+        try { v.getLocationOnScreen(loc) } catch (_: Throwable) { return false }
+        if (loc[1] < dm.heightPixels * 0.60f) return false
+        val hit = collectUiTexts(v, 5).any { raw ->
+            val t = raw.replace(" ", "")
+            t.contains("漫剧") && Regex("全\\d+集").containsMatchIn(t)
+        }
+        if (!hit) return false
+        synchronized(gKnownFeedSeriesEntryViews) { gKnownFeedSeriesEntryViews[v] = true }
+        LogUtil.info("首页追剧入口条识别(选集相关-放宽) | h=${"%.1f".format(hDp)}dp y=${loc[1]} cls=${v.javaClass.name}")
+        return true
+    }
+
+    internal fun collapseFeedSeriesEntryBar(v: View?) {
+        if (v == null || !gMasterOn || !gPlayerOn) return
+        try {
+            synchronized(gKnownFeedSeriesEntryViews) { gKnownFeedSeriesEntryViews[v] = true }
+            if (applyOpacity(v, OpacityControl.PLAYER)) return
+            clearOpacity(v, OpacityControl.PLAYER)
+            if (v.visibility != View.GONE) {
+                rememberViewState(v)
+                setModuleVisibility(v, View.GONE)
+                resetSeriesEntryLift(v)
+                v.requestLayout()
+                (v.parent as? View)?.requestLayout()
+                LogUtil.info("首页追剧入口条已折叠 | h=${v.height}px")
+            }
+            LogUtil.incr("feedSeriesEntryCollapse")
+        } catch (e: Throwable) {
+            LogUtil.warn("collapse feed series entry failed: $e")
+        }
+    }
+
+    internal fun liftSeriesEntryAboveTabSlot(v: View?) {
+        if (v == null || !gMasterOn || !gControlOn) return
+        val liftPx = if (gOriginalMainBottomHeightPx > 0) gOriginalMainBottomHeightPx else gOriginalKpvBottomMarginPx
+        if (liftPx <= 0) return
+        try {
+            val lp = v.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+            if (lp.bottomMargin != liftPx) {
+                lp.bottomMargin = liftPx
+                v.layoutParams = lp
+                v.requestLayout()
+                LogUtil.info("追剧入口条垫位 | bottomMargin=${liftPx}px")
+            }
+        } catch (_: Throwable) {}
+    }
+
+    internal fun ensureSeriesEntryBarPlacement(v: View?) {
+        if (v == null || inCnHomeFeed(v)) return
+        applySeriesEntryPlacementCheck(v)
+        try {
+            v.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+                override fun onLayoutChange(
+                    view: View?, l: Int, t: Int, r: Int, b: Int,
+                    ol: Int, ot: Int, orr: Int, ob: Int
+                ) {
+                    val target = view ?: return
+                    if (!gVideoPaused || !gRestoreControlsOnPause) {
+                        target.removeOnLayoutChangeListener(this)
+                        return
+                    }
+                    if (target.visibility != View.VISIBLE) return
+                    applySeriesEntryPlacementCheck(target)
+                }
+            })
+        } catch (_: Throwable) {}
+    }
+
+    internal fun applySeriesEntryPlacementCheck(v: View?) {
+        if (v == null) return
+        try {
+            if (v.visibility != View.VISIBLE || !gVideoPaused) return
+            val dm = v.resources.displayMetrics
+            val loc = IntArray(2)
+            v.getLocationOnScreen(loc)
+            val flush = loc[1] + v.height >= dm.heightPixels - v.height / 2
+            if (flush) liftSeriesEntryAboveTabSlot(v)
+        } catch (_: Throwable) {}
+    }
+
+    internal fun resetSeriesEntryLift(v: View?) {
+        if (v == null || isOversea74332() || inCnHomeFeed(v)) return
+        try {
+            val lp = v.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+            if (lp.bottomMargin != 0) {
+                lp.bottomMargin = 0
+                v.layoutParams = lp
+            }
+        } catch (_: Throwable) {}
+    }
+
+    private val gNativePagerLayouts = java.util.Collections.synchronizedMap(java.util.WeakHashMap<View, Pair<Int, Int>>())
+
+    internal fun rememberNativePagerLayout(view: View) {
+        val lp = view.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+        synchronized(gNativePagerLayouts) {
+            if (!gNativePagerLayouts.containsKey(view)) gNativePagerLayouts[view] = lp.height to lp.bottomMargin
+        }
+    }
+
+    internal fun restoreNativePagerLayouts() {
+        val entries = synchronized(gNativePagerLayouts) {
+            gNativePagerLayouts.entries.map { it.key to it.value }.also { gNativePagerLayouts.clear() }
+        }
+        for ((view, state) in entries) {
+            val lp = view.layoutParams as? ViewGroup.MarginLayoutParams ?: continue
+            lp.height = state.first
+            lp.bottomMargin = state.second
+            view.layoutParams = lp
+            view.requestLayout()
+        }
+    }
+
+    internal fun restoreFoldedBottomReserve() {
+        if (isOversea74332()) return
+        if (gOriginalKpvBottomMarginPx <= 0) return
+        val restoreMargin = if (gOriginalMainBottomHeightPx > 0 &&
+            gOriginalKpvBottomMarginPx < gOriginalMainBottomHeightPx) {
+            gOriginalKpvBottomMarginPx + gOriginalMainBottomHeightPx
+        } else {
+            gOriginalKpvBottomMarginPx
+        }
+        if (restoreMargin <= 0) return
+        val decor = try { gCurrentActivity?.window?.decorView } catch (_: Throwable) { null } ?: return
+        var n = 0
+        fun walk(v: View?) {
+            if (v == null || isCnHomePager(v)) return
+            val hit = try {
+                (gPkg == TargetNames.CN_PACKAGE && viewEntryName(v) == "kr9") || v.javaClass.name.contains("SingleViewPager2Container")
+            } catch (_: Throwable) { false }
+            if (hit) {
+                try {
+                    val lp = v.layoutParams as? ViewGroup.MarginLayoutParams
+                    if (lp != null) {
+                        val parent = v.parent as? View
+                        val parentHeight = parent?.height ?: 0
+                        val desiredHeight = if (parentHeight > 0) {
+                            (parentHeight - lp.topMargin - restoreMargin).coerceAtLeast(1)
+                        } else 0
+                        rememberNativePagerLayout(v)
+                        val heightChanged = desiredHeight > 0 && lp.height != desiredHeight
+                        val marginChanged = lp.bottomMargin != restoreMargin
+                        if (marginChanged) lp.bottomMargin = restoreMargin
+                        if (heightChanged) lp.height = desiredHeight
+                        if (marginChanged || heightChanged) {
+                            v.layoutParams = lp
+                            v.requestLayout()
+                            parent?.requestLayout()
+                            n++
+                        }
+                    }
+                } catch (_: Throwable) {}
+            }
+            if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+        }
+        walk(decor)
+        if (n > 0) LogUtil.info("暂停恢复原生视频底部预留 | kpv margin=${restoreMargin}px x$n")
+    }
+
+    internal fun refoldBottomReserve() {
+        if (isOversea74332()) return
+        if (gOriginalKpvBottomMarginPx <= 0) return
+        val decor = try { gCurrentActivity?.window?.decorView } catch (_: Throwable) { null } ?: return
+        var n = 0
+        fun walk(v: View?) {
+            if (v == null || isCnHomePager(v)) return
+            val hit = try {
+                (gPkg == TargetNames.CN_PACKAGE && viewEntryName(v) == "kr9") || v.javaClass.name.contains("SingleViewPager2Container")
+            } catch (_: Throwable) { false }
+            if (hit) {
+                try {
+                    val lp = v.layoutParams as? ViewGroup.MarginLayoutParams
+                    if (lp != null) {
+                        val parent = v.parent as? View
+                        val parentHeight = parent?.height ?: 0
+                        val desiredHeight = if (parentHeight > 0) {
+                            (parentHeight - lp.topMargin).coerceAtLeast(1)
+                        } else 0
+                        rememberNativePagerLayout(v)
+                        val marginChanged = lp.bottomMargin != 0
+                        val heightChanged = desiredHeight > 0 && lp.height != desiredHeight
+                        if (marginChanged) lp.bottomMargin = 0
+                        if (heightChanged) lp.height = desiredHeight
+                        if (marginChanged || heightChanged) {
+                            v.layoutParams = lp
+                            v.requestLayout()
+                            parent?.requestLayout()
+                            n++
+                        }
+                    }
+                } catch (_: Throwable) {}
+            }
+            if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+        }
+        walk(decor)
+        if (n > 0) LogUtil.info("恢复播放折回底部预留 | x$n")
+    }
+
+    internal fun scanTreeFeedSeriesEntryBar(v: View?) {
+
+        if (v == null || !gMasterOn || !gPlayerOn || (gRestoreControlsOnPause && gVideoPaused)) return
+        if (isFeedSeriesEntryBar(v)) { collapseFeedSeriesEntryBar(v); return }
+        if (v is ViewGroup) for (i in 0 until v.childCount) scanTreeFeedSeriesEntryBar(v.getChildAt(i))
+    }
+
+    internal fun restoreFeedSeriesEntryBars(lift: Boolean = false) {
+        val views = synchronized(gKnownFeedSeriesEntryViews) {
+            gKnownFeedSeriesEntryViews.keys.toList().also { gKnownFeedSeriesEntryViews.clear() }
+        }
+        for (v in views) {
+
+            if (!isOversea74332()) { if (lift) ensureSeriesEntryBarPlacement(v) else resetSeriesEntryLift(v) }
+            restoreView(v)
+        }
+        if (views.isNotEmpty()) LogUtil.info("restore feed series entry bars: ${views.size} lift=$lift")
+    }
+
+    internal fun isKnownSeriesBarAny(v: View?): Boolean = if (v == null) false else
+        synchronized(gKnownFeedSeriesEntryViews) { gKnownFeedSeriesEntryViews.containsKey(v) } ||
+        synchronized(gKnownFullSeriesEntryViews) { gKnownFullSeriesEntryViews.containsKey(v) }
+
+    internal fun rehideKnownSeriesBars() {
+        if (isOversea74332()) return
+        val bars = mutableListOf<View>()
+        synchronized(gKnownFeedSeriesEntryViews) { bars.addAll(gKnownFeedSeriesEntryViews.keys) }
+        synchronized(gKnownFullSeriesEntryViews) { bars.addAll(gKnownFullSeriesEntryViews.keys) }
+        var n = 0
+        for (v in bars) {
+            if (!gPlayerOn && inCnHomeFeed(v)) continue
+            try {
+                if (applyOpacity(v, OpacityControl.PLAYER)) continue
+                clearOpacity(v, OpacityControl.PLAYER)
+                if (v.visibility != View.GONE) {
+                    rememberViewState(v, View.VISIBLE)
+                    setModuleVisibility(v, View.GONE)
+                    resetSeriesEntryLift(v)
+                    n++
+                }
+            } catch (_: Throwable) {}
+        }
+        if (n > 0) LogUtil.info("恢复播放：系列入口条立即折回 x$n")
+    }
+
+    internal fun restoreKnownSeriesBarsForPause() {
+        val bars = mutableListOf<View>()
+        synchronized(gKnownFeedSeriesEntryViews) { bars.addAll(gKnownFeedSeriesEntryViews.keys) }
+        synchronized(gKnownFullSeriesEntryViews) { bars.addAll(gKnownFullSeriesEntryViews.keys) }
+        for (v in bars) {
+            resetSeriesEntryLift(v)
+            restoreView(v)
+        }
+        if (bars.isNotEmpty()) LogUtil.info("暂停还原系列入口条 x${bars.size}")
+    }
+
+    internal fun dumpSeriesEntryAncestry() {
+        try {
+            val decor = gCurrentActivity?.window?.decorView ?: return
+            val dm = try { decor.resources.displayMetrics } catch (_: Throwable) { return }
+            var target: View? = null
+            fun walk(v: View?) {
+                if (v == null || target != null) return
+                val w = if (v.width > 0) v.width else v.measuredWidth
+                val h = if (v.height > 0) v.height else v.measuredHeight
+                if (w > 0 && h > 0) {
+                    val density = dm.density.coerceAtLeast(0.1f)
+                    val hDp = h / density
+                    val loc = IntArray(2)
+                    try { v.getLocationOnScreen(loc) } catch (_: Throwable) {}
+                    if (hDp in 30f..60f && w.toFloat() / dm.widthPixels.coerceAtLeast(1) >= 0.9f &&
+                        loc[1] + h >= dm.heightPixels * 0.85f) { target = v; return }
+                }
+                if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+            }
+            walk(decor)
+            val bar = target
+            if (bar == null) { LogUtil.info("入口条dump: 暂停页未找到贴底全宽条(30-60dp)"); return }
+            LogUtil.info("════ 入口条祖先链 dump 开始 ════")
+            var node: View? = bar
+            var depth = 0
+            while (node != null && depth < 24) {
+                val v = node
+                val idName = try { viewEntryName(v) } catch (_: Throwable) { "?" }
+                val loc = IntArray(2)
+                try { v.getLocationOnScreen(loc) } catch (_: Throwable) {}
+                val lpDesc = try {
+                    val lp = v.layoutParams
+                    when {
+                        lp == null -> "lp=null"
+                        lp is ViewGroup.MarginLayoutParams -> {
+                            val base = "lp=${lp.javaClass.simpleName} mL=${lp.leftMargin} mT=${lp.topMargin} mR=${lp.rightMargin} mB=${lp.bottomMargin}"
+                            if (lp is android.widget.FrameLayout.LayoutParams) "$base grav=${lp.gravity}" else base
+                        }
+                        else -> "lp=${lp.javaClass.name}"
+                    }
+                } catch (_: Throwable) { "lp=?" }
+                LogUtil.info("[d$depth] ${v.javaClass.name} id=$idName ${v.width}x${v.height} y=${loc[1]} vis=${v.visibility} $lpDesc")
+                node = v.parent as? View
+                depth++
+            }
+            val barTexts = try { collectUiTexts(bar, 4) } catch (_: Throwable) { emptyList<String>() }
+            LogUtil.info("bar texts=$barTexts pad=${bar.paddingLeft},${bar.paddingTop},${bar.paddingRight},${bar.paddingBottom}")
+            LogUtil.info("════ 入口条祖先链 dump 结束 ════")
+        } catch (t: Throwable) {
+            LogUtil.warn("dump ancestry failed: $t")
+        }
+    }
+
+    internal fun isHomeBottomBackdropMarker(v: View?): Boolean {
         if (gPkg !in setOf(TargetNames.CN_PACKAGE, TargetNames.OVERSEA_PACKAGE) ||
             v == null || !isInsideCurrentActivityDecor(v)) return false
         val markerName = viewEntryName(v)
-        val markerMatched = when {
-            gPkg == TargetNames.OVERSEA_PACKAGE -> markerName == "bottom_tab_mask"
-            gNames.profileId == "CN-7.3.3.18" -> markerName == "ar9"
-            gNames.profileId == "CN-7.3.2.32" || gNames.profileId == "CN-7.3.1.32" -> markerName == "ar8"
-            else -> markerName == "ar9" || markerName == "ar8"
-        }
+        val markerMatched = markerName == if (gPkg == TargetNames.CN_PACKAGE) "arv" else "bottom_tab_mask"
         if (!markerMatched) return false
         val dm = try { v.resources.displayMetrics } catch (_: Throwable) { return false }
         val density = dm.density.coerceAtLeast(0.1f)
@@ -660,33 +2700,23 @@ object Hooks {
         return loc[1] + height >= dm.heightPixels * 0.94f
     }
 
-    private fun isKnownBottomBackdrop(v: View?): Boolean = if (v == null) false else
+    internal fun isKnownBottomBackdrop(v: View?): Boolean = if (v == null) false else
         synchronized(gKnownBottomBackdropViews) { gKnownBottomBackdropViews.containsKey(v) }
 
-    private fun isNativeMainBottomFrame(v: View?): Boolean {
+    internal fun isNativeMainBottomFrame(v: View?): Boolean =
+        v is ViewGroup && v.javaClass.name == "com.dragon.read.widget.BottomTabFrameLayout"
+
+    internal fun isNativeVideoFeedBottomMask(v: View?): Boolean {
         if (gPkg !in setOf(TargetNames.CN_PACKAGE, TargetNames.OVERSEA_PACKAGE) || v == null) return false
         return try {
             val idName = viewEntryName(v)
-            v.javaClass.name == "com.dragon.read.widget.BottomTabFrameLayout" ||
-                (v is ViewGroup && (idName == "aot" || idName == "bottom_bar_layout"))
+            (idName == if (gPkg == TargetNames.CN_PACKAGE) "arv" else "bottom_tab_mask") ||
+                (isCnPlayerLayout() && idName == "asm" && v.javaClass == View::class.java &&
+                    v.parent?.javaClass?.name == "com.dragon.read.component.biz.impl.bookmall.widge.PageEdgeOverTouchLayout")
         } catch (_: Throwable) { false }
     }
 
-    private fun isNativeVideoFeedBottomMask(v: View?): Boolean {
-        if (gPkg !in setOf(TargetNames.CN_PACKAGE, TargetNames.OVERSEA_PACKAGE) || v == null) return false
-        return try {
-            val idName = viewEntryName(v)
-            when {
-                gPkg == TargetNames.OVERSEA_PACKAGE -> idName == "bottom_tab_mask"
-                gNames.profileId == "CN-7.3.3.18" -> idName == "ar9"
-                gNames.profileId == "CN-7.3.2.32" || gNames.profileId == "CN-7.3.1.32" -> idName == "ar8"
-                gPkg == TargetNames.CN_PACKAGE -> idName == "ar9" || idName == "ar8"
-                else -> false
-            }
-        } catch (_: Throwable) { false }
-    }
-
-    private fun rememberNativeNavBarColor(act: Activity?) {
+    internal fun rememberNativeNavBarColor(act: Activity?) {
         if (act == null) return
         try {
             synchronized(gSavedNativeNavBarColors) {
@@ -697,69 +2727,309 @@ object Hooks {
         } catch (_: Throwable) {}
     }
 
-    private fun updateNativeNavBarRestoreColor(act: Activity?) {
+    internal fun updateNativeNavBarRestoreColor(act: Activity?) {
         if (act == null) return
         try { synchronized(gSavedNativeNavBarColors) { gSavedNativeNavBarColors[act] = act.window.navigationBarColor } }
         catch (_: Throwable) {}
     }
 
-    private fun restoreNativeBottomWindowColor(act: Activity?) {
-        if (act == null || gNavBarOff) return
-        val color = synchronized(gSavedNativeNavBarColors) { gSavedNativeNavBarColors.remove(act) } ?: return
+    internal fun restoreNativeBottomWindowColor(act: Activity?) {
+        if (act == null || gMasterOn && gNavBarOff) return
         try {
-            act.window.navigationBarColor = color
-            if (Build.VERSION.SDK_INT >= 30) {
-                act.window.setDecorFitsSystemWindows(false)
-                act.window.decorView.windowInsetsController?.show(WindowInsets.Type.navigationBars())
+            synchronized(gSavedNativeNavBarColors) { gSavedNativeNavBarColors.remove(act) }?.let {
+                act.window.navigationBarColor = it
             }
-            act.window.decorView.requestApplyInsets()
+            NavigationBarLayout.apply(act, false)
         } catch (_: Throwable) {}
     }
 
-    private fun collapseNativeMainBottomFrame(v: View?) {
+    private data class HomeReserve(val native: Int, val pager: Int, val inset: Int, val gap: Int)
+    private val homeTabReserves = java.util.WeakHashMap<View, HomeReserve?>()
+    private data class HomeControlInset(var owner: java.lang.ref.WeakReference<View>, var base: Int, var applied: Int = 0,
+        var guideBase: Int? = null, var guideApplied: Int? = null, var slotBase: Int? = null, var slotApplied: Int? = null)
+    private val homeControlInsets = java.util.WeakHashMap<View, HomeControlInset>()
+    private val homeControlDetach = object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(v: View) = Unit
+        override fun onViewDetachedFromWindow(v: View) { forgetHomeControl(v) }
+    }
+
+    private fun applyHomeControlInset(layer: View, state: HomeControlInset, inset: Int) {
+        val lp = layer.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+        if (lp.bottomMargin != state.base + state.applied) state.base = lp.bottomMargin
+        val wanted = state.base + inset
+        state.applied = inset
+        if (lp.bottomMargin != wanted) {
+            lp.bottomMargin = wanted
+            layer.layoutParams = lp
+        }
+    }
+
+    private fun direct(layer: ViewGroup, name: String): View? {
+        for (i in 0 until layer.childCount) layer.getChildAt(i).let { if (viewEntryName(it) == name) return it }
+        return null
+    }
+
+    private fun applyCnHomeGap(layer: ViewGroup, state: HomeControlInset, gap: Int) {
+        if (gap == 0 && state.slotApplied == null) return
+        val guide = direct(layer, "bottom_guide_line") ?: return
+        val slot = direct(layer, "i12") ?: return
+        val bar = direct(layer, "i97")
+        val guideLp = guide.layoutParams ?: return
+        val slotLp = slot.layoutParams ?: return
+        val end = reflectIntField(guideLp, "guideEnd") ?: return
+        val baseEnd = state.guideBase?.takeIf { end == state.guideApplied } ?: end
+        val baseHeight = state.slotBase?.takeIf { slotLp.height == state.slotApplied } ?: slotLp.height
+        val active = gap > 0 && baseEnd >= 0 && baseHeight >= 0 && bar != null && bar.isShown && bar.height > 0 &&
+            direct(layer, "bottom_relate_series_container")?.isShown == true &&
+            reflectIntField(bar.layoutParams, "bottomToBottom") == slot.id &&
+            reflectIntField(slotLp, "topToTop") == guide.id
+        val desiredEnd = if (active) baseEnd + gap else baseEnd
+        val desiredHeight = if (active && bar != null) {
+            val dot = bar.findViewById<View>(bar.resources.getIdentifier("f7w", "id", gPkg))
+            var center = bar.height / 2f
+            if (dot != null && dot.isShown && dot.height > 0) {
+                var y = dot.height / 2f
+                var node: View? = dot
+                while (node != null && node !== bar) { y += node.y; node = node.parent as? View }
+                if (node === bar && y in 0f..bar.height.toFloat()) center = y
+            }
+            kotlin.math.round(bar.height - center + (gap + baseEnd) / 2f).toInt()
+        } else baseHeight
+        state.guideBase = if (active) baseEnd else null
+        state.slotBase = if (active) baseHeight else null
+        state.guideApplied = if (active) desiredEnd else null
+        state.slotApplied = if (active) desiredHeight else null
+        if (end != desiredEnd && setReflectIntField(guideLp, "guideEnd", desiredEnd)) guide.layoutParams = guideLp
+        if (slotLp.height != desiredHeight) { slotLp.height = desiredHeight; slot.layoutParams = slotLp }
+    }
+
+    private fun cnPlayingGap(pager: View, tab: View?, native: Int): Int {
+        if (!isCnPlayerLayout() || !gMasterOn || gVideoPaused || opacityEnabled(OpacityControl.BASIC) || native <= 0 ||
+            tab == null || !tab.isShown || viewEntryName(tab) != "apk" || tab.rootView !== pager.rootView) return 0
+        val parent = pager.parent as? ViewGroup ?: return 0
+        if (tab.height == 0 || parent.height == 0) return 0
+        val xy = IntArray(2)
+        parent.getLocationInWindow(xy)
+        val bottom = xy[1] + parent.height - parent.paddingBottom
+        tab.getLocationInWindow(xy)
+        val gap = xy[1] - (bottom - native)
+        if (gap !in 1..native) return 0
+        return if (homeControlInsets.any { (layer, state) ->
+            state.owner.get() === pager && layer is ViewGroup &&
+                direct(layer, "bottom_relate_series_container")?.let { it.isShown && it.getGlobalVisibleRect(Rect()) } == true &&
+                direct(layer, "i97")?.let { it.isShown && it.height > 0 } == true
+        }) gap else 0
+    }
+
+    internal fun syncCnHomeVisibility(v: View) {
+        if (!isCnPlayerLayout() || Looper.myLooper() != Looper.getMainLooper() || homeTabReserves.isEmpty()) return
+        if (isNativeMainBottomFrame(v)) updateHomeTabReserves(v)
+        else homeControlInsets[v.parent as? View]?.let { state ->
+            if (viewEntryName(v) == "bottom_relate_series_container" || viewEntryName(v) == "i97") state.owner.get()?.let { syncHomeTabReserve(it) }
+        }
+    }
+
+    private val cnGapLayout = View.OnLayoutChangeListener { layer, _, _, _, _, _, _, _, _ ->
+        val state = homeControlInsets[layer] ?: return@OnLayoutChangeListener
+        val pager = state.owner.get() ?: return@OnLayoutChangeListener
+        syncHomeTabReserve(pager)
+        if (layer is ViewGroup) applyCnHomeGap(layer, state, homeTabReserves[pager]?.gap ?: 0)
+    }
+
+    private fun forgetHomeControl(layer: View) {
+        val state = homeControlInsets.remove(layer) ?: return
+        if (isCnPlayerLayout() && layer is ViewGroup) {
+            layer.removeOnLayoutChangeListener(cnGapLayout)
+            applyCnHomeGap(layer, state, 0)
+        }
+        applyHomeControlInset(layer, state, 0)
+        layer.removeOnAttachStateChangeListener(homeControlDetach)
+    }
+
+    private fun syncHomeControlLayer(layer: View) {
+        if (layer !is ViewGroup || layer.id <= 0) return
+        when {
+            isCnPlayerLayout() -> if (viewEntryName(layer) != "i3y" || layer.javaClass.name != "androidx.constraintlayout.widget.ConstraintLayout") return
+            isOversea74332() -> {
+                val id = viewEntryName(layer)
+                if (id != "series_controller_content_new" && id != "series_controller_content") return
+            }
+            else -> return
+        }
+        val holder = layer.parent as? FrameLayout ?: return
+        if (!holder.javaClass.name.endsWith(".ExpandSeekBarDragFrameLayout")) return
+        val pager = generateSequence(holder.parent as? View) { it.parent as? View }.firstOrNull(::isAdaptedHomePager) ?: return
+        val lp = layer.layoutParams as? FrameLayout.LayoutParams ?: return
+        if (lp.height != ViewGroup.LayoutParams.MATCH_PARENT) return
+        val state = homeControlInsets.getOrPut(layer) {
+            if (isCnPlayerLayout()) layer.addOnLayoutChangeListener(cnGapLayout)
+            layer.addOnAttachStateChangeListener(homeControlDetach)
+            HomeControlInset(java.lang.ref.WeakReference(pager), lp.bottomMargin)
+        }
+        if (state.owner.get() !== pager) state.owner = java.lang.ref.WeakReference(pager)
+        if (isCnPlayerLayout()) syncHomeTabReserve(pager)
+        applyHomeControlInset(layer, state, homeTabReserves[pager]?.inset ?: 0)
+        if (isCnPlayerLayout()) applyCnHomeGap(layer, state, homeTabReserves[pager]?.gap ?: 0)
+    }
+
+    private fun isCnHomePager(view: View?): Boolean = isCnPlayerLayout() && view is FrameLayout &&
+        view.javaClass.name == "com.dragon.read.component.shortvideo.impl.v2.SingleViewPager2Container" &&
+        viewEntryName(view) == "l0m" && viewEntryName(view.parent as? View) == "jbd" &&
+        view.parent?.javaClass?.name == "com.dragon.read.component.shortvideo.impl.view.ContainerTouchListenView"
+
+    private fun inCnHomeFeed(view: View?): Boolean = isCnPlayerLayout() &&
+        generateSequence(view) { it.parent as? View }.any(::isCnHomePager)
+
+    internal fun isAdaptedHomePager(view: View?): Boolean = isCnHomePager(view) || isOverseaHomePager(view)
+
+    private val homePagerDetach = object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(v: View) = Unit
+        override fun onViewDetachedFromWindow(v: View) {
+            applyHomeTabReserve(v, false, null)
+            homeTabReserves.remove(v)
+            v.removeOnAttachStateChangeListener(this)
+        }
+    }
+
+    private fun isOverseaHomePager(view: View?): Boolean = isOversea74332() && view is FrameLayout &&
+        view.javaClass.name == "com.dragon.read.component.shortvideo.impl.v2.SingleViewPager2Container" &&
+        viewEntryName(view) == "view_pager_container" && viewEntryName(view.parent as? View) == "touch_listen_view"
+
+    private fun shouldReleaseHomeTabReserve(tab: View?): Boolean = tab != null && gMasterOn && gControlOn &&
+        !(gRestoreControlsOnPause && gVideoPaused) && !opacityEnabled(OpacityControl.BASIC) &&
+        tab.visibility == View.GONE && gUiHiddenTargets[tab] == View.GONE &&
+        (!isCnPlayerLayout() || (viewEntryName(tab) == "apk" && gSavedViewStates[tab]?.visibility?.let { it != View.GONE } == true))
+
+    internal fun syncHomeTabReserve(view: View, hostMargin: Int? = null) {
+        val tab = findNativeMainBottomFrame(gCurrentActivity)?.takeIf { it.rootView === view.rootView }
+        if (isCnPlayerLayout() && view.layoutParams is ViewGroup.MarginLayoutParams && !homeTabReserves.containsKey(view)) {
+            view.addOnAttachStateChangeListener(homePagerDetach)
+        }
+        applyHomeTabReserve(view, shouldReleaseHomeTabReserve(tab), hostMargin, tab)
+    }
+
+    private fun applyHomeTabReserve(view: View, release: Boolean, hostMargin: Int?, tab: View? = null) {
+        val lp = view.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+        val old = homeTabReserves[view]
+        val native = hostMargin ?: old?.takeIf { lp.bottomMargin == it.pager }?.native ?: lp.bottomMargin
+        val gap = if (release) 0 else cnPlayingGap(view, tab, native)
+        val next = when {
+            release && (native >= 0 || isCnPlayerLayout()) -> HomeReserve(native, 0, native, 0)
+            gap > 0 -> HomeReserve(native, native - gap, 0, gap)
+            else -> null
+        }
+        homeTabReserves[view] = next
+        if (old != next) for ((layer, state) in homeControlInsets.entries.toList()) {
+            if (state.owner.get() !== view) continue
+            applyHomeControlInset(layer, state, next?.inset ?: 0)
+            if (isCnPlayerLayout() && layer is ViewGroup) applyCnHomeGap(layer, state, next?.gap ?: 0)
+        }
+        val wanted = next?.pager ?: native
+        if (lp.bottomMargin != wanted) { lp.bottomMargin = wanted; view.layoutParams = lp }
+    }
+
+    internal fun updateHomeTabReserves(tab: View?) {
+        if ((!isOversea74332() && !isCnPlayerLayout()) || homeTabReserves.isEmpty()) return
+        val release = shouldReleaseHomeTabReserve(tab)
+        for (pager in homeTabReserves.keys.toList()) {
+            if (isCnPlayerLayout() && tab != null && pager.rootView !== tab.rootView) continue
+            applyHomeTabReserve(pager, release && pager.rootView === tab?.rootView, null, tab)
+        }
+    }
+
+    internal fun collapseNativeMainBottomFrame(v: View?) {
         if (v == null || !gMasterOn || !gControlOn || (gRestoreControlsOnPause && gVideoPaused)) return
         if (!isNativeMainBottomFrame(v)) return
         try {
             synchronized(gKnownMainBottomNavViews) { gKnownMainBottomNavViews[v] = true }
+            if (applyOpacity(v, OpacityControl.BASIC)) { updateHomeTabReserves(v); return }
+            clearOpacity(v, OpacityControl.BASIC)
+            gUiHiddenTargets[v] = View.GONE
             if (v.visibility != View.GONE) {
                 rememberViewState(v)
                 val oldHeight = if (v.height > 0) v.height else v.measuredHeight
                 setModuleVisibility(v, View.GONE)
                 LogUtil.info("底部原生栏已折叠 | pkg=$gPkg | id=${viewEntryName(v)} | h=${oldHeight}px")
+                v.requestLayout()
+                (v.parent as? View)?.requestLayout()
             }
-            v.requestLayout()
-            (v.parent as? View)?.requestLayout()
             rememberNativeNavBarColor(gCurrentActivity)
             applyBottomEdgeToEdge(gCurrentActivity, gNavBarOff)
+            updateHomeTabReserves(v)
             LogUtil.incr("nativeBottomFrameCollapse")
         } catch (e: Throwable) {
             LogUtil.warn("collapse native BottomTabFrameLayout failed: $e")
         }
     }
 
-    private fun collapseNativeVideoFeedBottomMask(v: View?) {
+    internal fun collapseNativeVideoFeedBottomMask(v: View?) {
         if (v == null || !gMasterOn || !gControlOn || (gRestoreControlsOnPause && gVideoPaused)) return
         if (!isNativeVideoFeedBottomMask(v)) return
         try {
             synchronized(gKnownBottomBackdropViews) { gKnownBottomBackdropViews[v] = true }
+            if (applyOpacity(v, OpacityControl.BASIC)) return
+            clearOpacity(v, OpacityControl.BASIC)
+            gUiHiddenTargets[v] = View.GONE
             if (v.visibility != View.GONE) {
                 rememberViewState(v)
                 val oldHeight = if (v.height > 0) v.height else v.measuredHeight
                 setModuleVisibility(v, View.GONE)
                 LogUtil.info("短视频底部 mask 已折叠 | pkg=$gPkg | id=${viewEntryName(v)} | h=${oldHeight}px")
+                v.requestLayout()
+                (v.parent as? View)?.requestLayout()
             }
-            v.requestLayout()
-            (v.parent as? View)?.requestLayout()
             LogUtil.incr("nativeVideoFeedBottomMaskCollapse")
         } catch (e: Throwable) {
             LogUtil.warn("collapse VideoFeedTabBottomMask failed: $e")
         }
     }
 
-    private fun findNativeMainBottomFrame(act: Activity?): View? {
+    internal fun isWatchBottomReserveView(v: View?): Boolean {
+        if (v == null || v.javaClass.name != "android.view.View") return false
+        if (viewEntryName(v) != (if (gPkg == TargetNames.CN_PACKAGE) "arv" else "bottom_tab_mask")) return false
+        val dm = try { v.resources.displayMetrics } catch (_: Throwable) { return false }
+        val density = dm.density.coerceAtLeast(0.1f)
+        val width = if (v.width > 0) v.width else v.measuredWidth
+        val height = if (v.height > 0) v.height else v.measuredHeight
+        if (width <= 0 || height <= 0) return false
+        if (width.toFloat() / dm.widthPixels.coerceAtLeast(1).toFloat() < 0.9f) return false
+        val hDp = height / density
+        if (hDp !in 2f..80f) return false
+        val loc = IntArray(2)
+        return try {
+            v.getLocationOnScreen(loc)
+            loc[1] + height >= dm.heightPixels * 0.85f
+        } catch (_: Throwable) { false }
+    }
+
+    internal fun collapseWatchBottomReserve(v: View?) {
+        if (v == null || !gMasterOn || (!gControlOn && !gPlayerOn) ||
+            (gRestoreControlsOnPause && gVideoPaused)) return
+        if (!isWatchBottomReserveView(v)) return
+        try {
+            synchronized(gKnownBottomBackdropViews) { gKnownBottomBackdropViews[v] = true }
+            val control = if (gPlayerOn && ControlOpacityStore.isEnabled(OpacityControl.PLAYER)) OpacityControl.PLAYER else OpacityControl.BASIC
+            if (applyOpacity(v, control)) return
+            clearOpacity(v, control)
+            gUiHiddenTargets[v] = View.GONE
+            if (v.visibility != View.GONE) {
+                rememberViewState(v)
+                val oldHeight = if (v.height > 0) v.height else v.measuredHeight
+                setModuleVisibility(v, View.GONE)
+                LogUtil.info("联播页底部预留位已折叠 | id=arc | h=${oldHeight}px")
+                v.requestLayout()
+                (v.parent as? View)?.requestLayout()
+            }
+            LogUtil.incr("watchBottomReserveCollapse")
+        } catch (e: Throwable) {
+            LogUtil.warn("collapse watch bottom reserve failed: $e")
+        }
+    }
+
+    internal fun findNativeMainBottomFrame(act: Activity?): View? {
         if (act == null || gPkg !in setOf(TargetNames.CN_PACKAGE, TargetNames.OVERSEA_PACKAGE)) return null
         val fieldCandidates = when (gPkg) {
-            TargetNames.CN_PACKAGE -> listOf("H", "G")
+            TargetNames.CN_PACKAGE -> listOf("I", "H", "G")
             TargetNames.OVERSEA_PACKAGE -> listOf("G", "H")
             else -> emptyList()
         }
@@ -770,8 +3040,8 @@ object Hooks {
             } catch (_: Throwable) {}
         }
         val idCandidates = when (gPkg) {
-            TargetNames.CN_PACKAGE -> listOf("aot", "bottom_bar_layout")
-            TargetNames.OVERSEA_PACKAGE -> listOf("bottom_bar_layout", "aot")
+            TargetNames.CN_PACKAGE -> if (isCnPlayerLayout()) listOf("apk") else listOf("ap5", "bottom_bar_layout")
+            TargetNames.OVERSEA_PACKAGE -> listOf("bottom_bar_layout")
             else -> emptyList()
         }
         for (entry in idCandidates) {
@@ -795,12 +3065,12 @@ object Hooks {
         return try { walk(act.window?.decorView) } catch (_: Throwable) { null }
     }
 
-    private fun enforceNativeMainBottomHidden(act: Activity?) {
+    internal fun enforceNativeMainBottomHidden(act: Activity?) {
         if (!gMasterOn || !gControlOn || (gRestoreControlsOnPause && gVideoPaused)) return
         collapseNativeMainBottomFrame(findNativeMainBottomFrame(act))
     }
 
-    private fun findFeedViewport(root: View?): View? {
+    internal fun findFeedViewport(root: View?): View? {
         if (root == null) return null
         try {
             if (root.javaClass.name == "androidx.viewpager2.widget.ViewPager2") return root
@@ -817,9 +3087,10 @@ object Hooks {
         return null
     }
 
-    private fun reclaimFeedViewportBottomMargin(root: View?) {
-        if (!gMasterOn || !gControlOn || (gRestoreControlsOnPause && gVideoPaused)) return
+    internal fun reclaimFeedViewportBottomMargin(root: View?) {
+        if (isOversea74332() || !gMasterOn || !gControlOn || (gRestoreControlsOnPause && gVideoPaused)) return
         val pager = findFeedViewport(root) ?: return
+        if (inCnHomeFeed(pager)) return
         try {
             synchronized(gKnownFeedViewportViews) { gKnownFeedViewportViews[pager] = true }
             val lp = pager.layoutParams as? ViewGroup.MarginLayoutParams ?: return
@@ -841,13 +3112,280 @@ object Hooks {
         }
     }
 
-    private fun enforceKnownFeedViewportBottomMargin() {
+    internal fun enforceKnownFeedViewportBottomMargin() {
         if (!gMasterOn || !gControlOn || (gRestoreControlsOnPause && gVideoPaused)) return
         val views = synchronized(gKnownFeedViewportViews) { gKnownFeedViewportViews.keys.toList() }
         for (pager in views) reclaimFeedViewportBottomMargin(pager)
     }
 
-    private fun restoreFeedViewportBottomMargins(clear: Boolean = true) {
+    internal fun reclaimWatchPlayerBottomMargin(v: View?) {
+        if (v == null || !gMasterOn || !gPlayerOn || (gRestoreControlsOnPause && gVideoPaused)) return
+        if (isCommentLayoutFrozen()) return
+        if (!isWatchPlayerNode(v)) return
+        var node = v.parent as? View
+        var hops = 0
+        while (node != null && hops++ < 10) {
+            if (node.id == android.R.id.content || node === gCurrentActivity?.window?.decorView) break
+            val lp = try { node.layoutParams as? ViewGroup.MarginLayoutParams } catch (_: Throwable) { null }
+            if (lp != null && lp.bottomMargin > 40) {
+                try {
+                    synchronized(gFeedViewportNativeBottomMargins) {
+                        if (!gFeedViewportNativeBottomMargins.containsKey(node)) {
+                            gFeedViewportNativeBottomMargins[node] = lp.bottomMargin
+                        }
+                    }
+                    val reclaimed = lp.bottomMargin
+                    lp.bottomMargin = 0
+                    node.layoutParams = lp
+                    node.requestLayout()
+                    (node.parent as? View)?.requestLayout()
+                    LogUtil.info("联播页播放器底边距已回收 | ${node.javaClass.name} id=${viewEntryName(node)} | ${reclaimed}px -> 0")
+                    LogUtil.incr("watchPlayerMarginReclaim")
+                } catch (_: Throwable) {}
+            }
+
+            val pb = try { node.paddingBottom } catch (_: Throwable) { 0 }
+            if (pb > 100) {
+                try {
+                    synchronized(gWatchPlayerPaddingReserves) {
+                        if (!gWatchPlayerPaddingReserves.containsKey(node)) {
+                            gWatchPlayerPaddingReserves[node] = pb
+                        }
+                    }
+                    val reclaimed = pb
+                    node.setPadding(node.paddingLeft, node.paddingTop, node.paddingRight, 0)
+                    node.requestLayout()
+                    LogUtil.info("联播页播放器底部padding已回收 | ${node.javaClass.name} id=${viewEntryName(node)} | ${reclaimed}px -> 0")
+                    LogUtil.incr("watchPlayerPaddingReclaim")
+                } catch (_: Throwable) {}
+            }
+            node = node.parent as? View
+        }
+    }
+
+    internal fun unlockWatchGuidelines(v: View?) {
+        if (v == null || !gMasterOn || !gPlayerOn || (gRestoreControlsOnPause && gVideoPaused)) return
+        if (isCommentLayoutFrozen()) return
+        if (!isWatchPlayerNode(v)) return
+        var root = v.parent as? View
+        var hops = 0
+        while (root != null && hops++ < 10) {
+            if (root.javaClass.name == "androidx.constraintlayout.widget.ConstraintLayout") break
+            root = root.parent as? View
+        }
+        if (root !is ViewGroup) return
+        for (i in 0 until root.childCount) {
+            val c = root.getChildAt(i)
+            if (c.javaClass.name != "androidx.constraintlayout.widget.Guideline") continue
+            try {
+                val glp = c.layoutParams
+                val orient = try { glp.javaClass.getField("orient").getInt(glp) } catch (_: Throwable) {
+                    try { glp.javaClass.getField("mOrientation").getInt(glp) } catch (_: Throwable) { 0 }
+                }
+                if (orient != 0) continue
+                val pct = try { glp.javaClass.getField("guidelinePercent").getFloat(glp) } catch (_: Throwable) { 1f }
+                if (pct < 0.98f) {
+                    glp.javaClass.getField("guidelinePercent").setFloat(glp, 1f)
+                    c.layoutParams = glp
+                    c.requestLayout()
+                    LogUtil.info("联播页 docker 横向 Guideline 已推满 | id=${viewEntryName(c)} | ${"%.2f".format(pct)} -> 1.0")
+                    LogUtil.incr("watchGuidelineUnlock")
+                }
+            } catch (_: Throwable) {}
+        }
+    }
+
+    internal fun dumpWatchPlayerChain(v: View) {
+        if (!synchronized(gPlayerChainDumped) { gPlayerChainDumped.add(v) }) return
+        try {
+            val sb = StringBuilder("联播页播放器祖先链 | self=").append(v.javaClass.name)
+            var node = v.parent as? View
+            var hops = 0
+            while (node != null && hops < 10) {
+                val lp = node.layoutParams
+                val lpCls = lp?.javaClass?.name ?: "null"
+                var ratio = ""
+                if (lpCls == "androidx.constraintlayout.widget.ConstraintLayout.LayoutParams") {
+                    ratio = try { lp.javaClass.getField("dimensionRatio").get(lp) as? String ?: "" } catch (_: Throwable) { "?" }
+                }
+                sb.append("\n  [").append(hops).append("] ").append(node.javaClass.name)
+                    .append(" id=").append(viewEntryName(node))
+                    .append(" ").append(node.width).append("x").append(node.height)
+                    .append(" lp=").append(lpCls.substringAfterLast('.'))
+                    .append(" mB=").append((lp as? ViewGroup.MarginLayoutParams)?.bottomMargin ?: 0)
+                    .append(" padB=").append(node.paddingBottom)
+                    .append(" ratio=").append(ratio)
+                node = node.parent as? View
+                hops++
+            }
+            LogUtil.info(sb.toString())
+        } catch (_: Throwable) {}
+    }
+
+    // 沉浸式播放宿主判定：只有联播页这类沉浸式播放页才允许把播放器容器拉满高。
+
+    // 拉满后 16:9 画面在超高容器里居中悬空，容器上半段变成大片空白，故跳过。
+    // 阈值取屏高 4%（≈111px@2784）：状态栏底（≈95px）以内视为沉浸，顶栏（208px）排除。
+    internal fun isImmersivePlayerHost(v: View?): Boolean {
+        if (v == null) return false
+        try {
+            // 未布局时 top 不可信（可能为 0），保守跳过，等下一轮周期扫描（500ms）再判
+            if (v.width <= 0 && v.measuredWidth <= 0) return false
+            val dm = v.resources.displayMetrics
+            val loc = IntArray(2)
+            v.getLocationOnScreen(loc)
+            val limit = (dm.heightPixels * 0.04f).toInt()
+            val top = loc[1]
+            if (top in 0..limit) return true
+            val actName = try { gCurrentActivity?.javaClass?.name ?: "?" } catch (_: Throwable) { "?" }
+            LogUtil.info("联播页满高跳过 | 播放器顶距=${top}px > 阈值=${limit}px | cls=${v.javaClass.name} id=${viewEntryName(v)} | act=$actName")
+            LogUtil.incr("watchPlayerRatioSkipNonImmersive")
+            return false
+        } catch (_: Throwable) {
+            return false
+        }
+    }
+
+    internal fun isCommentLayoutFrozen(): Boolean {
+        if (gCommentDialogShowing) return true
+        return android.os.SystemClock.uptimeMillis() < gCommentLayoutFreezeUntil
+    }
+
+    internal fun markCommentDialogActive(active: Boolean) {
+        gCommentDialogShowing = active
+        if (active) {
+            gCommentDialogClosedAt = 0L
+            gCommentLayoutFreezeUntil = Long.MAX_VALUE
+            gResidualTapPauseMuteUntil = maxOf(
+                gResidualTapPauseMuteUntil,
+                android.os.SystemClock.uptimeMillis() + 1600L,
+            )
+            restoreWatchPlayerForComment()
+            LogUtil.info("评论弹层布局冻结：已恢复联播页播放器比例")
+        } else {
+            val now = android.os.SystemClock.uptimeMillis()
+            gLastManualTapAt = 0L
+            gLastManualTapX = 0f
+            gLastManualTapY = 0f
+            gRightControlGesture = false
+            gCommentDialogClosedAt = now
+            gCommentLayoutFreezeUntil = now + 480L
+            gResidualTapPauseMuteUntil = maxOf(gResidualTapPauseMuteUntil, now + 700L)
+            LogUtil.info("评论弹层关闭：延迟恢复满高")
+        }
+    }
+
+    internal fun restoreWatchPlayerForComment() {
+        val ratios = synchronized(gWatchPlayerRatioReserves) {
+            gWatchPlayerRatioReserves.entries.map { it.key to it.value }
+        }
+        for ((node, ratio) in ratios) {
+            try {
+                val lp = node.layoutParams ?: continue
+                try { lp.javaClass.getField("dimensionRatio").set(lp, ratio) } catch (_: Throwable) {}
+                synchronized(gWatchPlayerHeightReserves) {
+                    gWatchPlayerHeightReserves[node]?.let { lp.height = it }
+                }
+                synchronized(gWatchPlayerBottomToBottomReserves) {
+                    gWatchPlayerBottomToBottomReserves[node]?.let { value ->
+                        try { lp.javaClass.getField("bottomToBottom").setInt(lp, value) } catch (_: Throwable) {}
+                    }
+                }
+                node.layoutParams = lp
+                node.requestLayout()
+                (node.parent as? View)?.requestLayout()
+            } catch (_: Throwable) {}
+        }
+        val margins = synchronized(gFeedViewportNativeBottomMargins) {
+            gFeedViewportNativeBottomMargins.entries.map { it.key to it.value }
+        }
+        for ((pager, bottom) in margins) {
+            try {
+                val lp = pager.layoutParams as? ViewGroup.MarginLayoutParams ?: continue
+                if (lp.bottomMargin != bottom) {
+                    lp.bottomMargin = bottom
+                    pager.layoutParams = lp
+                    pager.requestLayout()
+                    (pager.parent as? View)?.requestLayout()
+                }
+            } catch (_: Throwable) {}
+        }
+        val paddings = synchronized(gWatchPlayerPaddingReserves) {
+            gWatchPlayerPaddingReserves.entries.map { it.key to it.value }
+        }
+        for ((node, pb) in paddings) {
+            try {
+                if (node.paddingBottom != pb) {
+                    node.setPadding(node.paddingLeft, node.paddingTop, node.paddingRight, pb)
+                    node.requestLayout()
+                }
+            } catch (_: Throwable) {}
+        }
+    }
+
+    internal fun unlockWatchPlayerRatio(v: View?) {
+        if (v == null || !gMasterOn || !gPlayerOn || (gRestoreControlsOnPause && gVideoPaused)) return
+        if (isCommentLayoutFrozen()) return
+        if (!isWatchPlayerNode(v)) return
+        dumpWatchPlayerChain(v)
+        var node = v.parent as? View
+        var hops = 0
+        while (node != null && hops++ < 10) {
+            val lp = node.layoutParams
+            if (lp != null && lp.javaClass.name == "androidx.constraintlayout.widget.ConstraintLayout.LayoutParams") {
+                try {
+                    val ratioField = lp.javaClass.getField("dimensionRatio")
+                    val oldRatio = ratioField.get(lp) as? String ?: ""
+                    if (oldRatio.isNotBlank()) {
+                        val vw = if (v.width > 0) v.width else v.measuredWidth
+                        val vh = if (v.height > 0) v.height else v.measuredHeight
+                        var landscape = (vw > 0 && vh > 0 && vw > vh) || oldRatio.contains("16:9")
+                        try {
+                            val tagged = v.findViewWithTag<View>("VIDEO_VIEW_TAG")
+                            if (tagged != null) {
+                                val tw = if (tagged.width > 0) tagged.width else tagged.measuredWidth
+                                val th = if (tagged.height > 0) tagged.height else tagged.measuredHeight
+                                if (tw > 0 && th > 0 && tw > th) landscape = true
+                            }
+                        } catch (_: Throwable) {}
+                        if (landscape) {
+                            LogUtil.info("联播页满高跳过横屏视频 | ${v.javaClass.name} ${vw}x${vh}")
+                            return
+                        }
+                        synchronized(gWatchPlayerRatioReserves) {
+                            if (!gWatchPlayerRatioReserves.containsKey(node)) {
+                                gWatchPlayerRatioReserves[node] = oldRatio
+                                gWatchPlayerHeightReserves[node] = lp.height
+                                try {
+                                    gWatchPlayerBottomToBottomReserves[node] =
+                                        lp.javaClass.getField("bottomToBottom").getInt(lp)
+                                } catch (_: Throwable) {}
+                            }
+                        }
+                        ratioField.set(lp, "")
+                        node.layoutParams = lp
+                        node.requestLayout()
+                        (node.parent as? View)?.requestLayout()
+                        LogUtil.info("联播页播放器比例约束已解锁 | ${node.javaClass.name} id=${viewEntryName(node)} | ratio=$oldRatio -> 满高")
+                        LogUtil.incr("watchPlayerRatioUnlock")
+                        val player = v
+                        mainHandler.post {
+                            val h = if (player.height > 0) player.height else player.measuredHeight
+                            val w = if (player.width > 0) player.width else player.measuredWidth
+                            if (w < 80 || h < 80) {
+                                restoreWatchPlayerForComment()
+                                LogUtil.info("满高导致播放器塌缩，已回滚 | ${w}x${h}")
+                            }
+                        }
+                    }
+                } catch (_: Throwable) {}
+                return
+            }
+            node = node.parent as? View
+        }
+    }
+
+    internal fun restoreFeedViewportBottomMargins(clear: Boolean = true) {
         val entries = synchronized(gFeedViewportNativeBottomMargins) {
             gFeedViewportNativeBottomMargins.entries.map { it.key to it.value }.also {
                 if (clear) gFeedViewportNativeBottomMargins.clear()
@@ -868,7 +3406,7 @@ object Hooks {
         if (entries.isNotEmpty()) LogUtil.info("首页视频底部占位已恢复 | count=${entries.size}")
     }
 
-    private fun reflectIntField(obj: Any?, name: String): Int? {
+    internal fun reflectIntField(obj: Any?, name: String): Int? {
         if (obj == null) return null
         var c: Class<*>? = obj.javaClass
         while (c != null) {
@@ -882,7 +3420,7 @@ object Hooks {
         return null
     }
 
-    private fun setReflectIntField(obj: Any?, name: String, value: Int): Boolean {
+    internal fun setReflectIntField(obj: Any?, name: String, value: Int): Boolean {
         if (obj == null) return false
         var c: Class<*>? = obj.javaClass
         while (c != null) {
@@ -897,7 +3435,7 @@ object Hooks {
         return false
     }
 
-    private fun rememberBottomLayoutState(v: View) {
+    internal fun rememberBottomLayoutState(v: View) {
         synchronized(gSavedBottomLayoutStates) {
             if (gSavedBottomLayoutStates.containsKey(v)) return
             val lp = v.layoutParams
@@ -920,7 +3458,7 @@ object Hooks {
         }
     }
 
-    private fun restoreBottomLayoutReclaim() {
+    internal fun restoreBottomLayoutReclaim() {
         val entries = synchronized(gSavedBottomLayoutStates) {
             val copy = gSavedBottomLayoutStates.entries.map { it.key to it.value }
             gSavedBottomLayoutStates.clear()
@@ -950,157 +3488,10 @@ object Hooks {
         if (entries.isNotEmpty()) LogUtil.info("restore bottom layout reclaim: ${entries.size}")
     }
 
-    private fun isNear(value: Int, target: Int, tolerance: Int): Boolean =
+    internal fun isNear(value: Int, target: Int, tolerance: Int): Boolean =
         kotlin.math.abs(value - target) <= tolerance
 
-    private fun reclaimBottomSpaceFromAr9(marker: View) {
-        if (!gMasterOn || !gControlOn || (gRestoreControlsOnPause && gVideoPaused)) return
-        try {
-            val dm = marker.resources.displayMetrics
-            val density = dm.density.coerceAtLeast(0.1f)
-            val markerLoc = IntArray(2)
-            marker.getLocationOnScreen(markerLoc)
-            val markerTop = markerLoc[1]
-            val markerHeight = (if (marker.height > 0) marker.height else marker.measuredHeight).coerceAtLeast(1)
-            val tol = (12f * density).toInt().coerceAtLeast(8)
-            val minLargeHeight = (dm.heightPixels * 0.28f).toInt()
-
-            val anchorIds = linkedSetOf<Int>()
-            var idNode: View? = marker
-            var idDepth = 0
-            while (idNode != null && idDepth++ < 8) {
-                if (idNode.id > 0) anchorIds.add(idNode.id)
-                idNode = idNode.parent as? View
-            }
-
-            fun reclaimLargeBranch(root: View?, depth: Int = 0) {
-                if (root == null || depth > 4) return
-                try {
-                    val w = if (root.width > 0) root.width else root.measuredWidth
-                    val h = if (root.height > 0) root.height else root.measuredHeight
-                    if (w > 0 && h > minLargeHeight &&
-                        w.toFloat() / dm.widthPixels.coerceAtLeast(1).toFloat() >= 0.82f) {
-                        val lp = root.layoutParams
-                        val mlp = lp as? ViewGroup.MarginLayoutParams
-                        val bottomMargin = mlp?.bottomMargin ?: 0
-                        val padBottom = root.paddingBottom
-                        val barLikeMin = (markerHeight * 0.55f).toInt()
-                        val barLikeMax = (markerHeight * 1.75f).toInt()
-                        var changed = false
-                        if (padBottom in barLikeMin..barLikeMax && padBottom > 0) {
-                            rememberBottomLayoutState(root)
-                            root.setPadding(root.paddingLeft, root.paddingTop, root.paddingRight, 0)
-                            changed = true
-                        }
-                        if (mlp != null && bottomMargin in barLikeMin..barLikeMax && bottomMargin > 0) {
-                            rememberBottomLayoutState(root)
-                            mlp.bottomMargin = 0
-                            root.layoutParams = mlp
-                            changed = true
-                        }
-                        if (changed) {
-                            root.requestLayout()
-                            LogUtil.incr("bottomInsetReclaim")
-                        }
-                    }
-                } catch (_: Throwable) {}
-                if (root is ViewGroup) {
-                    for (i in 0 until root.childCount) reclaimLargeBranch(root.getChildAt(i), depth + 1)
-                }
-            }
-
-            var branch: View = marker
-            var parent = marker.parent as? ViewGroup
-            var depth = 0
-            while (parent != null && depth++ < 7) {
-                val parentChildren = parent.childCount
-                for (i in 0 until parentChildren) {
-                    val child = parent.getChildAt(i)
-                    if (child === branch) continue
-                    try {
-                        val lp = child.layoutParams
-                        var changed = false
-
-                        val btt = reflectIntField(lp, "bottomToTop")
-                        if (btt != null && btt >= 0 && anchorIds.contains(btt)) {
-                            rememberBottomLayoutState(child)
-                            setReflectIntField(lp, "bottomToTop", -1)
-                            setReflectIntField(lp, "bottomToBottom", 0)
-                            setReflectIntField(lp, "goneBottomMargin", 0)
-                            child.layoutParams = lp
-                            changed = true
-                            LogUtil.info("bottom constraint reclaimed: ${child.javaClass.name}, anchor=$btt")
-                            LogUtil.incr("bottomConstraintReclaim")
-                        }
-
-                        val loc = IntArray(2)
-                        child.getLocationOnScreen(loc)
-                        val w = if (child.width > 0) child.width else child.measuredWidth
-                        val h = if (child.height > 0) child.height else child.measuredHeight
-                        val childBottom = loc[1] + h
-                        val looksLikeMainContent = w > 0 && h > minLargeHeight &&
-                            w.toFloat() / dm.widthPixels.coerceAtLeast(1).toFloat() >= 0.82f &&
-                            loc[1] < markerTop - markerHeight
-                        if (looksLikeMainContent && isNear(childBottom, markerTop, tol) && lp != null) {
-                            val parentLoc = IntArray(2)
-                            parent.getLocationOnScreen(parentLoc)
-                            val parentH = if (parent.height > 0) parent.height else parent.measuredHeight
-                            val desiredHeight = parentLoc[1] + parentH - loc[1]
-                            val growBy = desiredHeight - h
-                            val maxGrow = (markerHeight * 1.8f).toInt().coerceAtLeast(markerHeight + tol)
-                            if (growBy > tol && growBy <= maxGrow) {
-                                rememberBottomLayoutState(child)
-                                lp.height = desiredHeight
-                                child.layoutParams = lp
-                                changed = true
-                                LogUtil.info("bottom content extended: ${child.javaClass.name}, ${h}px -> ${desiredHeight}px")
-                                LogUtil.incr("bottomHeightReclaim")
-                            }
-                        }
-
-                        if (looksLikeMainContent) reclaimLargeBranch(child)
-
-                        if (changed) {
-                            child.requestLayout()
-                            parent.requestLayout()
-                        }
-                    } catch (_: Throwable) {}
-                }
-                branch = parent
-                parent = parent.parent as? ViewGroup
-            }
-
-            val decor = gCurrentActivity?.window?.decorView
-            reclaimLargeBranch(decor)
-        } catch (e: Throwable) {
-            LogUtil.warn("reclaim bottom space from ar9 failed: $e")
-        }
-    }
-
-    private fun bottomBackdropCollapseTarget(marker: View): View {
-        val dm = try { marker.resources.displayMetrics } catch (_: Throwable) { return marker }
-        val density = dm.density.coerceAtLeast(0.1f)
-        var target: View = marker
-        var cur: View = marker
-        repeat(4) {
-            val parent = cur.parent as? View ?: return@repeat
-            val w = if (parent.width > 0) parent.width else parent.measuredWidth
-            val h = if (parent.height > 0) parent.height else parent.measuredHeight
-            if (w <= 0 || h <= 0) return@repeat
-            val hDp = h / density
-            val loc = IntArray(2)
-            try { parent.getLocationOnScreen(loc) } catch (_: Throwable) { return@repeat }
-            val fullWidth = w.toFloat() / dm.widthPixels.coerceAtLeast(1).toFloat() >= 0.92f
-            val compact = hDp in 48f..128f
-            val nearBottom = loc[1] + h >= dm.heightPixels * 0.92f
-            if (!fullWidth || !compact || !nearBottom) return@repeat
-            target = parent
-            cur = parent
-        }
-        return target
-    }
-
-    private fun collapseHomeBottomBackdrop(marker: View?) {
+    internal fun collapseHomeBottomBackdrop(marker: View?) {
         if (marker == null || !gMasterOn || !gControlOn || (gRestoreControlsOnPause && gVideoPaused)) return
 
         if (isNativeVideoFeedBottomMask(marker) || isHomeBottomBackdropMarker(marker) || isKnownBottomBackdrop(marker)) {
@@ -1109,52 +3500,22 @@ object Hooks {
         }
     }
 
-    private val mainBottomNavLabels = setOf("首页", "剧场", "商城", "赚钱", "我的")
+    internal val mainBottomNavLabels = setOf("首页", "剧场", "商城", "赚钱", "我的")
 
-    private fun isMainBottomNavContainer(v: View?): Boolean {
-        if (gPkg != TargetNames.CN_PACKAGE || v !is ViewGroup || !isInsideCurrentActivityDecor(v)) return false
-        synchronized(gKnownMainBottomNavViews) { if (gKnownMainBottomNavViews.containsKey(v)) return true }
-        val density = try { v.resources.displayMetrics.density.coerceAtLeast(0.1f) } catch (_: Throwable) { 1f }
-        val width = if (v.width > 0) v.width else v.measuredWidth
-        val height = if (v.height > 0) v.height else v.measuredHeight
-        if (width <= 0 || height <= 0) return false
-        val hDp = height / density
-        if (hDp !in 38f..105f) return false
-        val dm = try { v.resources.displayMetrics } catch (_: Throwable) { null } ?: return false
-        if (width.toFloat() / dm.widthPixels.coerceAtLeast(1).toFloat() < 0.90f) return false
-        val loc = IntArray(2)
-        try { v.getLocationOnScreen(loc) } catch (_: Throwable) { return false }
-        if (loc[1] < dm.heightPixels * 0.55f) return false
-        val labels = collectUiTexts(v, 5).map { it.trim() }.toSet()
-        val hitCount = mainBottomNavLabels.count { target -> labels.any { it == target } }
-
-        var structuralSlots = 0
-        if (v.childCount in 4..7) {
-            for (i in 0 until v.childCount) {
-                val child = v.getChildAt(i) ?: continue
-                val cw = if (child.width > 0) child.width else child.measuredWidth
-                val ch = if (child.height > 0) child.height else child.measuredHeight
-                val cwRatio = cw.toFloat() / dm.widthPixels.coerceAtLeast(1).toFloat()
-                val chDp = ch / density
-                if (cwRatio in 0.12f..0.30f && chDp >= 24f) structuralSlots++
-            }
-        }
-        val nearBottom = loc[1] + height >= dm.heightPixels * 0.90f
-        val structuralMatch = nearBottom && (
-            structuralSlots >= 4 ||
-
-                (v.childCount == 5 && hDp in 48f..88f)
-            )
-        if (hitCount < 4 && !structuralMatch) return false
+    internal fun isMainBottomNavContainer(v: View?): Boolean {
+        if (v !is ViewGroup || !isInsideCurrentActivityDecor(v)) return false
+        val name = v.javaClass.name
+        if (name != "com.dragon.read.widget.BottomTabFrameLayout" &&
+            name != "com.dragon.read.widget.BottomTabScaleLayout" &&
+            name != "com.dragon.read.widget.BottomTabBarLayout") return false
         synchronized(gKnownMainBottomNavViews) { gKnownMainBottomNavViews[v] = true }
-        LogUtil.info("main bottom nav recognized: ${v.javaClass.name}, h=${"%.1f".format(hDp)}dp, labels=$hitCount, slots=$structuralSlots")
         return true
     }
 
-    private fun isKnownMainBottomNav(v: View?): Boolean = if (v == null) false else
+    internal fun isKnownMainBottomNav(v: View?): Boolean = if (v == null) false else
         synchronized(gKnownMainBottomNavViews) { gKnownMainBottomNavViews.containsKey(v) }
 
-    private fun shouldCollapseControl(v: View?): Boolean {
+    internal fun shouldCollapseControl(v: View?): Boolean {
         if (v == null) return false
         val idName = viewEntryName(v)
 
@@ -1165,42 +3526,23 @@ object Hooks {
         return isMainBottomNavContainer(v)
     }
 
-    private fun installSeriesToolbarLayoutGuard(v: View?) {
-        if (gNames.seriesToolbarProfile == "none" || v !is ViewGroup) return
-        if (v.javaClass.name != "androidx.constraintlayout.widget.ConstraintLayout") return
-        try { if (v.id > 0) return } catch (_: Throwable) {}
-        synchronized(gSeriesGuardedViews) {
-            if (gSeriesGuardedViews.containsKey(v)) return
-            gSeriesGuardedViews[v] = true
-        }
-        try {
-            v.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
-                if (!gMasterOn || !gPlayerOn || (gRestoreControlsOnPause && gVideoPaused)) return@addOnLayoutChangeListener
-                val kind = seriesToolbarKind(view)
-                if (kind != 0) rememberSeriesToolbar(view, kind)
-                if (kind != 0 && view.visibility == View.VISIBLE) {
-                    rememberViewState(view)
-                    setModuleVisibility(view, View.INVISIBLE)
-                    LogUtil.incr("seriesLayoutGuardHide")
-                }
-            }
-        } catch (_: Throwable) {}
-    }
-
-    private fun installSeriesToolbarGuardsInTree(v: View?) {
-        if (v == null || gNames.seriesToolbarProfile == "none") return
-        installSeriesToolbarLayoutGuard(v)
-        if (v is ViewGroup) {
-            for (i in 0 until v.childCount) installSeriesToolbarGuardsInTree(v.getChildAt(i))
-        }
-    }
-
-    private fun seriesToolbarKind(v: View?): Int {
+    internal fun seriesToolbarKind(v: View?): Int {
+        if (isOverseaEpisodeStrip(v)) return OVERSEA_EPISODE_STRIP
+        if (isOversea74332() && v is ViewGroup && v.id <= 0 && inOverseaHomeFeed(v)) return 0
+        if (isSeriesCornerSlot(v)) return SERIES_CORNER
         if (gNames.seriesToolbarProfile == "none" || v !is ViewGroup) return 0
-        if (v.javaClass.name != "androidx.constraintlayout.widget.ConstraintLayout") return 0
+        val isCurrentCn = gNames.seriesToolbarProfile == "cn73732"
+        if (isCurrentCn) {
+
+            val cls = v.javaClass.name
+            if (cls != "androidx.constraintlayout.widget.ConstraintLayout" &&
+                cls != "android.widget.FrameLayout") return 0
+        } else {
+            if (v.javaClass.name != "androidx.constraintlayout.widget.ConstraintLayout") return 0
+        }
 
         if (!isInsideCurrentActivityDecor(v)) return 0
-        try { if (v.id > 0) return 0 } catch (_: Throwable) {}
+        if (!isCurrentCn) { try { if (v.id > 0) return 0 } catch (_: Throwable) {} }
         if (v.paddingLeft != 0 || v.paddingTop != 0 || v.paddingRight != 0 || v.paddingBottom != 0) return 0
         try {
             val lp = v.layoutParams
@@ -1220,7 +3562,7 @@ object Hooks {
         val totalInsetDp = if (parentWidth >= width) (parentWidth - width) / density else 0f
 
         when (gNames.seriesToolbarProfile) {
-            "oversea73132" -> {
+            "oversea73732" -> {
                 val isTop = v.childCount == 9 && heightDp in 40f..48f &&
                     (widthDp >= 400f || widthRatio >= 0.97f)
                 if (isTop) return 1
@@ -1228,68 +3570,153 @@ object Hooks {
                     (widthDp in 378f..408f || totalInsetDp in 24f..42f)
                 if (isBottom) return 2
             }
-            "cn73318" -> {
+            "cn73732" -> {
 
-                val isTop = heightDp in 41f..47f && (widthDp >= 410f || widthRatio >= 0.97f)
-                if (isTop) return 1
+                val screenH = try { v.resources.displayMetrics.heightPixels } catch (_: Throwable) { 0 }
+                if (screenH <= 0) return 0
+                if (height > screenH * 0.16f) return 0
+                val loc = IntArray(2)
+                try { v.getLocationOnScreen(loc) } catch (_: Throwable) { return 0 }
 
-                val isBottom = heightDp in 36f..44f &&
-                    (widthDp in 378f..408f || totalInsetDp in 24f..42f)
-                if (isBottom) return 2
+                val cheapTop = heightDp in 26f..54f &&
+                    (widthDp >= 300f || widthRatio >= 0.85f) &&
+                    loc[1] + height <= screenH * 0.25f && v.childCount in 2..6
+                val cheapBottom = heightDp in 26f..54f &&
+                    (widthDp >= 280f || widthRatio >= 0.78f || totalInsetDp in 12f..80f) &&
+                    loc[1] + height >= screenH * 0.72f && v.childCount in 1..8
+                val noId = try { v.id <= 0 } catch (_: Throwable) { true }
+                val structuralBottom = noId &&
+                    v.javaClass.name == "androidx.constraintlayout.widget.ConstraintLayout" &&
+                    heightDp in 36f..44f &&
+                    (widthDp in 380f..410f || totalInsetDp in 20f..48f || widthRatio >= 0.90f) &&
+                    loc[1] + height >= screenH * 0.72f
+                if (!cheapTop && !cheapBottom && !structuralBottom) return 0
+
+                val texts = collectUiTexts(v, 4)
+
+                if (cheapTop && texts.any { it == "倍速" || CN_EPISODE_TITLE_REGEX.containsMatchIn(it) }) {
+                    if (synchronized(gSeriesKindLoggedViews) { gSeriesKindLoggedViews.add(v) }) {
+                        LogUtil.info("cn73732 选集顶栏识别 | class=${v.javaClass.name} w=${"%.1f".format(widthDp)}dp h=${"%.1f".format(heightDp)}dp y=${loc[1]} children=${v.childCount}")
+                    }
+                    return 1
+                }
+
+                if (structuralBottom || (cheapBottom && texts.any {
+
+                        it.contains("合集") || it.contains("选集") || it.contains("观看完整") ||
+                            it.contains("观看全集") || Regex("更新至\\d+集").containsMatchIn(it)
+                    })) {
+                    if (synchronized(gSeriesKindLoggedViews) { gSeriesKindLoggedViews.add(v) }) {
+                        LogUtil.info("cn73732 选集底栏识别 | class=${v.javaClass.name} w=${"%.1f".format(widthDp)}dp h=${"%.1f".format(heightDp)}dp inset=${"%.1f".format(totalInsetDp)}dp children=${v.childCount}")
+                    }
+                    return 2
+                }
+                if (cheapBottom && synchronized(gSeriesKindLoggedViews) { gSeriesKindLoggedViews.add(v) }) {
+
+                    LogUtil.info("cn73732 底栏候选未命中锚点(不隐藏) | texts=$texts")
+                }
             }
         }
         return 0
     }
 
-    private fun rememberSeriesToolbar(v: View?, kind: Int) {
+    internal fun rememberSeriesToolbar(v: View?, kind: Int) {
         if (v == null || kind == 0) return
         synchronized(gKnownSeriesToolbars) { gKnownSeriesToolbars[v] = kind }
     }
 
-    private fun knownSeriesToolbarSnapshot(): List<Pair<View, Int>> = synchronized(gKnownSeriesToolbars) {
+    private val CN_EPISODE_TITLE_REGEX = Regex("""第\d+集""")
+
+    internal fun resolveSeriesToolbarTarget(v: View, kind: Int): View {
+        if (kind == OVERSEA_EPISODE_STRIP || kind == SERIES_CORNER || gNames.seriesToolbarProfile != "cn73732" || kind == 0) return v
+        val dm = try { v.resources.displayMetrics } catch (_: Throwable) { return v }
+        val screenH = dm.heightPixels
+        if (screenH <= 0) return v
+        val density = dm.density.coerceAtLeast(0.1f)
+        var cur: View = v
+        var step = 0
+        while (step++ < 3) {
+            val p = cur.parent as? ViewGroup ?: break
+            val cls = p.javaClass.name
+            if (cls != "androidx.constraintlayout.widget.ConstraintLayout" &&
+                cls != "android.widget.FrameLayout" && cls != "android.widget.LinearLayout") break
+            if (p.childCount !in 1..4) break
+            val ph = if (p.height > 0) p.height else p.measuredHeight
+            val ch = if (cur.height > 0) cur.height else cur.measuredHeight
+            if (ph <= 0 || ch <= 0 || ph.toFloat() > ch * 2.2f) break
+            if (ph / density > 60f) break
+            if (p.paddingLeft != 0 || p.paddingTop != 0 || p.paddingRight != 0 || p.paddingBottom != 0) break
+            val ploc = IntArray(2)
+            try { p.getLocationOnScreen(ploc) } catch (_: Throwable) { break }
+            val inBand = if (kind == 2) (ploc[1] + ph >= screenH * 0.78f)
+                         else (ploc[1] + ph <= screenH * 0.30f)
+            if (!inBand) break
+            cur = p
+        }
+        return cur
+    }
+
+    internal fun knownSeriesToolbarSnapshot(): List<Pair<View, Int>> = synchronized(gKnownSeriesToolbars) {
         gKnownSeriesToolbars.entries.mapNotNull { (view, kind) ->
             if (view.windowToken != null || view.isAttachedToWindow) Pair(view, kind) else null
         }
     }
 
-    private fun hideSeriesToolbarView(v: View?) {
+    internal fun hideSeriesToolbarView(v: View?) {
         if (v == null || !gMasterOn || !gPlayerOn || (gRestoreControlsOnPause && gVideoPaused)) return
-        val kind = seriesToolbarKind(v)
-        if (kind == 0) return
-        rememberSeriesToolbar(v, kind)
+        var kind = seriesToolbarKind(v)
+        if (kind == 0) {
+
+            val idHit = try { v.id > 0 && gPlayerToolbarIdSet.contains(v.id) } catch (_: Throwable) { false }
+            val classHit = v.javaClass.name == "com.dragon.read.component.shortvideo.impl.catalogview.c"
+            if (!idHit && !classHit) return
+            kind = 2
+        }
+        val target = resolveSeriesToolbarTarget(v, kind)
+        rememberSeriesToolbar(target, kind)
+        if (applyOpacity(target, OpacityControl.PLAYER)) return
+        clearOpacity(target, OpacityControl.PLAYER)
         try {
-            if (v.visibility == View.VISIBLE) {
-                rememberViewState(v)
-                setModuleVisibility(v, View.INVISIBLE)
+            if (target.visibility == View.VISIBLE) {
+                rememberViewState(target)
+
+                setModuleVisibility(target, if (kind == 1) View.INVISIBLE else View.GONE)
                 LogUtil.incr(if (kind == 1) "seriesTopHide" else "seriesBottomHide")
             }
         } catch (_: Throwable) {}
     }
 
-    private fun scanTreePlayer(v: View?) {
+    internal fun scanTreePlayer(v: View?) {
         if (v == null || !gMasterOn || !gPlayerOn || (gRestoreControlsOnPause && gVideoPaused)) return
+        if (isWatchBottomReserveView(v)) { collapseWatchBottomReserve(v); return }
+        if (isWatchPlayerNode(v) && !inOverseaHomeFeed(v) && !inCnHomeFeed(v) && isImmersivePlayerHost(v) && !isCommentLayoutFrozen()) {
+            reclaimWatchPlayerBottomMargin(v)
+            unlockWatchPlayerRatio(v)
+            unlockWatchGuidelines(v)
+        }
         if (seriesToolbarKind(v) != 0) { hideSeriesToolbarView(v); return }
         if (v is ViewGroup) for (i in 0 until v.childCount) scanTreePlayer(v.getChildAt(i))
     }
 
-    private fun scanTreePlayerRestore(v: View?) {
+    internal fun scanTreePlayerRestore(v: View?) {
         if (v == null) return
         val knownKind = synchronized(gKnownSeriesToolbars) { gKnownSeriesToolbars[v] ?: 0 }
         val kind = if (knownKind != 0) knownKind else seriesToolbarKind(v)
         if (kind != 0) {
-            rememberSeriesToolbar(v, kind)
-            restoreView(v)
+            val target = resolveSeriesToolbarTarget(v, kind)
+            rememberSeriesToolbar(target, kind)
+            restoreView(target)
             return
         }
         if (v is ViewGroup) for (i in 0 until v.childCount) scanTreePlayerRestore(v.getChildAt(i))
     }
-    private inline fun <T> internalViewMutation(block: () -> T): T {
+    internal inline fun <T> internalViewMutation(block: () -> T): T {
         val old = gInternalViewMutation.get() == true
         gInternalViewMutation.set(true)
         return try { block() } finally { gInternalViewMutation.set(old) }
     }
 
-    private fun rememberViewState(v: View, desiredVisibility: Int? = null) {
+    internal fun rememberViewState(v: View, desiredVisibility: Int? = null) {
         synchronized(gSavedViewStates) {
             val old = gSavedViewStates[v]
             if (old == null) {
@@ -1301,18 +3728,97 @@ object Hooks {
         }
     }
 
-    private fun setModuleVisibility(v: View, visibility: Int) {
-        internalViewMutation { v.visibility = visibility }
+    private val rightBindingView = ThreadLocal<View>()
+    private val rightBoundVisibility = java.util.WeakHashMap<View, Int>()
+
+    internal fun allowRightNativeBind(view: View): Boolean = rightBindingView.get() === view
+
+    internal fun installRightBindingFix(module: MainHook, loader: ClassLoader) {
+        if (!isCnProfile()) return
+        val widgets = mapOf(
+            "qg5.n" to RightControlKind.COMMENT,
+            "pi5.i" to RightControlKind.SHARE,
+            "com.dragon.read.component.shortvideo.ssbiz.like.ui.b" to RightControlKind.LIKE,
+            "com.dragon.read.component.shortvideo.ssbiz.collect.ui.b" to RightControlKind.FAVORITE,
+        )
+        for ((name, kind) in widgets) runCatching {
+            val type = Class.forName(name, false, loader)
+            val method = type.declaredMethods.single { it.name == "f" && it.returnType == Void.TYPE &&
+                it.parameterTypes.singleOrNull()?.name == "tg5.g" }
+            module.hook(method).setId("rightCaptionBind_${kind.name}")
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .intercept(XposedInterface.Hooker { chain ->
+                    val view = chain.thisObject as? View ?: return@Hooker chain.proceed()
+                    val previous = rightBindingView.get()
+                    if (!isCnPlayerLayout() || !gMasterOn || !rightControlEnabled(kind) ||
+                        previous === view || Looper.myLooper() != Looper.getMainLooper()) {
+                        return@Hooker chain.proceed()
+                    }
+                    synchronized(gKnownRightControlViews) { gKnownRightControlViews[view] = kind }
+                    val nativeVisibility = synchronized(gSavedViewStates) { gSavedViewStates[view]?.visibility }
+                        ?: synchronized(gPauseForcedStates) { gPauseForcedStates[view]?.nativeVisibility }
+                        ?: rightBoundVisibility[view] ?: view.visibility
+                    rightBindingView.set(view)
+                    try {
+                        if (view.visibility != nativeVisibility) internalViewMutation { view.visibility = nativeVisibility }
+                        chain.proceed()
+                    } finally {
+                        if (previous == null) rightBindingView.remove() else rightBindingView.set(previous)
+                        rightBoundVisibility[view] = view.visibility
+                        rememberViewState(view, view.visibility)
+                        if (rightControlHidingActive() && rightControlEnabled(kind)) {
+                            if (!applyOpacity(view, opacityControlForRight(kind))) setModuleVisibility(view, View.GONE)
+                        } else if (gMasterOn && gRestoreControlsOnPause && gVideoPaused) {
+                            forceOnePauseRestoreView(view)
+                        } else restoreView(view)
+                    }
+                })
+        }.onFailure { LogUtil.warn("右侧文字绑定未安装 | $name | ${it.javaClass.simpleName}") }
     }
 
-    private fun blindView(v: View?) {
-        if (v == null || !gMasterOn || !gControlOn || (gRestoreControlsOnPause && gVideoPaused)) return
-        try {
+    private val gUiHiddenTargets = java.util.Collections.synchronizedMap(java.util.WeakHashMap<View, Int>())
 
-            if (v.visibility != View.VISIBLE) return
-            rememberViewState(v)
+    internal fun cachedUiVisibility(view: View): Int? {
+        if (!gMasterOn || isVideoRenderNode(view)) return null
+        if (qualityNoticeBlockingEnabled() && isKnownQualityNoticeView(view)) return View.GONE
+        if (gRestoreControlsOnPause && gVideoPaused) return null
+        val right = synchronized(gKnownRightControlViews) { gKnownRightControlViews[view] }
+        if (right != null) return if (rightControlEnabled(right)) View.GONE else null
+        if (gKnownHomeTabViews.containsKey(view)) return if (gHomeTabsOn) View.INVISIBLE else null
+        if (gKnownHomeMenuViews.containsKey(view)) return if (gHomeMenuOn) View.GONE else null
+        if (gKnownHomeSearchViews.containsKey(view)) return if (gHomeSearchOn) View.GONE else null
+        if (gKnownVideoInfoViews.containsKey(view)) return if (gVideoInfoOn) View.GONE else null
+        if (gKnownRefreshAccessoryViews.containsKey(view)) return if (gRefreshOff) View.GONE else null
+        if (gUiProgressTargets.containsKey(view)) return if (gProgressOff) View.GONE else null
+        if (gKnownSeriesToolbars.containsKey(view) || isKnownSeriesBarAny(view)) {
+            return if (gPlayerOn) gUiHiddenTargets[view] ?: View.GONE else null
+        }
+        return if (gControlOn) gUiHiddenTargets[view] else null
+    }
+
+    internal fun setModuleVisibility(v: View, visibility: Int) {
+        if (visibility != View.VISIBLE && blockVideoRenderHide(v, "setModuleVisibility")) return
+        val restoreInfo = gMasterOn && gRestoreControlsOnPause && gVideoPaused && gVideoInfoOn && isVideoInfoBlock(v)
+        val desired = if (restoreInfo) View.VISIBLE else visibility
+        val control = opacityControlForView(v)
+        if (desired != View.VISIBLE && control != null && applyOpacity(v, control)) return
+        clearOpacity(v, control)
+        if (desired != View.VISIBLE) gUiHiddenTargets[v] = desired
+        else gUiHiddenTargets.remove(v)
+        if (v.visibility != desired) internalViewMutation { v.visibility = desired }
+    }
+
+    internal fun blindView(v: View?) {
+        if (v == null || !gMasterOn || !gControlOn || (gRestoreControlsOnPause && gVideoPaused) || isVideoRenderNode(v)) return
+        try {
+            if (!isOversea74332() && isFullscreenWatchControl(v)) synchronized(gKnownFullSeriesEntryViews) { gKnownFullSeriesEntryViews[v] = true }
             val collapse = shouldCollapseControl(v)
-            setModuleVisibility(v, if (collapse) View.GONE else View.INVISIBLE)
+            val desired = if (collapse) View.GONE else View.INVISIBLE
+            if (applyOpacity(v, OpacityControl.BASIC)) return
+            clearOpacity(v, OpacityControl.BASIC)
+            gUiHiddenTargets[v] = desired
+            rememberViewState(v)
+            if (v.visibility != desired) setModuleVisibility(v, desired)
             if (collapse) {
                 v.requestLayout()
                 (v.parent as? View)?.requestLayout()
@@ -1322,28 +3828,90 @@ object Hooks {
         } catch (_: Exception) {}
     }
 
-    private fun restoreView(v: View?) {
+    internal fun recordInterceptedRightHide(view: View, hidden: Int) {
+        if (hidden == View.GONE && gKnownRightControlViews.containsKey(view)) gUiHiddenTargets[view] = hidden
+    }
+
+    internal fun shouldShowPausedSeriesAction(view: View): Boolean {
+        if (!gMasterOn || !gRestoreControlsOnPause || !gVideoPaused || !isCnPlayerLayout() ||
+            Looper.myLooper() != Looper.getMainLooper() || !isInsideCurrentActivityDecor(view)) return false
+        val kind = gKnownRightControlViews[view] ?: return false
+        if (kind == RightControlKind.AUTHOR || kind == RightControlKind.RELATED || !rightControlEnabled(kind)) return false
+        if (rightBoundVisibility[view]?.let { it != View.VISIBLE } == true) return false
+        val tracked = gUiHiddenTargets.containsKey(view) ||
+            synchronized(gSavedViewStates) { gSavedViewStates.containsKey(view) } ||
+            synchronized(gPauseForcedStates) { gPauseForcedStates.containsKey(view) }
+        if (!tracked) return false
+        fun visiblePage(page: View): Boolean {
+            if (page.width <= 0 || page.height <= 0) return false
+            val rect = Rect()
+            return page.getGlobalVisibleRect(rect) && rect.width().toLong() * rect.height() * 2L >
+                page.width.toLong() * page.height
+        }
+        var page: View? = view
+        while (page != null) {
+            val parent = page.parent as? View ?: break
+            if ((parent.parent as? View)?.javaClass?.name == "androidx.viewpager2.widget.ViewPager2") {
+                return visiblePage(page)
+            }
+            page = parent
+        }
+        return shortVideoHolderSnapshot().any { (holder, _) ->
+            val root = shortVideoHolderRoot(holder)
+            root != null && isDescendantOf(view, root) && visiblePage(root)
+        }
+    }
+
+    internal fun restoreView(v: View?) {
         if (v == null) return
-        val state = synchronized(gSavedViewStates) { gSavedViewStates.remove(v) } ?: return
+        if (shouldShowPausedSeriesAction(v)) {
+            forceOnePauseRestoreView(v)
+            return
+        }
+        if (qualityNoticeBlockingEnabled() && isKnownQualityNoticeView(v)) return
+        val saved = synchronized(gSavedViewStates) { gSavedViewStates.remove(v) }
+        val paused = synchronized(gPauseForcedStates) { gPauseForcedStates.remove(v) }
+        gUiHiddenTargets.remove(v)
+        val visibility = saved?.visibility ?: paused?.nativeVisibility ?: return
+        val alpha = saved?.alpha ?: paused?.nativeAlpha ?: return
         try {
             internalViewMutation {
-                v.alpha = state.alpha
-                v.visibility = state.visibility
+                v.alpha = alpha
+                v.visibility = visibility
             }
         } catch (_: Exception) {}
         try { v.requestLayout() } catch (_: Exception) {}
         try { (v.parent as? View)?.requestLayout() } catch (_: Exception) {}
     }
 
-    private fun restoreAllSavedViews() {
+    internal fun restoreAllSavedViewsForPause() {
+        val views = synchronized(gSavedViewStates) { gSavedViewStates.keys.toList() }
+        for (view in views) forceOnePauseRestoreView(view)
+        if (views.isNotEmpty()) LogUtil.info("暂停按记录恢复模块控件: ${views.size}")
+    }
+
+    internal fun restoreAllSavedViews() {
+        restorePauseForcedViews(restoreHidden = false)
         restoreFeedViewportBottomMargins(clear = true)
         restoreBottomLayoutReclaim()
+        gUiHiddenTargets.clear()
         val entries = synchronized(gSavedViewStates) {
             val copy = gSavedViewStates.entries.map { Pair(it.key, SavedViewState(it.value.visibility, it.value.alpha)) }
             gSavedViewStates.clear()
             copy
         }
         for ((v, state) in entries) {
+            if (qualityNoticeBlockingEnabled() && isKnownQualityNoticeView(v)) {
+                setModuleVisibility(v, View.GONE)
+                continue
+            }
+
+            if (gMasterOn && gPlayerOn && !(gRestoreControlsOnPause && gVideoPaused) &&
+                !opacityEnabled(OpacityControl.PLAYER) && isKnownSeriesBarAny(v)) {
+                rememberViewState(v, state.visibility)
+                setModuleVisibility(v, View.GONE)
+                continue
+            }
             try {
                 internalViewMutation {
                     v.alpha = state.alpha
@@ -1353,31 +3921,68 @@ object Hooks {
                 (v.parent as? View)?.requestLayout()
             } catch (_: Throwable) {}
         }
-        synchronized(gForcedShortMaskVisibility) { gForcedShortMaskVisibility.clear() }
+        val masks = synchronized(gForcedShortMaskVisibility) {
+            gForcedShortMaskVisibility.entries.map { it.key to it.value }.also { gForcedShortMaskVisibility.clear() }
+        }
+        for ((view, visibility) in masks) internalViewMutation { view.visibility = visibility }
         synchronized(gCleanMaskViews) { gCleanMaskViews.clear() }
         if (entries.isNotEmpty()) LogUtil.info("restore saved views: ${entries.size}")
     }
-    private fun forceOnePauseRestoreView(v: View?) {
-        if (v == null) return
+
+    internal fun forceRestoreBottomChrome(reason: String = "toggle") {
+        forceRestoreBottomNavTree()
+        updateHomeTabReserves(findNativeMainBottomFrame(gCurrentActivity))
+        val masks = synchronized(gKnownBottomBackdropViews) { gKnownBottomBackdropViews.keys.toList() }
+        for (view in masks) {
+            if (gMasterOn && gRestoreControlsOnPause && gVideoPaused) forceOnePauseRestoreView(view)
+            else restoreView(view)
+        }
+        restoreFeedViewportBottomMargins(clear = true)
+        restoreBottomLayoutReclaim()
+        LogUtil.info("底部布局按原生状态恢复 | reason=$reason")
+    }
+
+    internal fun forceRestoreBottomNavTree() {
+        val known = synchronized(gKnownMainBottomNavViews) { gKnownMainBottomNavViews.keys.toList() }
+        val targets = LinkedHashSet<View>()
+        for (view in known) {
+            if (isMainBottomNavContainer(view)) targets.add(view)
+            else synchronized(gKnownMainBottomNavViews) { gKnownMainBottomNavViews.remove(view) }
+        }
+        findNativeMainBottomFrame(gCurrentActivity)?.let { targets.add(it) }
+        for (view in targets) {
+            if (gMasterOn && gRestoreControlsOnPause && gVideoPaused) forceOnePauseRestoreView(view)
+            else restoreView(view)
+        }
+    }
+
+    internal fun forceOnePauseRestoreView(v: View?) {
+        if (v == null || v is android.view.ViewStub) return
+        if (qualityNoticeBlockingEnabled() && isKnownQualityNoticeView(v)) return
+        val saved = synchronized(gSavedViewStates) { gSavedViewStates[v] }
+        val maskVisibility = synchronized(gForcedShortMaskVisibility) { gForcedShortMaskVisibility[v] }
+        val paused = synchronized(gPauseForcedStates) { gPauseForcedStates[v] }
+        val nativeVisibility = saved?.visibility ?: paused?.nativeVisibility ?: maskVisibility ?: return
+        val visibility = if (shouldShowPausedSeriesAction(v)) View.VISIBLE else nativeVisibility
+        val alpha = saved?.alpha ?: paused?.nativeAlpha ?: v.alpha
+        if (v.visibility == visibility && v.alpha == alpha) return
         try {
             synchronized(gPauseForcedStates) {
                 if (!gPauseForcedStates.containsKey(v)) {
                     gPauseForcedStates[v] = PauseForcedState(
-                        v.visibility, v.alpha, v.translationX, v.translationY,
+                        v.visibility, v.alpha, v.translationX, v.translationY, nativeVisibility, alpha,
                     )
                 }
             }
             internalViewMutation {
-                v.visibility = View.VISIBLE
-                v.alpha = 1f
-                v.translationX = 0f
-                v.translationY = 0f
+                v.visibility = visibility
+                v.alpha = alpha
             }
             v.requestLayout()
         } catch (_: Throwable) {}
     }
 
-    private fun scanTreePauseRestore(v: View?) {
+    internal fun scanTreePauseRestore(v: View?) {
         if (v == null) return
         try {
             if (v.id > 0 && gPauseRestoreIdSet.contains(v.id)) {
@@ -1387,8 +3992,12 @@ object Hooks {
         if (v is ViewGroup) for (i in 0 until v.childCount) scanTreePauseRestore(v.getChildAt(i))
     }
 
-    private fun forcePauseEpisodeSelector(root: View?) {
-        if (root == null) return
+    internal fun forcePauseEpisodeSelector(root: View?) {
+        if (root == null || (isOversea74332() && isOverseaHomeCatalog(root))) return
+        if (isOverseaEpisodeStrip(root)) {
+            forceOnePauseRestoreView(root)
+            return
+        }
         if (root is TextView) {
             val text = try { root.text?.toString()?.trim().orEmpty() } catch (_: Throwable) { "" }
             val hit = text.contains("选集") || text.equals("Episodes", true) || text.startsWith("Episode", true)
@@ -1415,8 +4024,9 @@ object Hooks {
         if (root is ViewGroup) for (i in 0 until root.childCount) forcePauseEpisodeSelector(root.getChildAt(i))
     }
 
-    private fun forcePauseRightAgencyTree(agency: Any) {
-        val rightRoot = findFieldValue(agency, "p") as? View ?: return
+    internal fun forcePauseRightAgencyTree(agency: Any) {
+        val rightRoot = rightViewAgencyRoot(agency) ?: return
+        if (!isInsideCurrentActivityDecor(rightRoot)) return
         forceOnePauseRestoreView(rightRoot)
         scanTreePauseRestore(rightRoot)
 
@@ -1436,8 +4046,77 @@ object Hooks {
         }
     }
 
-    private fun forcePauseRestoreControls() {
+    internal fun startPauseWatchdog() {
+        LogUtil.info("事件驱动界面模式已启用：无常驻布局扫描与暂停恢复轮询")
+    }
+
+    internal fun restorePausedVideoInfoView(view: View) {
+        if (!gMasterOn || !gRestoreControlsOnPause || !gVideoPaused || !gVideoInfoOn) return
+        synchronized(gKnownVideoInfoViews) { gKnownVideoInfoViews[view] = true }
+        val changed = view.visibility != View.VISIBLE || view.alpha < 0.99f
+        forceOnePauseRestoreView(view)
+        var parent = view.parent as? View
+        var depth = 0
+        while (parent != null && depth++ < 4) {
+            val tracked = synchronized(gSavedViewStates) { gSavedViewStates.containsKey(parent) }
+            if (tracked && (parent.visibility != View.VISIBLE || parent.alpha < 0.99f)) forceOnePauseRestoreView(parent)
+            parent = parent.parent as? View
+        }
+        if (changed) {
+            view.requestLayout()
+            view.invalidate()
+            (view.parent as? View)?.requestLayout()
+            LogUtil.incr("pauseVideoInfoRestored")
+            LogUtil.info("暂停恢复作品信息 | id=${viewEntryName(view)}")
+        }
+    }
+
+    internal fun restorePausedVideoInfo() {
+        if (!gMasterOn || !gRestoreControlsOnPause || !gVideoPaused || !gVideoInfoOn) return
+        fun walk(view: View) {
+            if (isVideoInfoBlock(view)) {
+                restorePausedVideoInfoView(view)
+                return
+            }
+            if (view is ViewGroup) for (index in 0 until view.childCount) walk(view.getChildAt(index))
+        }
+        gCurrentActivity?.window?.decorView?.let { walk(it) }
+    }
+
+    internal var cnQualityPanelOwner: java.lang.ref.WeakReference<Activity>? = null
+
+    internal fun restoreCnQualityTitle(act: Activity?) {
+        if (!isCnPlayerLayout() || act == null || cnQualityPanelOwner?.get() !== act || act !== gCurrentActivity ||
+            !gMasterOn || !gPlayerOn || !gRestoreControlsOnPause || !gVideoPaused || !act.hasWindowFocus() ||
+            act.isFinishing || act.isDestroyed || act.isInPictureInPictureMode || isCommentLayoutFrozen()) return
+        val id = act.resources.getIdentifier("j4t", "id", gPkg)
+        val title = if (id != 0) act.findViewById<View>(id) as? FrameLayout else null
+        if (title == null || viewEntryName(title.parent as? View) != "root_view" ||
+            (0 until title.childCount).none { title.getChildAt(it).javaClass.name == "wd5.b" } ||
+            (title.parent as? View)?.isShown != true || title.visibility == View.VISIBLE && title.alpha == 1f) return
+        val saved = gSavedViewStates[title]
+        synchronized(gPauseForcedStates) {
+            if (!gPauseForcedStates.containsKey(title)) gPauseForcedStates[title] = PauseForcedState(
+                title.visibility, title.alpha, title.translationX, title.translationY,
+                saved?.visibility ?: title.visibility, saved?.alpha ?: title.alpha)
+        }
+        title.animate().cancel()
+        internalViewMutation { title.visibility = View.VISIBLE; title.alpha = 1f }
+    }
+
+    internal fun forcePauseRestoreControls() {
         if (!gMasterOn || !gRestoreControlsOnPause || !gVideoPaused) return
+        restorePausedVideoInfo()
+        refreshRightControlVisibility()
+
+        val knownRightViews = synchronized(gKnownRightControlViews) { gKnownRightControlViews.keys.toList() }
+        for (view in knownRightViews) {
+            if (isInsideCurrentActivityDecor(view)) forceOnePauseRestoreView(view)
+        }
+        val knownRightRoots = synchronized(gKnownRightRoots) { gKnownRightRoots.keys.toList() }
+        for (root in knownRightRoots) {
+            if (isInsideCurrentActivityDecor(root)) forceOnePauseRestoreView(root)
+        }
 
         if (gPlayerOn) {
             for ((toolbar, _) in knownSeriesToolbarSnapshot()) {
@@ -1447,7 +4126,7 @@ object Hooks {
             forcePauseEpisodeSelector(decor)
         }
 
-        if (gControlOn) {
+        if (gControlOn || anyRightControlEnabled()) {
             for (root in collectAllWindows()) scanTreePauseRestore(root)
 
             for (agency in rightViewAgencySnapshot()) {
@@ -1456,9 +4135,12 @@ object Hooks {
                 } catch (_: Throwable) {}
             }
         }
+        restoreCnQualityTitle(gCurrentActivity)
     }
 
-    private fun restorePauseForcedViews() {
+    internal fun restorePauseForcedViews(
+        restoreHidden: Boolean = gMasterOn && gRestoreControlsOnPause && !gVideoPaused,
+    ) {
         val entries = synchronized(gPauseForcedStates) {
             val copy = gPauseForcedStates.entries.map { Pair(it.key, it.value) }
             gPauseForcedStates.clear()
@@ -1466,30 +4148,37 @@ object Hooks {
         }
         for ((v, state) in entries) {
             try {
+                val saved = synchronized(gSavedViewStates) { gSavedViewStates[v] }
+                if (!restoreHidden) gUiHiddenTargets.remove(v)
                 internalViewMutation {
-                    v.visibility = state.visibility
-                    v.alpha = state.alpha
+                    v.visibility = if (restoreHidden) state.visibility else saved?.visibility ?: state.nativeVisibility
+                    v.alpha = if (restoreHidden) state.alpha else saved?.alpha ?: state.nativeAlpha
                     v.translationX = state.translationX
                     v.translationY = state.translationY
                 }
                 v.requestLayout()
             } catch (_: Throwable) {}
         }
-        if (entries.isNotEmpty()) LogUtil.info("pause restore temporary states restored: ${entries.size}")
+        if (entries.isNotEmpty()) LogUtil.info("暂停临时状态处理 | count=${entries.size} | restoreHidden=$restoreHidden")
     }
 
-    private fun isRedGuoAd(v: View?): Boolean {
+    internal fun isRedGuoAd(v: View?): Boolean {
         if (v == null) return false
         try { if (v is TextView && (v.text?.toString() ?: "").contains("红果")) return true } catch (_: Exception) {}
         if (v is ViewGroup) for (i in 0 until v.childCount) if (isRedGuoAd(v.getChildAt(i))) return true
         return false
     }
-    private fun scanTreeQuick(v: View?) {
+    internal fun scanTreeQuick(v: View?) {
         if (v == null || !gMasterOn || !gControlOn || (gRestoreControlsOnPause && gVideoPaused)) return
+        if (blockQualityNoticeFrameLayout(v)) return
         LogUtil.incr("scanTree")
+        if (isAdaptedHomePager(v)) syncHomeTabReserve(v) else syncHomeControlLayer(v)
+
+        if (isRightContainer(v)) { applyRightControlRoot(v); return }
 
         if (isNativeMainBottomFrame(v)) { collapseNativeMainBottomFrame(v); return }
         if (isNativeVideoFeedBottomMask(v)) { collapseNativeVideoFeedBottomMask(v); return }
+        if (isWatchBottomReserveView(v)) { collapseWatchBottomReserve(v); return }
         if (isHomeBottomBackdropMarker(v)) { collapseHomeBottomBackdrop(v); return }
         if (isKnownBottomBackdrop(v)) { blindView(v); return }
 
@@ -1497,8 +4186,25 @@ object Hooks {
         if (quickMatch(v)) { blindView(v); return }
         if (v is ViewGroup) for (i in 0 until v.childCount) scanTreeQuick(v.getChildAt(i))
     }
-    private fun restoreAllControls() {
+    internal fun forceShowAllWindowViews() {
+        val targets = LinkedHashSet<View>()
+        synchronized(gSavedViewStates) { targets.addAll(gSavedViewStates.keys) }
+        synchronized(gForcedShortMaskVisibility) { targets.addAll(gForcedShortMaskVisibility.keys) }
+        for (view in targets) forceOnePauseRestoreView(view)
+    }
+
+    internal fun restoreAllControls(force: Boolean = false) {
         mainHandler.post {
+            if (!gMasterOn || !gRestoreControlsOnPause || !gVideoPaused || !gUiActive) return@post
+            val now = android.os.SystemClock.uptimeMillis()
+
+            if (!force && now - gLastHeavyRestoreAt < 800L) return@post
+            gLastHeavyRestoreAt = now
+            if (gVideoPaused) {
+                restoreAllSavedViewsForPause()
+                forceShowAllWindowViews()
+            } else restoreAllSavedViews()
+            restoreRefreshAccessories()
             restoreFeedViewportBottomMargins(clear = false)
             restoreBottomLayoutReclaim()
             restoreShortVideoNativeControls()
@@ -1508,12 +4214,16 @@ object Hooks {
                 scanTreePlayerRestore(root)
                 scanTreeProgressRestore(root)
             }
-
-            if (gRestoreControlsOnPause && gVideoPaused) forcePauseRestoreControls()
+            forceRestoreBottomChrome("pause-all-controls")
+            forceRestoreBottomNavTree()
+            if (gRestoreControlsOnPause && gVideoPaused) {
+                forcePauseRestoreControls()
+            }
+            LogUtil.info("暂停恢复全部模块隐藏控件完成")
         }
     }
 
-    private fun registerShortVideoHolder(holder: Any?, playbackState: Int? = null) {
+    internal fun registerShortVideoHolder(holder: Any?, playbackState: Int? = null) {
         if (holder == null) return
         val now = android.os.SystemClock.uptimeMillis()
         synchronized(gShortVideoHolders) {
@@ -1536,7 +4246,7 @@ object Hooks {
         }
     }
 
-    private fun shortVideoHolderSnapshot(): List<Pair<Any, Int>> = synchronized(gShortVideoHolders) {
+    internal fun shortVideoHolderSnapshot(): List<Pair<Any, Int>> = synchronized(gShortVideoHolders) {
         val result = mutableListOf<Pair<Any, Int>>()
         val iterator = gShortVideoHolders.iterator()
         while (iterator.hasNext()) {
@@ -1547,7 +4257,7 @@ object Hooks {
         result
     }
 
-    private fun findFieldValue(instance: Any, fieldName: String): Any? {
+    internal fun findFieldValue(instance: Any, fieldName: String): Any? {
         var clazz: Class<*>? = instance.javaClass
         while (clazz != null) {
             try {
@@ -1558,7 +4268,7 @@ object Hooks {
         return null
     }
 
-    private fun registerRightViewAgency(agency: Any?) {
+    internal fun registerRightViewAgency(agency: Any?) {
         if (agency == null) return
         synchronized(gRightViewAgencies) {
             val it = gRightViewAgencies.iterator()
@@ -1568,9 +4278,27 @@ object Hooks {
             }
             gRightViewAgencies.add(java.lang.ref.WeakReference(agency))
         }
+        val root = rightViewAgencyRoot(agency)
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            if (root != null) {
+                applyRightControlRoot(root)
+                guardUiFirstDraw(root)
+            }
+        } else enqueueUiRoot(root)
     }
 
-    private fun rightViewAgencySnapshot(): List<Any> = synchronized(gRightViewAgencies) {
+    internal fun rememberRightViewAgency(agency: Any?) {
+        if (agency == null) return
+        val added = synchronized(gRightViewAgencies) {
+            if (gRightViewAgencies.any { it.get() === agency }) return
+            gRightViewAgencies.removeAll { it.get() == null }
+            gRightViewAgencies.add(java.lang.ref.WeakReference(agency))
+            true
+        }
+        if (added) LogUtil.info("评论 Agency 实例捕获 | class=${agency.javaClass.name}")
+    }
+
+    internal fun rightViewAgencySnapshot(): List<Any> = synchronized(gRightViewAgencies) {
         val result = mutableListOf<Any>()
         val it = gRightViewAgencies.iterator()
         while (it.hasNext()) {
@@ -1580,16 +4308,43 @@ object Hooks {
         result
     }
 
-    private fun rightViewAgencyRoot(agency: Any): View? = findFieldValue(agency, "p") as? View
+    internal fun rightViewAgencyRoot(agency: Any): View? {
+        val configured = gNames.rightContainerField.ifBlank { "p" }
+        val direct = findFieldValue(agency, configured)
+        if (direct is View) return direct
+        if (direct != null) {
+            findNestedView(direct)?.let { return it }
+        }
+        findNestedView(agency)?.let { return it }
+        return null
+    }
 
-    private fun isRightViewAgencyVisible(agency: Any): Boolean {
+    private fun findNestedView(target: Any): View? {
+        var owner: Class<*>? = target.javaClass
+        var depth = 0
+        while (owner != null && owner != Any::class.java && depth++ < 8) {
+            val fields = runCatching { owner.declaredFields.toList() }.getOrDefault(emptyList())
+            for (field in fields) {
+                if (!View::class.java.isAssignableFrom(field.type)) continue
+                val value = runCatching {
+                    field.isAccessible = true
+                    field.get(target)
+                }.getOrNull()
+                if (value is View) return value
+            }
+            owner = runCatching { owner!!.superclass }.getOrNull()
+        }
+        return null
+    }
+
+    internal fun isRightViewAgencyVisible(agency: Any): Boolean {
         val rightView = rightViewAgencyRoot(agency) ?: return false
         return try {
             rightView.windowToken != null && rightView.width > 0 && rightView.height > 0
         } catch (_: Throwable) { false }
     }
 
-    private fun isAgencyInCurrentActivityWindow(agency: Any): Boolean {
+    internal fun isAgencyInCurrentActivityWindow(agency: Any): Boolean {
         val rightView = rightViewAgencyRoot(agency) ?: return false
         val currentToken = try { gCurrentActivity?.window?.decorView?.windowToken } catch (_: Throwable) { null }
 
@@ -1602,42 +4357,381 @@ object Hooks {
         } catch (_: Throwable) { false }
     }
 
-    private fun openCurrentCommentFromDoubleTap(): Boolean {
-        if (!gMasterOn || !gDoubleTapCommentOn) return false
-        val snapshot = rightViewAgencySnapshot()
-        if (snapshot.isEmpty()) return false
+    internal fun invokeShowCommentDialog(target: Any, methodName: String, eventName: String = "show_comment_dialog"): Boolean {
+        var clazz: Class<*>? = target.javaClass
+        var method: java.lang.reflect.Method? = null
+        while (clazz != null && method == null) {
+            method = try {
+                clazz.getDeclaredMethod(methodName, android.os.Bundle::class.java, String::class.java).apply { isAccessible = true }
+            } catch (_: Throwable) { null }
+            clazz = clazz.superclass
+        }
+        if (method == null) return false
+        method.invoke(target, android.os.Bundle(), eventName)
+        return true
+    }
 
-        val currentWindow = snapshot.filter { isAgencyInCurrentActivityWindow(it) }.asReversed()
-        val visibleFallback = snapshot.filter { isRightViewAgencyVisible(it) }.asReversed()
-        val candidates = if (currentWindow.isNotEmpty()) currentWindow else visibleFallback
-
-        for (agency in candidates) {
+    private fun performRightControlClickFallback(): Boolean {
+        val activity = gCurrentActivity ?: return false
+        val decor = runCatching { activity.window?.decorView }.getOrNull() ?: return false
+        val hits = ArrayList<View>()
+        fun walk(view: View?) {
+            if (view == null) return
+            if (rightControlKindOf(view) == RightControlKind.COMMENT) {
+                hits.add(view)
+                return
+            }
+            if (view is ViewGroup) for (i in 0 until view.childCount) walk(view.getChildAt(i))
+        }
+        walk(decor)
+        for (view in hits.asReversed()) {
             try {
-                var clazz: Class<*>? = agency.javaClass
-                var method: java.lang.reflect.Method? = null
-                while (clazz != null && method == null) {
-                    method = try {
-                        clazz.getDeclaredMethod(
-                            gNames.rightViewAgencyEventMethod,
-                            android.os.Bundle::class.java,
-                            String::class.java,
-                        ).apply { isAccessible = true }
-                    } catch (_: Throwable) { null }
-                    clazz = clazz.superclass
-                }
-                if (method == null) continue
-                method.invoke(agency, android.os.Bundle(), "show_comment_dialog")
-                LogUtil.incr("doubleTapOpenComment")
-                LogUtil.info("双击评论事件已发送 | profile=${gNames.profileId} | agency=${agency.javaClass.name}.${gNames.rightViewAgencyEventMethod}")
-                return true
+                if (!view.isShown || !isInsideCurrentActivityDecor(view)) continue
+                if (!view.isClickable && !view.hasOnClickListeners()) continue
+                val clicked = view.performClick()
+                LogUtil.info("双击评论兜底点击 | class=${view.javaClass.name} | id=${viewEntryName(view)} | clicked=$clicked")
+                if (clicked) return true
             } catch (e: Throwable) {
-                LogUtil.warn("双击打开评论区失败(${agency.javaClass.name}): $e")
+                LogUtil.warn("双击评论兜底点击失败: ${e.javaClass.simpleName}: ${e.message}")
             }
         }
         return false
     }
 
-    private fun registerShortSeriesFragment(fragment: Any?) {
+    private fun rightControlKindOf(view: View): RightControlKind? {
+        synchronized(gKnownRightControlViews) { gKnownRightControlViews[view] }?.let { return it }
+        return runCatching { rightKindByKnownId(view) }.getOrNull()
+    }
+
+    private fun isCommentControlView(view: View): Boolean {
+        var owner: Class<*>? = view.javaClass
+        var depth = 0
+        while (owner != null && depth++ < 8) {
+            if (owner.name == "cg5.n") return true
+            if (owner.interfaces.any { it.name == "cg5.t" }) return true
+            owner = runCatching { owner!!.superclass }.getOrNull()
+        }
+        return false
+    }
+
+    private fun performNativeCommentControlClick(): Boolean {
+        val roots = synchronized(gKnownRightRoots) { gKnownRightRoots.keys.toList() }
+        val candidates = LinkedHashSet<View>()
+        synchronized(gKnownRightControlViews) {
+            for ((view, kind) in gKnownRightControlViews) {
+                if (kind == RightControlKind.COMMENT && roots.any { root -> isDescendantOf(view, root) }) {
+                    candidates.add(view)
+                }
+            }
+        }
+        fun collectCommentViews(view: View?, depth: Int) {
+            if (view == null || depth > 16) return
+            if (isCommentControlView(view)) {
+                candidates.add(view)
+                return
+            }
+            if (view is ViewGroup) for (i in 0 until view.childCount) collectCommentViews(view.getChildAt(i), depth + 1)
+        }
+        for (root in roots) collectCommentViews(root, 0)
+        for (view in candidates.reversed()) {
+            try {
+                if (!isInsideCurrentActivityDecor(view)) continue
+                if (!view.isClickable && !view.hasOnClickListeners()) continue
+                val clicked = view.performClick()
+                LogUtil.info("双击评论控件点击 | pkg=$gPkg | class=${view.javaClass.name} | id=${viewEntryName(view)} | clicked=$clicked")
+                if (clicked) return true
+            } catch (e: Throwable) {
+                LogUtil.warn("双击评论控件点击失败: ${e.javaClass.simpleName}: ${e.message}")
+            }
+        }
+        return false
+    }
+
+    internal fun syncCommentDialogState(helper: Any) {
+        val dialog = findFieldValue(helper, "commentDialog") as? android.app.Dialog
+        if (dialog?.isShowing == true) {
+            gActiveCommentDialog = java.lang.ref.WeakReference(dialog)
+            if (!gCommentDialogShowing) markCommentDialogActive(true)
+        } else if (gCommentDialogShowing && gActiveCommentDialog?.get()?.isShowing != true) {
+            gActiveCommentDialog = null
+            markCommentDialogActive(false)
+        }
+    }
+
+    internal fun refreshCommentDialogState() {
+        if (!gCommentDialogShowing) return
+        val dialog = gActiveCommentDialog?.get()
+        if (dialog?.isShowing != true) {
+            gActiveCommentDialog = null
+            markCommentDialogActive(false)
+        }
+    }
+
+    private fun findAgencyInObjectGraph(source: Any?, targetClassName: String, maxDepth: Int = 5): Any? {
+        if (source == null || targetClassName.isBlank()) return null
+        val seen = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Any, Boolean>())
+        fun walk(value: Any?, depth: Int): Any? {
+            if (value == null || depth > maxDepth || value is String || value is Number || value is Boolean || value is Enum<*>) return null
+            if (!seen.add(value)) return null
+            if (value.javaClass.name == targetClassName) return value
+            var owner: Class<*>? = value.javaClass
+            var ownerDepth = 0
+            while (owner != null && owner != Any::class.java && ownerDepth++ < 8) {
+                val fields = runCatching { owner.declaredFields.toList() }.getOrDefault(emptyList())
+                for (field in fields) {
+                    if (java.lang.reflect.Modifier.isStatic(field.modifiers) || field.type.isPrimitive) continue
+                    if (field.type.name.startsWith("android.") || field.type.name.startsWith("java.") ||
+                        field.type.name.startsWith("kotlin.") || field.type.name.startsWith("androidx.")) continue
+                    val child = runCatching {
+                        field.isAccessible = true
+                        field.get(value)
+                    }.getOrNull() ?: continue
+                    val found = walk(child, depth + 1)
+                    if (found != null) return found
+                }
+                owner = runCatching { owner!!.superclass }.getOrNull()
+            }
+            return null
+        }
+        return walk(source, 0)
+    }
+
+    internal fun currentCommentHolder(source: Any? = null): Any? {
+        val candidates = mutableListOf<Any>()
+        fun fromController(controller: Any?) {
+            if (controller == null) return
+            try {
+                val holder = controller.javaClass.getMethod(gNames.seriesHolderGetter).invoke(controller)
+                val root = holder?.let { shortVideoHolderRoot(it) }
+                if (holder != null && root != null && isInsideCurrentActivityDecor(root) && isShortVideoHolderVisible(holder)) candidates.add(holder)
+            } catch (_: Throwable) {}
+        }
+        if (source != null) fromController(findFieldValue(source, "a"))
+        if (candidates.isNotEmpty()) return candidates.first()
+        for ((holder, _) in shortVideoHolderSnapshot()) {
+            if (isShortVideoHolderVisible(holder)) candidates.add(holder)
+        }
+        return candidates.maxByOrNull { holder ->
+            val root = shortVideoHolderRoot(holder)
+            val rect = Rect()
+            if (root != null && isInsideCurrentActivityDecor(root) && root.getGlobalVisibleRect(rect)) {
+                rect.width().toLong() * rect.height().toLong()
+            } else 0L
+        }?.takeIf { holder ->
+            val root = shortVideoHolderRoot(holder)
+            root != null && isInsideCurrentActivityDecor(root)
+        }
+    }
+
+    internal fun isRightControlTouch(event: MotionEvent): Boolean {
+        val activity = gCurrentActivity ?: return false
+        val rect = Rect()
+        val offset = IntArray(2)
+        fun hit(view: View): Boolean {
+            if (!isInsideCurrentActivityDecor(view) || !view.isShown || view.width <= 0 || view.height <= 0) return false
+            if (!view.getGlobalVisibleRect(rect)) return false
+            view.rootView.getLocationOnScreen(offset)
+            rect.offset(offset[0], offset[1])
+            return rect.contains(event.rawX.toInt(), event.rawY.toInt())
+        }
+        val controls = synchronized(gKnownRightControlViews) { gKnownRightControlViews.keys.toList() }
+        if (controls.any(::hit)) return true
+        fun walk(view: View, inRight: Boolean, depth: Int): Boolean {
+            if (depth > 32 || !hit(view)) return false
+            val inside = inRight || isRightContainer(view)
+            if (inside && rightKindForView(view) != null) return true
+            if (view is ViewGroup) {
+                for (index in view.childCount - 1 downTo 0) {
+                    if (walk(view.getChildAt(index), inside, depth + 1)) return true
+                }
+            }
+            return false
+        }
+        return walk(activity.window.decorView, false, 0)
+    }
+
+    internal fun isCommentDialogCloseGraceActive(): Boolean {
+        val closedAt = gCommentDialogClosedAt
+        return closedAt > 0L && android.os.SystemClock.uptimeMillis() - closedAt in 0L..1200L
+    }
+
+    internal fun suppressConfirmedDoubleTapLike(): Boolean =
+        gMasterOn && gDoubleTapCommentOn &&
+            ((!gRightControlGesture && android.os.SystemClock.uptimeMillis() < gSuppressDoubleTapLikeUntil) ||
+                isCommentDialogCloseGraceActive())
+
+    internal fun isResidualDoubleTapSingleTapPause(): Boolean {
+        if (!gMasterOn || !gDoubleTapCommentOn) return false
+        if (android.os.SystemClock.uptimeMillis() >= gResidualTapPauseMuteUntil) return false
+        return runCatching {
+            Throwable().stackTrace.any { it.methodName == "onSingleTapConfirmed" }
+        }.getOrDefault(false)
+    }
+
+    internal fun openCurrentCommentFromDoubleTap(source: Any? = null): Boolean {
+        if (!gMasterOn || !gDoubleTapCommentOn || gRightControlGesture) return false
+        refreshCommentDialogState()
+        if (gCommentDialogShowing) return false
+        val now = android.os.SystemClock.uptimeMillis()
+        if (gLastDoubleTapCommentAt > 0L && now - gLastDoubleTapCommentAt <= 350L &&
+            gCommentDialogClosedAt < gLastDoubleTapCommentAt
+        ) return true
+        if (!gCommentOpenInFlight.compareAndSet(false, true)) return true
+        fun accepted(target: String): Boolean {
+            gLastDoubleTapCommentAt = now
+            gSuppressDoubleTapLikeUntil = maxOf(gSuppressDoubleTapLikeUntil, now + 1500L)
+            gCommentLayoutFreezeUntil = maxOf(gCommentLayoutFreezeUntil, now + 1200L)
+            gResidualTapPauseMuteUntil = maxOf(gResidualTapPauseMuteUntil, now + 1600L)
+            LogUtil.incr("doubleTapCommentRequestAccepted")
+            LogUtil.info("双击评论请求已提交 | target=$target | event=show_comment_dialog")
+            mainHandler.postDelayed({
+                if (!gCommentDialogShowing && gLastDoubleTapCommentAt == now && gCommentDialogClosedAt < now) {
+                    LogUtil.warn("评论请求后未观察到弹层显示，需检查目标视频是否支持评论")
+                }
+            }, 1500L)
+            return true
+        }
+        try {
+            val holder = if (gPkg == TargetNames.CN_PACKAGE) currentCommentHolder(source) else null
+            val holderRoot = holder?.let { shortVideoHolderRoot(it) }
+            if (gPkg == TargetNames.CN_PACKAGE && holder != null) {
+                findAgencyInObjectGraph(holder, gNames.rightViewAgency)?.let { agency ->
+                    registerRightViewAgency(agency)
+                }
+            }
+            if (gPkg == TargetNames.CN_PACKAGE && rightViewAgencySnapshot().isEmpty()) {
+                findAgencyNearView(holderRoot ?: gCurrentActivity?.window?.decorView)?.let { agency ->
+                    rememberRightViewAgency(agency)
+                }
+            }
+            val visibleAgencies = rightViewAgencySnapshot().asReversed().filter { agency ->
+                val root = rightViewAgencyRoot(agency)
+                root != null && isInsideCurrentActivityDecor(root) && root.isShown && root.getGlobalVisibleRect(Rect())
+            }
+            val agencies = if (holderRoot != null) visibleAgencies.filter { agency ->
+                rightViewAgencyRoot(agency)?.let { isDescendantOf(it, holderRoot) } == true
+            } else visibleAgencies.takeIf { it.size == 1 }.orEmpty()
+            if (gPkg == TargetNames.CN_PACKAGE && agencies.isNotEmpty()) {
+                LogUtil.info("国版评论 Agency 候选 | count=${agencies.size} | class=${agencies.joinToString { it.javaClass.name }}")
+            }
+            for (agency in agencies) {
+                try {
+                    if (invokeShowCommentDialog(agency, gNames.rightViewAgencyEventMethod, "show_comment_dialog")) {
+                        return accepted("${agency.javaClass.name}.${gNames.rightViewAgencyEventMethod}")
+                    }
+                } catch (e: Throwable) {
+                    LogUtil.warn("评论 Agency 请求失败: ${e.javaClass.simpleName}: ${e.message}")
+                }
+            }
+            if (performNativeCommentControlClick()) {
+                return accepted("native-comment-control")
+            }
+            if (showCommentViaDialogHelper()) return accepted("comment-dialog-helper")
+            if (performRightControlClickFallback()) {
+                return accepted("right-control-fallback")
+            }
+            LogUtil.warn("双击评论无当前视频入口 | holder=${holder?.javaClass?.name} agencies=${agencies.size}")
+            return false
+        } finally {
+            gCommentOpenInFlight.set(false)
+        }
+    }
+
+    private val gCommentHelperApi = java.util.concurrent.atomic.AtomicReference<Any?>()
+
+    internal fun registerCommentDialogHelper(helper: Any?) {
+        if (helper == null) return
+        gCommentHelperApi.set(helper)
+    }
+
+    internal fun showCommentViaDialogHelper(): Boolean {
+        val helper = gCommentHelperApi.get() ?: return false
+        val methods = runCatching { helper.javaClass.declaredMethods.toList() }.getOrDefault(emptyList())
+        val target = methods.firstOrNull { m ->
+            m.name == "doShowCommentDialog" && m.parameterCount == 1 && m.returnType == Void.TYPE
+        } ?: return false
+        val argType = target.parameterTypes[0]
+        val argValue = resolveCommentLaunchArg(helper, argType) ?: run {
+            LogUtil.warn("评论弹层参数不可用 | helper=${helper.javaClass.name} | argType=${argType.name}")
+            return false
+        }
+        return runCatching {
+            target.isAccessible = true
+            target.invoke(helper, argValue)
+            LogUtil.info("评论弹层已通过 CommentDialogHelper 触发 | helper=${helper.javaClass.name}")
+            true
+        }.onFailure {
+            LogUtil.warn("评论弹层触发失败: ${it.javaClass.simpleName}: ${it.message}")
+        }.getOrDefault(false)
+    }
+
+    private fun resolveCommentLaunchArg(helper: Any, argType: Class<*>): Any? {
+        var cursor: Class<*>? = helper.javaClass
+        var depth = 0
+        while (cursor != null && cursor != Any::class.java && depth < 8) {
+            for (field in runCatching { cursor.declaredFields.toList() }.getOrDefault(emptyList())) {
+                if (!argType.isAssignableFrom(field.type)) continue
+                val value = runCatching {
+                    field.isAccessible = true
+                    field.get(helper)
+                }.getOrNull()
+                if (value != null) return value
+            }
+            cursor = runCatching { cursor!!.superclass }.getOrNull()
+            depth++
+        }
+        return null
+    }
+
+    private val gAgencyClassCache = java.util.concurrent.atomic.AtomicReference<Class<*>?>()
+
+    private fun agencyClassOrNull(): Class<*>? {
+        val name = gNames.rightViewAgency
+        if (name.isBlank()) return null
+        gAgencyClassCache.get()?.takeIf { it.name == name }?.let { return it }
+        val loader = gCurrentActivity?.classLoader ?: appCtx?.classLoader ?: return null
+        val loaded = runCatching { Class.forName(name, false, loader) }.getOrNull() ?: return null
+        gAgencyClassCache.set(loaded)
+        return loaded
+    }
+
+    private fun findAgencyNearView(root: View?): Any? {
+        val target = agencyClassOrNull() ?: return null
+        var visited = 0
+        fun walk(node: Any?, depth: Int): Any? {
+            if (node == null || depth > 6 || visited++ > 4096) return null
+            if (target.isInstance(node)) return node
+            if (node is String || node is Number || node is Boolean || node is Enum<*>) return null
+            if (node is View) {
+                if (node is ViewGroup) {
+                    for (i in 0 until node.childCount) {
+                        walk(node.getChildAt(i), depth + 1)?.let { return it }
+                    }
+                }
+                return null
+            }
+            var owner: Class<*>? = node.javaClass
+            var ownerDepth = 0
+            while (owner != null && owner != Any::class.java && ownerDepth++ < 6) {
+                for (field in runCatching { owner.declaredFields.toList() }.getOrDefault(emptyList())) {
+                    if (java.lang.reflect.Modifier.isStatic(field.modifiers) || field.type.isPrimitive) continue
+                    val typeName = field.type.name
+                    if (typeName.startsWith("java.") || typeName.startsWith("kotlin.") ||
+                        typeName.startsWith("androidx.") || typeName.startsWith("android.")) continue
+                    val child = runCatching {
+                        field.isAccessible = true
+                        field.get(node)
+                    }.getOrNull() ?: continue
+                    walk(child, depth + 1)?.let { return it }
+                }
+                owner = runCatching { owner!!.superclass }.getOrNull()
+            }
+            return null
+        }
+        return walk(root, 0)
+    }
+
+    internal fun registerShortSeriesFragment(fragment: Any?) {
         if (fragment == null) return
         synchronized(gShortSeriesFragments) {
             gShortSeriesFragments.removeAll { it.get() == null }
@@ -1647,7 +4741,7 @@ object Hooks {
         }
     }
 
-    private fun shortSeriesFragmentSnapshot(): List<Any> = synchronized(gShortSeriesFragments) {
+    internal fun shortSeriesFragmentSnapshot(): List<Any> = synchronized(gShortSeriesFragments) {
         val result = mutableListOf<Any>()
         val iterator = gShortSeriesFragments.iterator()
         while (iterator.hasNext()) {
@@ -1657,14 +4751,14 @@ object Hooks {
         result
     }
 
-    private fun activityFromFragment(fragment: Any?): Activity? {
+    internal fun activityFromFragment(fragment: Any?): Activity? {
         if (fragment == null) return null
         return try {
             fragment.javaClass.getMethod("getActivity").invoke(fragment) as? Activity
         } catch (_: Throwable) { null }
     }
 
-    private fun shortVideoHolderRoot(holder: Any): View? {
+    internal fun shortVideoHolderRoot(holder: Any): View? {
         try {
             val root = holder.javaClass.getMethod("getRootView").invoke(holder) as? View
             if (root != null) return root
@@ -1672,7 +4766,7 @@ object Hooks {
         return findFieldValue(holder, "itemView") as? View
     }
 
-    private fun isShortVideoHolderVisible(holder: Any): Boolean {
+    internal fun isShortVideoHolderVisible(holder: Any): Boolean {
         val root = shortVideoHolderRoot(holder) ?: return false
         return try {
             if (!root.isShown || root.windowToken == null || root.width <= 0 || root.height <= 0) return false
@@ -1684,26 +4778,25 @@ object Hooks {
         } catch (_: Throwable) { false }
     }
 
-    private fun detectPausedFromShortVideoHolders(): Boolean? {
-        for ((holder, state) in shortVideoHolderSnapshot().asReversed()) {
-            if (!isShortVideoHolderVisible(holder)) continue
-            when (state) {
-                1 -> return false
-                2 -> return true
-            }
-            try {
-                val playing = holder.javaClass.getMethod("isVideoPlaying").invoke(holder) as? Boolean
-                if (playing == true) return false
-            } catch (_: Throwable) {}
-        }
-        return null
+    internal fun detectPausedFromShortVideoHolders(): Boolean? {
+        val current = shortVideoHolderSnapshot().filter { (holder, _) ->
+            val view = shortVideoHolderRoot(holder)
+            view != null && isInsideCurrentActivityDecor(view) && isShortVideoHolderVisible(holder)
+        }.maxByOrNull { (holder, _) ->
+            val rect = Rect()
+            if (shortVideoHolderRoot(holder)?.getGlobalVisibleRect(rect) == true) rect.width().toLong() * rect.height() else 0L
+        } ?: return null
+        try {
+            if (current.first.javaClass.getMethod("isVideoPlaying").invoke(current.first) == true) return false
+        } catch (_: Throwable) {}
+        return when (current.second) { 1 -> false; 2 -> true; else -> null }
     }
 
-    private fun shouldForceShortVideoCleanMask(): Boolean {
-        return gMasterOn && gControlOn && !(gRestoreControlsOnPause && gVideoPaused)
+    internal fun shouldForceShortVideoCleanMask(): Boolean {
+        return false
     }
 
-    private fun rememberAndForceShortVideoMaskInvisible(holder: Any) {
+    internal fun rememberAndForceShortVideoMaskInvisible(holder: Any) {
         try {
             val mask = findFieldValue(holder, gNames.shortMaskField) as? View ?: return
             if (mask.visibility != View.VISIBLE) return
@@ -1721,7 +4814,7 @@ object Hooks {
         }
     }
 
-    private fun restoreForcedShortVideoMask(holder: Any) {
+    internal fun restoreForcedShortVideoMask(holder: Any) {
         try {
             val mask = findFieldValue(holder, gNames.shortMaskField) as? View ?: return
             val original = synchronized(gForcedShortMaskVisibility) {
@@ -1737,7 +4830,7 @@ object Hooks {
         }
     }
 
-    private fun setOneShortVideoMaskClear(holder: Any, clear: Boolean) {
+    internal fun setOneShortVideoMaskClear(holder: Any, clear: Boolean) {
         try {
 
             if (clear) rememberAndForceShortVideoMaskInvisible(holder)
@@ -1747,7 +4840,7 @@ object Hooks {
         }
     }
 
-    private fun syncShortVideoMasks() {
+    internal fun syncShortVideoMasks() {
         val holders = shortVideoHolderSnapshot().asReversed()
         if (shouldForceShortVideoCleanMask()) {
             var handledVisibleHolder = false
@@ -1763,12 +4856,10 @@ object Hooks {
             return
         }
 
-        if (!gMasterOn || !gControlOn || (gRestoreControlsOnPause && gVideoPaused)) {
-            for ((holder, _) in holders) restoreForcedShortVideoMask(holder)
-        }
+        for ((holder, _) in holders) restoreForcedShortVideoMask(holder)
     }
 
-    private fun registerCnHomeFragment(fragment: Any?) {
+    internal fun registerCnHomeFragment(fragment: Any?) {
         if (fragment == null || gPkg != "com.phoenix.read") return
         synchronized(gCnHomeFragments) {
             gCnHomeFragments.removeAll { it.get() == null }
@@ -1778,7 +4869,7 @@ object Hooks {
         }
     }
 
-    private fun cnHomeFragmentSnapshot(): List<Any> = synchronized(gCnHomeFragments) {
+    internal fun cnHomeFragmentSnapshot(): List<Any> = synchronized(gCnHomeFragments) {
         val result = mutableListOf<Any>()
         val it = gCnHomeFragments.iterator()
         while (it.hasNext()) {
@@ -1788,7 +4879,7 @@ object Hooks {
         result
     }
 
-    private fun forceCnHomeFragmentMaskInvisible(fragment: Any) {
+    internal fun forceCnHomeFragmentMaskInvisible(fragment: Any) {
         if (gPkg != "com.phoenix.read" || !shouldForceShortVideoCleanMask()) return
         try {
             val fieldName = gNames.homeFragmentMaskField
@@ -1804,56 +4895,80 @@ object Hooks {
         }
     }
 
-    private fun syncCnHomeFragmentMasks() {
+    internal fun syncCnHomeFragmentMasks() {
         if (gPkg != "com.phoenix.read" || !shouldForceShortVideoCleanMask()) return
         for (fragment in cnHomeFragmentSnapshot().asReversed()) {
             forceCnHomeFragmentMaskInvisible(fragment)
         }
     }
 
-    private fun setOneShortVideoControlsVisible(holder: Any, visible: Boolean) {
-        if (!visible) return
+    internal fun setOneShortVideoControlsVisible(holder: Any, visible: Boolean) {
+        if (!visible || (isOversea74332() && inOverseaHomeFeed(shortVideoHolderRoot(holder)))) return
+        val holderKey = holder.javaClass.name + "#" + gNames.shortCleanManagerField
+        val managerKey = holder.javaClass.name + "#cleanManager"
+        val controlsKey = holder.javaClass.name + "#" + gNames.shortControlsMethod
         var managerHandled = false
-        try {
-            val cleanScreenManager = findFieldValue(holder, gNames.shortCleanManagerField)
-            if (cleanScreenManager != null) {
-                cleanScreenManager.javaClass.getDeclaredMethod("b", Boolean::class.java).apply {
-                    isAccessible = true
-                }.invoke(cleanScreenManager, false)
-                managerHandled = true
+        val managerKnownBad = gNames.shortCleanManagerField.isBlank() || synchronized(gCleanManagerUnsupported) { gCleanManagerUnsupported.contains(managerKey) }
+        if (!managerKnownBad) {
+            try {
+                val cleanScreenManager = findFieldValue(holder, gNames.shortCleanManagerField)
+                if (cleanScreenManager != null && cleanScreenManager.javaClass != java.lang.Integer::class.java) {
+                    val method = cleanScreenManager.javaClass.declaredMethods.firstOrNull {
+                        it.name == "b" && it.parameterCount == 1 && it.parameterTypes[0] == java.lang.Boolean.TYPE
+                    }
+                    if (method != null) {
+                        method.isAccessible = true
+                        method.invoke(cleanScreenManager, false)
+                        managerHandled = true
+                    } else {
+                        synchronized(gCleanManagerUnsupported) { gCleanManagerUnsupported.add(managerKey) }
+                        LogUtil.warn("清屏管理器方法不可用，已熔断: ${cleanScreenManager.javaClass.name}")
+                    }
+                } else if (cleanScreenManager != null) {
+                    synchronized(gCleanManagerUnsupported) { gCleanManagerUnsupported.add(managerKey) }
+                    LogUtil.warn("清屏管理器字段类型异常(${cleanScreenManager.javaClass.name})，已熔断")
+                }
+            } catch (e: Throwable) {
+                synchronized(gCleanManagerUnsupported) { gCleanManagerUnsupported.add(managerKey) }
+                LogUtil.warn("exit short-video clean screen failed: $e")
             }
-        } catch (e: Throwable) {
-            LogUtil.warn("exit short-video clean screen failed: $e")
         }
 
-        try {
-            holder.javaClass.getMethod(gNames.shortControlsMethod, Boolean::class.java, Boolean::class.java)
-                .invoke(holder, false, true)
-        } catch (e: Throwable) {
-            if (!managerHandled) {
-                LogUtil.warn("show short-video controls failed: ${holder.javaClass.name}: $e")
+        val controlsKnownBad = synchronized(gShortControlsUnsupported) { gShortControlsUnsupported.contains(controlsKey) }
+        if (!controlsKnownBad) {
+            try {
+                val m = holder.javaClass.methods.firstOrNull {
+                    it.name == gNames.shortControlsMethod && it.parameterCount == 2 &&
+                        it.parameterTypes[0] == java.lang.Boolean.TYPE && it.parameterTypes[1] == java.lang.Boolean.TYPE
+                }
+                if (m != null) {
+                    m.isAccessible = true
+                    m.invoke(holder, false, true)
+                } else {
+                    synchronized(gShortControlsUnsupported) { gShortControlsUnsupported.add(controlsKey) }
+                    if (!managerHandled) {
+                        LogUtil.warn("清屏方法缺失，已熔断: ${holderKey}")
+                    }
+                }
+            } catch (e: Throwable) {
+                synchronized(gShortControlsUnsupported) { gShortControlsUnsupported.add(controlsKey) }
+                if (!managerHandled) {
+                    LogUtil.warn("show short-video controls failed: ${holder.javaClass.name}: $e")
+                }
             }
         }
     }
 
-    private fun restoreShortVideoNativeControls() {
+    internal fun restoreShortVideoNativeControls() {
         val holders = shortVideoHolderSnapshot().asReversed()
-        var restoredVisibleHolder = false
         for ((holder, _) in holders) {
-            if (!isShortVideoHolderVisible(holder)) continue
             setOneShortVideoControlsVisible(holder, true)
             restoreForcedShortVideoMask(holder)
             shortVideoHolderRoot(holder)?.requestLayout()
-            restoredVisibleHolder = true
-        }
-
-        if (!restoredVisibleHolder) holders.firstOrNull()?.first?.let {
-            setOneShortVideoControlsVisible(it, true)
-            restoreForcedShortVideoMask(it)
         }
     }
 
-    private fun registerVideoToolbarLayer(layer: Any?) {
+    internal fun registerVideoToolbarLayer(layer: Any?) {
         if (layer == null) return
         var added = false
         synchronized(gVideoToolbarLayers) {
@@ -1872,7 +4987,7 @@ object Hooks {
             mainHandler.post { setOneVideoToolbarVisible(layer, true) }
         }
     }
-    private fun videoToolbarLayerSnapshot(): List<Any> = synchronized(gVideoToolbarLayers) {
+    internal fun videoToolbarLayerSnapshot(): List<Any> = synchronized(gVideoToolbarLayers) {
         val result = mutableListOf<Any>()
         val iterator = gVideoToolbarLayers.iterator()
         while (iterator.hasNext()) {
@@ -1882,7 +4997,7 @@ object Hooks {
         result
     }
 
-    private fun registerToolbarBaseLayer(layer: Any?) {
+    internal fun registerToolbarBaseLayer(layer: Any?) {
         if (layer == null) return
         synchronized(gToolbarBaseLayers) {
             gToolbarBaseLayers.removeAll { it.get() == null }
@@ -1892,7 +5007,7 @@ object Hooks {
         }
     }
 
-    private fun toolbarBaseLayerSnapshot(): List<Any> = synchronized(gToolbarBaseLayers) {
+    internal fun toolbarBaseLayerSnapshot(): List<Any> = synchronized(gToolbarBaseLayers) {
         val out = mutableListOf<Any>()
         val it = gToolbarBaseLayers.iterator()
         while (it.hasNext()) {
@@ -1902,7 +5017,7 @@ object Hooks {
         out
     }
 
-    private fun setToolbarBaseVisible(visible: Boolean) {
+    internal fun setToolbarBaseVisible(visible: Boolean) {
         for (layer in toolbarBaseLayerSnapshot()) {
             try {
                 var type: Class<*>? = layer.javaClass
@@ -1916,7 +5031,7 @@ object Hooks {
         }
     }
 
-    private fun setOneVideoToolbarVisible(layer: Any, visible: Boolean) {
+    internal fun setOneVideoToolbarVisible(layer: Any, visible: Boolean) {
         try {
             when (layer.javaClass.name) {
                 "com.dragon.read.pages.video.layers.toolbarlayer.ToolbarLayerFixed" ->
@@ -1929,8 +5044,8 @@ object Hooks {
         }
     }
 
-    private fun setVideoToolbarsVisible(visible: Boolean) {
-        mainHandler.post {
+    internal fun setVideoToolbarsVisible(visible: Boolean) {
+        val apply = Runnable {
             for (layer in videoToolbarLayerSnapshot()) {
                 setOneVideoToolbarVisible(layer, visible)
 
@@ -1947,9 +5062,10 @@ object Hooks {
             }
             setToolbarBaseVisible(visible)
         }
+        if (Looper.myLooper() == Looper.getMainLooper()) apply.run() else mainHandler.post(apply)
     }
 
-    private fun detectPausedFromVideoLayers(): Boolean? {
+    internal fun detectPausedFromVideoLayers(): Boolean? {
 
         for (layer in videoToolbarLayerSnapshot().asReversed()) {
             try {
@@ -1962,7 +5078,26 @@ object Hooks {
         }
         return null
     }
-    private fun refreshVideoPauseState(reason: String, fallback: Boolean? = null) {
+    internal fun updateVideoPausedFromInquirer(inquirer: Any?, reason: String, fallback: Boolean? = null): Boolean {
+        if (inquirer != null) {
+            try {
+                val paused = inquirer.javaClass.getMethod("isPaused").invoke(inquirer) as? Boolean
+                val playing = inquirer.javaClass.getMethod("isPlaying").invoke(inquirer) as? Boolean
+                if (paused == true) {
+                    setVideoPaused(true, "$reason/isPaused")
+                    return true
+                }
+                if (playing == true) {
+                    setVideoPaused(false, "$reason/isPlaying")
+                    return true
+                }
+            } catch (_: Throwable) {}
+        }
+        if (fallback != null) setVideoPaused(fallback, "$reason/fallback=$fallback")
+        return fallback != null
+    }
+
+    internal fun refreshVideoPauseState(reason: String, fallback: Boolean? = null) {
         mainHandler.postDelayed({
             val shortVideoState = detectPausedFromShortVideoHolders()
             val detected = shortVideoState ?: detectPausedFromVideoLayers() ?: fallback
@@ -1974,54 +5109,169 @@ object Hooks {
         }, 60L)
     }
 
-    private fun setVideoPaused(paused: Boolean, reason: String = "callback") {
+    internal fun restoreNativeSeriesProgressLayout() {
+        if (gMasterOn && !gVideoPaused) return
+        for ((holder, _) in shortVideoHolderSnapshot().asReversed()) {
+            try {
+                val root = shortVideoHolderRoot(holder) ?: continue
+                scanTreeProgressRestore(root)
+                root.requestLayout()
+                (root.parent as? View)?.requestLayout()
+                LogUtil.incr("nativeProgressLayoutRestore")
+                LogUtil.info("原生视频进度条布局恢复 | root=${root.javaClass.name}")
+            } catch (_: Throwable) {}
+        }
+    }
+
+    private fun cancelPendingPause() {
+        gPauseRevision++
+        gPauseCandidate?.let { mainHandler.removeCallbacks(it) }
+        gPauseCandidate = null
+    }
+
+    internal fun setVideoPaused(paused: Boolean, reason: String = "callback") {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { setVideoPaused(paused, reason) }
+            return
+        }
+        if (!paused) {
+            cancelPendingPause()
+            commitVideoPaused(false, reason)
+            return
+        }
+        if (gVideoPaused) return
+        if (!gUiActive) {
+            gVideoPaused = paused
+            return
+        }
+        val scrolling = gVideoScrolling.keys.any { it.isAttachedToWindow }
+        val now = android.os.SystemClock.uptimeMillis()
+        if (scrolling) {
+            cancelPendingPause()
+            return
+        }
+        val remaining = gVideoTransitionUntil - now
+        if (remaining <= 0L) {
+            cancelPendingPause()
+            commitVideoPaused(true, reason)
+            return
+        }
+        if (gPauseCandidate != null) return
+        val revision = ++gPauseRevision
+        val owner = java.lang.ref.WeakReference(gCurrentActivity)
+        val task = Runnable {
+            gPauseCandidate = null
+            if (revision != gPauseRevision || !gUiActive || owner.get() !== gCurrentActivity) return@Runnable
+            if (gVideoScrolling.keys.any { it.isAttachedToWindow }) return@Runnable
+            val actual = detectPausedFromShortVideoHolders() ?: detectPausedFromVideoLayers()
+            if (actual == true) commitVideoPaused(true, "$reason/settled")
+        }
+        gPauseCandidate = task
+        mainHandler.postDelayed(task, remaining.coerceIn(16L, 240L))
+    }
+
+    private fun commitVideoPaused(paused: Boolean, reason: String) {
         val changed = gVideoPaused != paused
         gVideoPaused = paused
         gLastVideoStateAt = android.os.SystemClock.uptimeMillis()
         gLastVideoStateReason = reason
+        if (!changed) return
+        LogUtil.info("视频状态切换 | paused=$paused | master=$gMasterOn | restoreOnPause=$gRestoreControlsOnPause | reason=$reason")
 
+        if (isCnPlayerLayout() && homeTabReserves.isNotEmpty()) updateHomeTabReserves(findNativeMainBottomFrame(gCurrentActivity))
         if (!gMasterOn || !gRestoreControlsOnPause) return
+        val owner = gCurrentActivity
+        val pauseRevision = gPauseRevision
+        fun stillPaused(): Boolean = gUiActive && gCurrentActivity === owner &&
+            gMasterOn && gRestoreControlsOnPause && gVideoPaused && gPauseRevision == pauseRevision
         if (paused) {
-            restoreAllControls()
-            restoreNativeBottomWindowColor(gCurrentActivity)
-            setVideoToolbarsVisible(true)
-            forcePauseRestoreControls()
+            if (changed) {
+                restoreAllSavedViewsForPause()
+                forceShowAllWindowViews()
+                restoreKnownSeriesBarsForPause()
+                restoreNativeBottomWindowColor(gCurrentActivity)
+                setVideoToolbarsVisible(true)
+                forcePauseRestoreControls()
+                forceRestoreBottomChrome("pause-restore")
+                forceRestoreBottomNavTree()
+                restoreAllControls(force = true)
 
-            val pauseRestoreDelays = if (gNames.profileId == "CN-7.3.2.32") {
-                longArrayOf(120L, 360L, 720L)
-            } else {
-                longArrayOf(120L, 360L)
+                restoreKnownSeriesBarsForPause()
+
+                restoreFoldedBottomReserve()
+                restoreNativeSeriesProgressLayout()
+
+                for (root in collectAllWindows()) scanTreeProgressRestore(root)
+                mainHandler.postDelayed({
+                    if (stillPaused()) {
+                        restoreAllControls(force = true)
+                        setVideoToolbarsVisible(true)
+                        forcePauseRestoreControls()
+                        forceRestoreBottomChrome("pause-restore-delayed")
+                        forceRestoreBottomNavTree()
+                        restoreKnownSeriesBarsForPause()
+                        restoreFoldedBottomReserve()
+                        restoreNativeSeriesProgressLayout()
+                        for (root in collectAllWindows()) scanTreeProgressRestore(root)
+                        mainHandler.postDelayed({
+                            if (stillPaused()) {
+                                restoreNativeSeriesProgressLayout()
+                                for (root in collectAllWindows()) scanTreeProgressRestore(root)
+                            }
+                        }, 120L)
+                            }
+                }, 80L)
+
+                mainHandler.postDelayed({ if (stillPaused()) nudgePauseProgressLine() }, 120L)
+                mainHandler.postDelayed({ if (stillPaused()) nudgePauseProgressLine() }, 240L)
+
+                LogUtil.info("video paused: restore controls, reason=$reason")
             }
-            for (delay in pauseRestoreDelays) mainHandler.postDelayed({
-                if (gMasterOn && gRestoreControlsOnPause && gVideoPaused) {
-                    restoreAllControls()
-                    setVideoToolbarsVisible(true)
-                    forcePauseRestoreControls()
-                }
-            }, delay)
-            if (changed) LogUtil.info("video paused: restore controls, reason=$reason")
         } else {
-            restorePauseForcedViews()
-            if (gPlayerOn) setVideoToolbarsVisible(false)
-            mainHandler.post { scanAllWindows() }
-            if (changed) LogUtil.info("video resumed: hide controls, reason=$reason")
+            if (changed) {
+                restorePauseForcedViews()
+                if (gPlayerOn) setVideoToolbarsVisible(false)
+
+                refoldBottomReserve()
+                rehideKnownSeriesBars()
+                mainHandler.post { scanAllWindows() }
+
+                mainHandler.postDelayed({ if (gMasterOn && !gVideoPaused) scanAllWindows() }, 120L)
+                LogUtil.info("video resumed: hide controls, reason=$reason")
+            }
         }
     }
-    private fun scanTreeRestore(v: View?) {
+    internal fun scanTreeRestore(v: View?) {
         if (v == null) return
-        if ((quickMatch(v) || isKnownMainBottomNav(v) || isKnownFullSeriesEntry(v) || isKnownBottomBackdrop(v)) && !isRedGuoAd(v)) restoreView(v)
+        if (gMasterOn && !gVideoPaused && isCnPlayerLayout()) syncHomeControlLayer(v)
+        if ((quickMatch(v) || isKnownMainBottomNav(v) || isKnownFullSeriesEntry(v) || isKnownBottomBackdrop(v)) && !isRedGuoAd(v)) {
+            if (gRestoreControlsOnPause && gVideoPaused) forceOnePauseRestoreView(v) else restoreView(v)
+        }
         if (v is ViewGroup) for (i in 0 until v.childCount) scanTreeRestore(v.getChildAt(i))
     }
 
-    private fun isProgressBar(v: View?): Boolean {
+    internal fun isProgressBar(v: View?): Boolean {
         if (v == null) return false
         try { val id = v.id; if (id > 0 && gProgressIdSet.contains(id)) return true } catch (_: Exception) {}
-        try { if (v.javaClass.name == gNames.progressBar) return true } catch (_: Exception) {}
+        try {
+            val primary = gNames.progressBar
+            val alternate = gNames.progressBarAlt
+            var type: Class<*>? = v.javaClass
+            while (type != null && type != View::class.java) {
+                if (type.name == primary || (alternate.isNotEmpty() && type.name == alternate)) return true
+                type = type.superclass
+            }
+        } catch (_: Exception) {}
         return false
     }
-    private fun scanTreeProgress(v: View?) {
-        if (v == null || !gMasterOn || !gProgressOff) return
+    private val gUiProgressTargets = java.util.Collections.synchronizedMap(java.util.WeakHashMap<View, Boolean>())
+
+    internal fun scanTreeProgress(v: View?) {
+        if (v == null || !gMasterOn || !gProgressOff || (gRestoreControlsOnPause && gVideoPaused)) return
         if (isProgressBar(v)) {
+            gUiProgressTargets[v] = true
+            if (applyOpacity(v, OpacityControl.PROGRESS)) return
+            clearOpacity(v, OpacityControl.PROGRESS)
             try {
                 if (v.visibility == View.VISIBLE) {
                     rememberViewState(v)
@@ -2033,13 +5283,97 @@ object Hooks {
         }
         if (v is ViewGroup) for (i in 0 until v.childCount) scanTreeProgress(v.getChildAt(i))
     }
-    private fun scanTreeProgressRestore(v: View?) {
+    internal fun scanTreeProgressRestore(v: View?) {
         if (v == null) return
         if (isProgressBar(v)) restoreView(v)
         if (v is ViewGroup) for (i in 0 until v.childCount) scanTreeProgressRestore(v.getChildAt(i))
     }
 
-    private fun collectAllWindows(): MutableList<View> {
+    internal fun nudgePauseProgressLine() {
+        if (!gMasterOn || !gRestoreControlsOnPause || !gVideoPaused) return
+        val views = synchronized(gUiProgressTargets) { gUiProgressTargets.keys.toList() }
+        for (view in views) if (isInsideCurrentActivityDecor(view)) forceOnePauseRestoreView(view)
+    }
+
+    internal fun dumpPauseBottomLineCandidates() {
+        try {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - gLastPauseLineDumpAt < 3000L) return
+            gLastPauseLineDumpAt = now
+            val decor = gCurrentActivity?.window?.decorView ?: return
+            val dm = decor.resources.displayMetrics
+            val density = dm.density.coerceAtLeast(0.1f)
+            var found = 0
+            fun walk(v: View?) {
+                if (v == null || found >= 8) return
+                try {
+                    val w = if (v.width > 0) v.width else v.measuredWidth
+                    val h = if (v.height > 0) v.height else v.measuredHeight
+                    if (w > 0 && h > 0) {
+                        val hDp = h / density
+                        val loc = IntArray(2)
+                        v.getLocationOnScreen(loc)
+                        val inBottomBand = loc[1] + h >= dm.heightPixels * 0.72f
+                        val wide = w >= dm.widthPixels * 0.85f
+                        val thin = hDp in 0.5f..20f
+                        val known = isKnownSeriesBarAny(v) || isKnownMainBottomNav(v) ||
+                            synchronized(gKnownBottomBackdropViews) { gKnownBottomBackdropViews.containsKey(v) }
+                        if (inBottomBand && wide && thin && !known) {
+                            found++
+                            val parentDesc = try {
+                                var p = v.parent as? View
+                                var d = 0
+                                val sb = StringBuilder()
+                                while (p != null && d < 4) {
+                                    sb.append(" <- ").append(p.javaClass.name).append("(").append(viewEntryName(p)).append(")")
+                                    p = p.parent as? View
+                                    d++
+                                }
+                                sb.toString()
+                            } catch (_: Throwable) { "" }
+                            LogUtil.info("进度线dump | vis=${v.visibility} cls=${v.javaClass.name} id=${viewEntryName(v)} ${w}x${h}(${hDp}dp) y=${loc[1]}$parentDesc")
+                        }
+                    }
+                } catch (_: Throwable) {}
+                if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+            }
+            walk(decor)
+
+            var hinted = 0
+            fun walkHint(v: View?) {
+                if (v == null || hinted >= 8) return
+                try {
+                    val idName = viewEntryName(v)
+                    val cls = v.javaClass.name
+                    val low = (idName + " " + cls.substringAfterLast('.')).lowercase()
+                    if (low.contains("seek") || low.contains("progress") || low.contains("slider")) {
+                        hinted++
+                        val lpDesc = try {
+                            val lp = v.layoutParams
+                            if (lp is ViewGroup.MarginLayoutParams) " m[${lp.leftMargin},${lp.topMargin},${lp.rightMargin},${lp.bottomMargin}]" else ""
+                        } catch (_: Throwable) { "" }
+                        val parentDesc = try {
+                            var p = v.parent as? View
+                            var d = 0
+                            val sb = StringBuilder()
+                            while (p != null && d < 4) {
+                                sb.append(" <- ").append(p.javaClass.name).append("(").append(viewEntryName(p)).append(")")
+                                p = p.parent as? View
+                                d++
+                            }
+                            sb.toString()
+                        } catch (_: Throwable) { "" }
+                        LogUtil.info("进度线dump-名字 | vis=${v.visibility} cls=$cls id=$idName ${v.width}x${v.height}$lpDesc$parentDesc")
+                    }
+                } catch (_: Throwable) {}
+                if (v is ViewGroup) for (i in 0 until v.childCount) walkHint(v.getChildAt(i))
+            }
+            walkHint(decor)
+            if (found == 0 && hinted == 0) LogUtil.info("进度线dump: 暂停底带未发现全宽细条候选")
+        } catch (_: Throwable) {}
+    }
+
+    internal fun collectAllWindows(): MutableList<View> {
         val roots = mutableListOf<View>()
         try {
             val wmgClass = Class.forName("android.view.WindowManagerGlobal")
@@ -2057,18 +5391,27 @@ object Hooks {
         } catch (_: Throwable) {}
         return roots
     }
-    private fun scanAllWindows() {
+    internal fun scanAllWindows() { requestUiRefresh() }
+
+    private fun performFullUiRefresh() {
+        if (gUiApplying.get() == true) return
+        gUiApplying.set(true)
         try {
-            if (gCurrentActivity == null) return
-            val decor = gCurrentActivity!!.window.decorView
-            gNames.hideIdNames.forEach { resolveEntryId(it, decor) }
-            gNames.progressIdNames.forEach { resolveEntryId(it, decor, gProgressIdSet, "进度条资源") }
-            resolvePauseRestoreIds(decor)
-            val allRoots = collectAllWindows()
-            if (allRoots.isEmpty() && decor != null) allRoots.add(decor)
+            val activity = gCurrentActivity ?: return
+            initPrefs(activity.applicationContext)
+            if (!uiFeaturesEnabled() && gSavedViewStates.isEmpty()) return
+            val decor = activity.window.decorView
+            resolveUiResources(decor)
+            LogUtil.incr("uiFullRefresh")
+            val allRoots = listOf(decor)
             for (root in allRoots) {
                 if (gMasterOn && gControlOn && !(gRestoreControlsOnPause && gVideoPaused)) scanTreeQuick(root)
                 else scanTreeRestore(root)
+
+                if (gMasterOn && (gHomeTabsOn || gHomeMenuOn || gHomeSearchOn || gVideoInfoOn) &&
+                    !(gRestoreControlsOnPause && gVideoPaused)) {
+                    scanTreeHomeCompact(root)
+                }
 
                 if (root === decor) {
                     if (gMasterOn && gPlayerOn && !(gRestoreControlsOnPause && gVideoPaused)) scanTreePlayer(root)
@@ -2079,57 +5422,320 @@ object Hooks {
             else for (root in allRoots) scanTreeProgressRestore(root)
             if (gMasterOn && gRefreshOff) for (root in allRoots) scanTreeRefreshAccessory(root)
             else if (!gRefreshOff) restoreRefreshAccessories()
+            if (gMasterOn && gPlayerOn && !(gRestoreControlsOnPause && gVideoPaused)) for (root in allRoots) scanTreeFeedSeriesEntryBar(root)
+            else restoreFeedSeriesEntryBars(false)
             syncShortVideoMasks()
             syncCnHomeFragmentMasks()
+            refreshRightControlVisibility()
+            reapplyOpacityTargets()
+            restorePausedVideoInfo()
             if (gMasterOn && gControlOn && !(gRestoreControlsOnPause && gVideoPaused)) {
                 enforceNativeMainBottomHidden(gCurrentActivity)
                 enforceKnownFeedViewportBottomMargin()
             }
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            LogUtil.warn("界面事件应用失败: ${e.javaClass.simpleName}")
+        } finally {
+            gUiApplying.set(false)
+        }
     }
 
-    private var gScanRunnable: Runnable? = null
-    private fun startPeriodicScan() {
-        stopPeriodicScan()
-        gScanRunnable = object : Runnable {
-            override fun run() {
-                try {
-                    if (gMasterOn && gRestoreControlsOnPause && gVideoPaused) {
-                        forcePauseRestoreControls()
-                    }
-                    if (gMasterOn && gControlOn && !(gRestoreControlsOnPause && gVideoPaused)) {
-                        val allRoots = collectAllWindows()
-                        for (root in allRoots) scanTreeQuick(root)
-                        syncShortVideoMasks()
-                        syncCnHomeFragmentMasks()
-                        enforceNativeMainBottomHidden(gCurrentActivity)
-                        enforceKnownFeedViewportBottomMargin()
-                    }
-                    if (gMasterOn && gPlayerOn && !(gRestoreControlsOnPause && gVideoPaused)) {
-                        val decor = try { gCurrentActivity?.window?.decorView } catch (_: Throwable) { null }
-                        if (decor != null) scanTreePlayer(decor)
-                    }
-                    if (gMasterOn && gProgressOff && !(gRestoreControlsOnPause && gVideoPaused)) {
-                        val allRoots2 = collectAllWindows()
-                        for (root in allRoots2) scanTreeProgress(root)
-                    }
-                    if (gMasterOn && gRefreshOff) {
-                        val allRoots3 = collectAllWindows()
-                        for (root in allRoots3) scanTreeRefreshAccessory(root)
-                    }
-                } catch (_: Exception) {}
-                mainHandler.postDelayed(this, 150)
+    private val gUiPendingRoots = java.util.WeakHashMap<View, Boolean>()
+    private val gUiVideoRoots = java.util.WeakHashMap<View, Boolean>()
+    private var gUiResourcesReady = false
+    private val gUiDrawGuards = java.util.WeakHashMap<View, Runnable>()
+    private val gUiApplying = object : ThreadLocal<Boolean>() {
+        override fun initialValue(): Boolean = false
+    }
+    private var gUiFullRefresh = false
+    private var gUiScheduled = false
+    private var gUiActive = false
+    private var gUiFrameRoot: java.lang.ref.WeakReference<View>? = null
+    private var gUiOwner: java.lang.ref.WeakReference<Activity>? = null
+    private val gVideoScrolling = java.util.WeakHashMap<View, Boolean>()
+    private var gVideoTransitionUntil = 0L
+    private var gPauseCandidate: Runnable? = null
+    private var gPauseRevision = 0L
+    private val gUiFrameTask = Runnable { drainUiRefresh() }
+
+    private fun resolveUiResources(root: View) {
+        if (gUiResourcesReady) return
+        gNames.hideIdNames.forEach { resolveEntryId(it, root) }
+        gNames.rightContainerIdNames.forEach { resolveEntryId(it, root, gRightContainerIdSet, "右侧互动资源") }
+        gNames.progressIdNames.forEach { resolveEntryId(it, root, gProgressIdSet, "进度条资源") }
+        resolvePauseRestoreIds(root)
+        gUiResourcesReady = true
+    }
+
+    internal fun uiFeaturesEnabled(): Boolean = gMasterOn && (
+        gControlOn || gPlayerOn || gProgressOff || gHomeTabsOn || gHomeMenuOn ||
+            gHomeSearchOn || gVideoInfoOn || gRefreshOff || anyRightControlEnabled() ||
+            qualityNoticeBlockingEnabled() || OpacityControl.entries.any(::opacityEnabled)
+        )
+
+    private fun isModulePanelView(view: View): Boolean {
+        var node: View? = view
+        repeat(24) {
+            val current = node ?: return false
+            if (current.tag == "KEJIYU_PANEL_ROOT" || current.tag == gKejiyuBtnTag) return true
+            node = current.parent as? View
+        }
+        return false
+    }
+
+    internal fun isVideoEventView(view: View?): Boolean {
+        var node = view
+        repeat(14) {
+            val current = node ?: return false
+            if (gUiVideoRoots.containsKey(current)) return true
+            val name = current.javaClass.name
+            if (name.startsWith("com.dragon.read.component.shortvideo.") ||
+                name == "com.dragon.read.widget.BottomTabFrameLayout") return true
+            node = current.parent as? View
+        }
+        return false
+    }
+
+    internal fun enqueueUiRoot(view: View?) {
+        if (view == null || !uiFeaturesEnabled() || gUiApplying.get() == true ||
+            gInternalViewMutation.get() == true) return
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            val weak = java.lang.ref.WeakReference(view)
+            mainHandler.post { enqueueUiRoot(weak.get()) }
+            return
+        }
+        if (isModulePanelView(view)) return
+        var target: View = view
+        var ancestor: View? = view
+        repeat(14) {
+            val current = ancestor ?: return@repeat
+            if (isRightContainer(current)) target = current
+            ancestor = current.parent as? View
+        }
+        if (gUiPendingRoots.keys.none { it === target || isDescendantOf(target, it) }) {
+            val covered = gUiPendingRoots.keys.filter { isDescendantOf(it, target) }
+            for (child in covered) gUiPendingRoots.remove(child)
+            if (gUiPendingRoots.size < 24) gUiPendingRoots[target] = true
+            else gUiFullRefresh = true
+        }
+        scheduleUiFrame()
+    }
+
+    internal fun requestUiRefresh() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { requestUiRefresh() }
+            return
+        }
+        gUiFullRefresh = true
+        scheduleUiFrame()
+    }
+
+    private fun scheduleUiFrame() {
+        if (!gUiActive || gUiScheduled || gUiApplying.get() == true) return
+        val activity = gCurrentActivity ?: return
+        if (activity.isFinishing || activity.isDestroyed) return
+        val decor = activity.window.decorView
+        gUiScheduled = true
+        gUiFrameRoot = java.lang.ref.WeakReference(decor)
+        decor.postOnAnimation(gUiFrameTask)
+    }
+
+    private fun drainUiRefresh() {
+        gUiScheduled = false
+        gUiFrameRoot = null
+        if (!gUiActive) return
+        val activity = gCurrentActivity ?: return
+        if (activity.isFinishing || activity.isDestroyed) return
+        val full = gUiFullRefresh
+        gUiFullRefresh = false
+        val roots = gUiPendingRoots.keys.toList()
+        gUiPendingRoots.clear()
+        val started = android.os.SystemClock.elapsedRealtimeNanos()
+        if (full) {
+            performFullUiRefresh()
+        } else {
+            for (view in roots) {
+                if (view.isAttachedToWindow && isInsideCurrentActivityDecor(view) &&
+                    roots.none { it !== view && isDescendantOf(view, it) }) applyUiSubtree(view)
             }
         }
-        mainHandler.postDelayed(gScanRunnable!!, 150)
+        LogUtil.incr("uiEventBatch")
+        if (android.os.SystemClock.elapsedRealtimeNanos() - started > 8000000L) LogUtil.incr("uiEventBatchOver8ms")
+        if (gUiFullRefresh || gUiPendingRoots.isNotEmpty()) scheduleUiFrame()
     }
-    private fun stopPeriodicScan() {
-        gScanRunnable?.let { mainHandler.removeCallbacks(it) }
-        gScanRunnable = null
-    }
-    private fun applyToCurrent() { mainHandler.post { scanAllWindows() } }
 
-    private fun isWindowedMode(act: Activity?): Boolean {
+    internal fun applyUiSubtree(root: View) {
+        if (!uiFeaturesEnabled() || isModulePanelView(root) || gUiApplying.get() == true) return
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            enqueueUiRoot(root)
+            return
+        }
+        gUiApplying.set(true)
+        try {
+            if (!gUiResourcesReady) resolveUiResources(root)
+            val restoring = gRestoreControlsOnPause && gVideoPaused
+            if (!restoring) {
+                if (gControlOn) scanTreeQuick(root)
+                if (gHomeTabsOn || gHomeMenuOn || gHomeSearchOn || gVideoInfoOn) scanTreeHomeCompact(root)
+                if (gPlayerOn) {
+                    scanTreePlayer(root)
+                    scanTreeFeedSeriesEntryBar(root)
+                }
+                if (gProgressOff) scanTreeProgress(root)
+                if (gRefreshOff) scanTreeRefreshAccessory(root)
+            }
+            scanRightControlRoots(root)
+            reapplyOpacityTargets()
+            LogUtil.incr("uiSubtreeApply")
+        } finally {
+            gUiApplying.set(false)
+        }
+    }
+
+    internal fun guardUiFirstDraw(view: View?) {
+        if (view !is ViewGroup || !uiFeaturesEnabled() || gUiApplying.get() == true ||
+            gInternalViewMutation.get() == true || isModulePanelView(view) ||
+            Looper.myLooper() != Looper.getMainLooper() || !view.isAttachedToWindow ||
+            gUiDrawGuards.containsKey(view)) return
+        if (gUiDrawGuards.keys.any { isDescendantOf(view, it) }) return
+        val nested = gUiDrawGuards.keys.filter { isDescendantOf(it, view) }
+        for (child in nested) gUiDrawGuards[child]?.run()
+        if (gUiDrawGuards.size >= 8) return
+        val owner = java.lang.ref.WeakReference(view)
+        val observer = view.viewTreeObserver
+        val listener = object : android.view.ViewTreeObserver.OnPreDrawListener {
+            var finished = false
+            var cleanup: Runnable? = null
+            fun finish(apply: Boolean) {
+                if (finished) return
+                finished = true
+                val target = owner.get()
+                val currentObserver = if (observer.isAlive) observer else target?.viewTreeObserver
+                if (currentObserver?.isAlive == true) currentObserver.removeOnPreDrawListener(this)
+                cleanup?.let { mainHandler.removeCallbacks(it) }
+                if (target != null) {
+                    gUiDrawGuards.remove(target)
+                    if (apply && gUiActive && target.isAttachedToWindow && isInsideCurrentActivityDecor(target)) applyUiSubtree(target)
+                }
+            }
+            override fun onPreDraw(): Boolean {
+                finish(true)
+                return true
+            }
+        }
+        val cleanup = Runnable { listener.finish(false) }
+        listener.cleanup = cleanup
+        gUiDrawGuards[view] = cleanup
+        observer.addOnPreDrawListener(listener)
+        mainHandler.postDelayed(cleanup, 500L)
+    }
+
+    internal fun onVideoViewBound(view: View?) {
+        if (view == null || Looper.myLooper() != Looper.getMainLooper()) return
+        gUiVideoRoots[view] = true
+        if (gMasterOn && isCnPlayerLayout() && view is FrameLayout && view.javaClass.name.endsWith(".ExpandSeekBarDragFrameLayout")) {
+            direct(view, "i3y")?.let(::syncHomeControlLayer)
+        }
+        applyUiSubtree(view)
+        if (view.isAttachedToWindow) guardUiFirstDraw(view)
+        else enqueueUiRoot(view)
+    }
+
+    internal fun onVideoScroll(view: View, state: Int) {
+        if (!isVideoEventView(view)) return
+        var parent = view.parent as? View
+        var pagerFound = false
+        repeat(6) {
+            val current = parent ?: return@repeat
+            val name = current.javaClass.name
+            if (name == "androidx.viewpager2.widget.ViewPager2" || name.contains("SingleViewPager2Container")) pagerFound = true
+            parent = current.parent as? View
+        }
+        if (!pagerFound) return
+        if (state != 0) {
+            resetManualSpeed()
+            gVideoScrolling[view] = true
+            gVideoTransitionUntil = android.os.SystemClock.uptimeMillis() + 300L
+            cancelPendingPause()
+            if (gVideoPaused) commitVideoPaused(false, "video-scroll")
+        } else {
+            gVideoScrolling.remove(view)
+            gVideoTransitionUntil = android.os.SystemClock.uptimeMillis() + 240L
+            enqueueUiRoot(view.parent as? View ?: view)
+            guardUiFirstDraw(view)
+            setVideoPaused(detectPausedFromShortVideoHolders() ?: detectPausedFromVideoLayers() ?: false, "video-scroll-idle")
+        }
+    }
+
+    internal fun startPeriodicScan() {
+        val activity = gCurrentActivity ?: return
+        if (gUiActive && gUiOwner?.get() === activity) return
+        val changed = gUiOwner?.get() !== activity
+        if (changed) {
+            stopPeriodicScan()
+            gUiOwner = java.lang.ref.WeakReference(activity)
+        }
+        gUiActive = true
+        requestUiRefresh()
+        if (changed) {
+            val owner = java.lang.ref.WeakReference(activity)
+            mainHandler.postDelayed({
+                if (gUiActive && gCurrentActivity === owner.get()) requestUiRefresh()
+            }, 350L)
+        }
+    }
+
+    internal fun stopPeriodicScan() {
+        updateHomeTabReserves(null)
+        for (layer in homeControlInsets.keys.toList()) forgetHomeControl(layer)
+        if (isCnPlayerLayout()) for (pager in homeTabReserves.keys.toList()) pager.removeOnAttachStateChangeListener(homePagerDetach)
+        homeTabReserves.clear()
+        resetManualSpeed()
+        gUiActive = false
+        gUiFrameRoot?.get()?.removeCallbacks(gUiFrameTask)
+        mainHandler.removeCallbacks(gUiFrameTask)
+        gUiFrameRoot = null
+        gUiScheduled = false
+        gUiFullRefresh = false
+        gUiPendingRoots.clear()
+        val guards = gUiDrawGuards.values.toList()
+        for (guard in guards) guard.run()
+        gUiDrawGuards.clear()
+        gVideoScrolling.clear()
+        cancelPendingPause()
+    }
+
+    internal fun reapplyOpacityTargets() {
+        fun applyViews(control: OpacityControl, views: Collection<View>) {
+            for (view in views) if (opacityEnabled(control)) applyOpacity(view, control) else clearOpacity(view, control)
+        }
+        applyViews(OpacityControl.HOME_TABS, synchronized(gKnownHomeTabViews) { gKnownHomeTabViews.keys.toList() })
+        applyViews(OpacityControl.HOME_MENU, synchronized(gKnownHomeMenuViews) { gKnownHomeMenuViews.keys.toList() })
+        applyViews(OpacityControl.HOME_SEARCH, synchronized(gKnownHomeSearchViews) { gKnownHomeSearchViews.keys.toList() })
+        applyViews(OpacityControl.VIDEO_INFO, synchronized(gKnownVideoInfoViews) { gKnownVideoInfoViews.keys.toList() })
+        applyViews(OpacityControl.PROGRESS, synchronized(gUiProgressTargets) { gUiProgressTargets.keys.toList() })
+        val series = mutableSetOf<View>()
+        synchronized(gKnownFeedSeriesEntryViews) { series.addAll(gKnownFeedSeriesEntryViews.keys) }
+        synchronized(gKnownFullSeriesEntryViews) { series.addAll(gKnownFullSeriesEntryViews.keys) }
+        synchronized(gKnownSeriesToolbars) { series.addAll(gKnownSeriesToolbars.keys) }
+        applyViews(OpacityControl.PLAYER, series)
+        val right = synchronized(gKnownRightControlViews) { gKnownRightControlViews.entries.map { it.key to it.value } }
+        for ((view, kind) in right) {
+            val control = opacityControlForRight(kind)
+            if (opacityEnabled(control)) applyOpacity(view, control) else clearOpacity(view, control)
+        }
+        val basic = synchronized(gSavedViewStates) { gSavedViewStates.keys.toList() }.filter {
+            opacityControlForView(it) == OpacityControl.BASIC
+        }
+        applyViews(OpacityControl.BASIC, basic)
+    }
+
+    internal fun applyToCurrent() {
+        reapplyOpacityTargets()
+        requestUiRefresh()
+    }
+
+    internal fun isWindowedMode(act: Activity?): Boolean {
         if (act == null) return false
         try {
             if (Build.VERSION.SDK_INT >= 24 && act.isInMultiWindowMode) return true
@@ -2148,11 +5754,39 @@ object Hooks {
         return false
     }
 
-    private fun shouldHideStatusBar(): Boolean {
-        return gMasterOn && gStatusOn
+    internal fun isFullscreenPlaybackActivity(act: Activity?): Boolean {
+        if (act == null || act.packageName != gPkg || isWindowedMode(act)) return false
+        if (FullscreenStatusPolicy.knownPlaybackActivity(act.javaClass.name)) return true
+        val decor = runCatching { act.window.decorView }.getOrNull() ?: return false
+        val bounds = android.graphics.Rect()
+        val visible = decor.getGlobalVisibleRect(bounds)
+        val landscape = act.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE ||
+            decor.width > 0 && decor.height > 0 && decor.width > decor.height
+        if (!visible || !landscape) return false
+        return shortVideoHolderSnapshot().any { (holder, _) ->
+            isShortVideoHolderVisible(holder) && isInsideCurrentActivityDecor(shortVideoHolderRoot(holder))
+        } || gNames.structuralFullscreenWatch && findFeedViewport(decor) != null
     }
 
-    private fun updateSeriesMallTopMargin(act: Activity, statusHidden: Boolean) {
+    internal fun shouldHideStatusBar(act: Activity? = gCurrentActivity): Boolean {
+        if (!gMasterOn || NativeStatusBarState.creating) return false
+        val fullscreen = isFullscreenPlaybackActivity(act)
+        return FullscreenStatusPolicy.shouldHide(
+            gMasterOn,
+            gStatusOn,
+            isWindowedMode(act),
+            fullscreen,
+            fullscreen,
+        )
+    }
+
+    internal fun applyStatusBarPolicy(act: Activity?) {
+        if (act == null || NativeStatusBarState.creating) return
+        NativeStatusBarState.capture(act)
+        if (shouldHideStatusBar(act)) applyCleanTop(act) else showStatusBar(act)
+    }
+
+    internal fun updateSeriesMallTopMargin(act: Activity, statusHidden: Boolean) {
         try {
 
             val topBarId = act.resources.getIdentifier("is7", "id", gPkg)
@@ -2179,7 +5813,7 @@ object Hooks {
         } catch (_: Exception) {}
     }
 
-    private fun refreshOneShortVideoHolder(
+    internal fun refreshOneShortVideoHolder(
         holder: Any,
         configuration: android.content.res.Configuration,
     ) {
@@ -2192,7 +5826,7 @@ object Hooks {
         shortVideoHolderRoot(holder)?.requestLayout()
     }
 
-    private fun refreshShortVideoWindowLayout(act: Activity) {
+    internal fun refreshShortVideoWindowLayout(act: Activity) {
         val configuration = act.resources.configuration
 
         for (fragment in shortSeriesFragmentSnapshot().asReversed()) {
@@ -2215,7 +5849,7 @@ object Hooks {
         }
     }
 
-    private fun applyWindowedTop(act: Activity) {
+    internal fun applyWindowedTop(act: Activity) {
         try {
             val window = act.window ?: return
             val decor = window.decorView
@@ -2241,16 +5875,14 @@ object Hooks {
                         View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN.inv() and
                         View.SYSTEM_UI_FLAG_FULLSCREEN.inv() and
                         View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY.inv()
-                    window.setDecorFitsSystemWindows(false)
+                    NavigationBarLayout.apply(act, gMasterOn && gNavBarOff)
                     window.statusBarColor = Color.TRANSPARENT
                     decor.windowInsetsController?.apply {
-                        setSystemBarsAppearance(0, WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS)
-                        if (Build.VERSION.SDK_INT >= 35) {
-                            setSystemBarsAppearance(
-                                WindowInsetsController.APPEARANCE_TRANSPARENT_CAPTION_BAR_BACKGROUND,
-                                WindowInsetsController.APPEARANCE_TRANSPARENT_CAPTION_BAR_BACKGROUND,
-                            )
-                        }
+                        setSystemBarsAppearance(
+                            0,
+                            WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                                if (Build.VERSION.SDK_INT >= 35) transparentCaptionBarAppearance() else 0,
+                        )
                         var topTypes = WindowInsets.Type.statusBars() or WindowInsets.Type.captionBar()
                         if (Build.VERSION.SDK_INT >= 34) {
                             topTypes = topTypes or WindowInsets.Type.systemOverlays()
@@ -2276,7 +5908,7 @@ object Hooks {
             applyOnce()
 
             for (delay in longArrayOf(120L, 360L)) mainHandler.postDelayed({
-                if (!act.isFinishing && isWindowedMode(act) && gMasterOn && gStatusOn) {
+                if (!act.isFinishing && isWindowedMode(act) && shouldHideStatusBar(act)) {
                     applyOnce()
                     refreshShortVideoWindowLayout(act)
                 }
@@ -2286,7 +5918,7 @@ object Hooks {
         }
     }
 
-    private fun reapplyAfterWindowModeChange(
+    internal fun reapplyAfterWindowModeChange(
         act: Activity?,
         reason: String,
         refreshLayout: Boolean = true,
@@ -2299,13 +5931,13 @@ object Hooks {
                 gLastWindowedMode = windowed
                 LogUtil.info("window mode -> ${if (windowed) "windowed" else "fullscreen"}, reason=$reason")
             }
-            if (gStatusOn) applyCleanTop(act) else showStatusBar(act)
+            applyStatusBarPolicy(act)
             if (gNavBarOff) applyNavBar(act) else showNavBar(act)
             if (refreshLayout) refreshShortVideoWindowLayout(act)
         }, delay)
     }
 
-    private fun reapplySeriesPageState(
+    internal fun reapplySeriesPageState(
         owner: Any?,
         reason: String,
         refreshLayout: Boolean = true,
@@ -2322,8 +5954,9 @@ object Hooks {
         }, 80L)
     }
 
-    private fun applyCleanTop(act: Activity?) {
-        if (act == null || !gMasterOn || !gStatusOn) return
+    internal fun applyCleanTop(act: Activity?) {
+        if (act == null || NativeStatusBarState.creating || !shouldHideStatusBar(act)) return
+        NativeStatusBarState.capture(act)
         if (isWindowedMode(act)) {
             applyWindowedTop(act)
             return
@@ -2333,7 +5966,7 @@ object Hooks {
             val decor = window.decorView
 
             if (Build.VERSION.SDK_INT >= 30) {
-                window.setDecorFitsSystemWindows(false)
+                NavigationBarLayout.apply(act, gMasterOn && gNavBarOff)
             }
             if (Build.VERSION.SDK_INT >= 28) {
                 val attrs = window.attributes
@@ -2346,6 +5979,9 @@ object Hooks {
             }
 
             window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS)
+            if (Build.VERSION.SDK_INT >= 29) {
+                runCatching { window.isStatusBarContrastEnforced = false }
+            }
             window.addFlags(
                 WindowManager.LayoutParams.FLAG_FULLSCREEN or
                     WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS
@@ -2354,7 +5990,10 @@ object Hooks {
 
             if (Build.VERSION.SDK_INT >= 30) {
                 decor.windowInsetsController?.apply {
-                    hide(WindowInsets.Type.statusBars())
+                    setSystemBarsAppearance(0, WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS)
+                    var topTypes = WindowInsets.Type.statusBars() or WindowInsets.Type.captionBar()
+                    if (Build.VERSION.SDK_INT >= 34) topTypes = topTypes or WindowInsets.Type.systemOverlays()
+                    hide(topTypes)
                     systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 }
             }
@@ -2369,112 +6008,119 @@ object Hooks {
             updateSeriesMallTopMargin(act, true)
         } catch (_: Exception) {}
     }
-    private fun showStatusBar(act: Activity?) {
-        if (act == null) return
+    internal fun showStatusBar(act: Activity?) {
+        if (act == null || NativeStatusBarState.creating) return
         try {
-            val window = act.window ?: return
-            val decor = window.decorView
-            window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
-            if (Build.VERSION.SDK_INT >= 30) {
-
-                window.setDecorFitsSystemWindows(false)
-                var topTypes = WindowInsets.Type.statusBars()
-                if (isWindowedMode(act)) topTypes = topTypes or WindowInsets.Type.captionBar()
-                decor.windowInsetsController?.show(topTypes)
-            }
-            if (Build.VERSION.SDK_INT >= 28) {
-                val attrs = window.attributes
-                attrs.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
-                window.attributes = attrs
-            }
-            @Suppress("DEPRECATION")
-            decor.systemUiVisibility = decor.systemUiVisibility and
-                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN.inv() and
-                View.SYSTEM_UI_FLAG_FULLSCREEN.inv() and
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY.inv()
-            decor.requestApplyInsets()
+            NativeStatusBarState.capture(act)
+            NavigationBarLayout.apply(act, gMasterOn && gNavBarOff)
+            NativeStatusBarState.restore(act)
             updateSeriesMallTopMargin(act, false)
-        } catch (_: Exception) {}
-    }
-
-    private fun applyBottomEdgeToEdge(act: Activity?, hideNavigationBar: Boolean) {
-        if (act == null) return
-        try {
-            val window = act.window ?: return
-            val decor = window.decorView
-            if (Build.VERSION.SDK_INT >= 30) {
-                window.setDecorFitsSystemWindows(false)
-            }
-            window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
-            window.navigationBarColor = Color.TRANSPARENT
-            if (Build.VERSION.SDK_INT >= 29) {
-                try { window.isNavigationBarContrastEnforced = false } catch (_: Throwable) {}
-            }
-            if (Build.VERSION.SDK_INT >= 30) {
-                decor.windowInsetsController?.apply {
-                    if (hideNavigationBar) hide(WindowInsets.Type.navigationBars())
-                    systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                }
-            }
-            @Suppress("DEPRECATION")
-            decor.systemUiVisibility = decor.systemUiVisibility or
-                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-                (if (hideNavigationBar) View.SYSTEM_UI_FLAG_HIDE_NAVIGATION else 0)
-            decor.requestApplyInsets()
-        } catch (e: Throwable) {
-            LogUtil.warn("apply bottom edge-to-edge failed: $e")
+        } catch (error: Exception) {
+            LogUtil.warn("原生顶部状态恢复失败: ${error.javaClass.simpleName}: ${error.message}")
         }
     }
 
-    private fun extendKnownBottomContentRoot(act: Activity?, expectedGapPx: Int) {
-        if (act == null || expectedGapPx <= 0) return
+    internal fun applyBottomEdgeToEdge(act: Activity?, hideNavigationBar: Boolean) {
+        if (act == null || NativeStatusBarState.creating) return
         try {
-            val id = act.resources.getIdentifier("hsw", "id", gPkg)
-            if (id == 0) return
-            val content = act.findViewById<View>(id) ?: return
-            val parent = content.parent as? View ?: return
-            val lp = content.layoutParams ?: return
-            val contentLoc = IntArray(2)
-            val parentLoc = IntArray(2)
-            content.getLocationOnScreen(contentLoc)
-            parent.getLocationOnScreen(parentLoc)
-            val contentH = if (content.height > 0) content.height else content.measuredHeight
-            val parentH = if (parent.height > 0) parent.height else parent.measuredHeight
-            if (contentH <= 0 || parentH <= 0) return
-            val desired = parentLoc[1] + parentH - contentLoc[1]
-            val gap = desired - contentH
-            val minGap = (expectedGapPx * 0.55f).toInt().coerceAtLeast(1)
-            val maxGap = (expectedGapPx * 1.8f).toInt().coerceAtLeast(expectedGapPx)
-            if (gap in minGap..maxGap && lp.height != desired) {
-                rememberBottomLayoutState(content)
-                lp.height = desired
-                content.layoutParams = lp
-                content.requestLayout()
-                (content.parent as? View)?.requestLayout()
-                LogUtil.info("hsw bottom extended: ${contentH}px -> ${desired}px, gap=${gap}px")
-                LogUtil.incr("bottomHswExtend")
-            }
+            NavigationBarLayout.apply(act, hideNavigationBar)
         } catch (e: Throwable) {
-            LogUtil.warn("extend hsw bottom failed: $e")
+            LogUtil.warn("系统导航栏布局应用失败: $e")
         }
     }
 
-    private fun applyNavBar(act: Activity?) {
+    internal fun applyNavBar(act: Activity?) {
         if (act == null || !gMasterOn || !gNavBarOff) return
         applyBottomEdgeToEdge(act, true)
     }
-    private fun showNavBar(act: Activity?) {
-        if (act == null) return
-        try {
-            val decor = act.window.decorView
-            if (Build.VERSION.SDK_INT >= 30) decor.windowInsetsController?.show(WindowInsets.Type.navigationBars())
-            else @Suppress("DEPRECATION") decor.systemUiVisibility = decor.systemUiVisibility and View.SYSTEM_UI_FLAG_HIDE_NAVIGATION.inv()
-        } catch (_: Exception) {}
+
+    internal fun showNavBar(act: Activity?) {
+        applyBottomEdgeToEdge(act, false)
     }
 
-    private fun resolutionRank(resolution: Any?): Int {
+    internal fun qualityNoticeBlockingEnabled(): Boolean {
+        return gMasterOn && gMaxQualityOn && gHideQualityNoticeOn
+    }
+
+    internal fun isKnownQualityNoticeView(view: View?): Boolean {
+        if (view == null) return false
+        return synchronized(gKnownQualityNoticeViews) { gKnownQualityNoticeViews.containsKey(view) } ||
+            synchronized(gQualityNoticeInlineViews) { gQualityNoticeInlineViews.containsKey(view) }
+    }
+
+    internal fun isQualityNoticeFrameLayout(view: View?): Boolean {
+        if (view !is FrameLayout) return false
+        if (isKnownQualityNoticeView(view)) return true
+        if (!qualityNoticeBlockingEnabled()) return false
+        return try {
+            if (view.id != View.NO_ID && view.id > 0) return false
+            val density = view.resources.displayMetrics.density.coerceAtLeast(0.1f)
+            val widthDp = (if (view.width > 0) view.width else view.measuredWidth) / density
+            val heightDp = (if (view.height > 0) view.height else view.measuredHeight) / density
+            val leftDp = view.paddingLeft / density
+            val topDp = view.paddingTop / density
+            val rightDp = view.paddingRight / density
+            val bottomDp = view.paddingBottom / density
+            val backgroundName = view.background?.javaClass?.name.orEmpty()
+            widthDp in 112f..128f &&
+                heightDp in 40f..49f &&
+                leftDp in 14f..18f &&
+                rightDp in 14f..18f &&
+                topDp in 10f..14f &&
+                bottomDp in 10f..14f &&
+                backgroundName == GradientDrawable::class.java.name
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    internal fun blockQualityNoticeFrameLayout(view: View?): Boolean {
+        val frame = view as? FrameLayout ?: return false
+        if (!isQualityNoticeFrameLayout(frame)) return false
+        synchronized(gKnownQualityNoticeViews) { gKnownQualityNoticeViews[frame] = true }
+        rememberViewState(frame, View.VISIBLE)
+        try { frame.animate().cancel() } catch (_: Throwable) {}
+        internalViewMutation { frame.visibility = View.GONE }
+        LogUtil.incr("qualityNoticeGenericFrameBlocked")
+        LogUtil.info("画质提示通用FrameLayout已拦截 | width=${frame.width} | height=${frame.height} | class=${frame.javaClass.name}")
+        return true
+    }
+
+    internal fun stopQualityNoticeView(view: View?, textField: java.lang.reflect.Field? = null) {
+        if (view == null) return
+        try {
+            view.javaClass.declaredFields.filter { it.name == "a" || it.name == "b" }.forEach { field ->
+                try {
+                    field.isAccessible = true
+                    (field.get(view) as? android.animation.Animator)?.cancel()
+                } catch (_: Throwable) {}
+            }
+        } catch (_: Throwable) {}
+        synchronized(gKnownQualityNoticeViews) { gKnownQualityNoticeViews[view] = true }
+        rememberViewState(view)
+        setModuleVisibility(view, View.GONE)
+        try {
+            val textView = textField?.get(view) as? View
+            if (textView != null) {
+                synchronized(gKnownQualityNoticeViews) { gKnownQualityNoticeViews[textView] = true }
+                rememberViewState(textView)
+                setModuleVisibility(textView, View.GONE)
+            }
+        } catch (_: Throwable) {}
+    }
+
+    internal fun beginAutomaticQualitySwitch(resolution: Any?, source: String) {
+        if (!qualityNoticeBlockingEnabled()) return
+        gLastQualityNoticeResolution = try { resolution?.toString() ?: "unknown" } catch (_: Throwable) { "unknown" }
+        LogUtil.info("自动最高画质切换开始 | profile=${gNames.profileId} | source=$source | resolution=$gLastQualityNoticeResolution")
+    }
+
+    internal fun markAutomaticQualitySwitchSuccess(resolution: Any?, source: String) {
+        beginAutomaticQualitySwitch(resolution, source)
+        LogUtil.info("自动最高画质切换成功 | profile=${gNames.profileId} | source=$source | resolution=$gLastQualityNoticeResolution")
+    }
+
+    internal fun resolutionRank(resolution: Any?): Int {
         if (resolution == null) return Int.MIN_VALUE
         val enumName = try { (resolution as? Enum<*>)?.name ?: "" } catch (_: Throwable) { "" }
         val text = try { (enumName + " " + resolution.toString()).lowercase() } catch (_: Throwable) { enumName.lowercase() }
@@ -2502,7 +6148,7 @@ object Hooks {
         }
     }
 
-    private fun findHighestResolution(model: Any?): Any? {
+    internal fun findHighestResolution(model: Any?): Any? {
         if (model == null) return null
         return try {
             val getter = model.javaClass.methods.firstOrNull {
@@ -2527,7 +6173,7 @@ object Hooks {
         }
     }
 
-    private fun rememberAndApplyHighestResolution(engine: Any?, model: Any?) {
+    internal fun rememberAndApplyHighestResolution(engine: Any?, model: Any?) {
         if (engine == null || model == null) return
         val highest = findHighestResolution(model) ?: return
         try {
@@ -2540,14 +6186,16 @@ object Hooks {
                 it.name == "configResolution" && it.parameterCount == 1 &&
                     it.parameterTypes[0].isInstance(highest)
             } ?: return
+            beginAutomaticQualitySwitch(highest, "engine-configResolution")
             method.invoke(engine, highest)
             LogUtil.incr("maxQualityApply")
+            markAutomaticQualitySwitchSuccess(highest, "engine-configResolution")
         } catch (e: Throwable) {
             LogUtil.warn("最高画质：应用失败: $e")
         }
     }
 
-    private fun applyHighestViaController(controller: Any?, highest: Any?): Boolean {
+    internal fun applyHighestViaController(controller: Any?, highest: Any?): Boolean {
         if (controller == null || highest == null || gNames.resolutionApplyMethod.isBlank()) return false
         return try {
             var clazz: Class<*>? = controller.javaClass
@@ -2560,9 +6208,11 @@ object Hooks {
                 clazz = clazz.superclass
             }
             if (target == null) return false
+            beginAutomaticQualitySwitch(highest, "controller-${gNames.resolutionApplyMethod}")
             target.invoke(controller, highest)
             LogUtil.info("最高画质：原生控制器 ${gNames.resolutionApplyMethod}($highest)")
             LogUtil.incr("maxQualityNativeApply")
+            markAutomaticQualitySwitchSuccess(highest, "controller-${gNames.resolutionApplyMethod}")
             true
         } catch (e: Throwable) {
             LogUtil.warn("最高画质：原生控制器应用失败: $e")
@@ -2570,7 +6220,7 @@ object Hooks {
         }
     }
 
-    private fun applyHighestToKnownEngines() {
+    internal fun applyHighestToKnownEngines() {
         if (!gMasterOn || !gMaxQualityOn) return
 
         val controllers = try {
@@ -2587,24 +6237,171 @@ object Hooks {
                     it.name == "configResolution" && it.parameterCount == 1 &&
                         it.parameterTypes[0].isInstance(highest)
                 } ?: continue
+                beginAutomaticQualitySwitch(highest, "known-engine-configResolution")
                 method.invoke(engine, highest)
                 LogUtil.incr("maxQualityApply")
+                markAutomaticQualitySwitchSuccess(highest, "known-engine-configResolution")
             } catch (_: Throwable) {}
         }
     }
 
-    private fun createNotification(ctx: Context) {
+    internal fun recoverySafetyRiskActive(): Boolean {
+        val hiddenRightControls = listOf(
+            gRightAuthorOn,
+            gRightLikeOn,
+            gRightCommentOn,
+            gRightFavoriteOn,
+            gRightShareOn,
+            gRightRelatedOn,
+        ).count { it }
+        val controlsHidden = gControlOn || gPlayerOn || hiddenRightControls >= 4
+        return gMasterOn && controlsHidden && !gRestoreControlsOnPause && !gNotificationMenuOn
+    }
+
+    internal fun onRecoverySafetyActivityStarted(act: Activity?) {
+        val wasBackgrounded = gRecoverySafetyAppBackgrounded
+        gRecoverySafetyStartedActivityCount++
+        gRecoverySafetyAppBackgrounded = false
+        if (wasBackgrounded) {
+            gRecoverySafetyWarningIgnored = false
+            gRecoverySafetyStartupCheckDone = false
+            gRecoverySafetyStartupCheckScheduled = false
+        }
+        scheduleRecoverySafetyStartupCheck(act)
+    }
+
+    internal fun onRecoverySafetyActivityStopped() {
+        gRecoverySafetyStartedActivityCount = (gRecoverySafetyStartedActivityCount - 1).coerceAtLeast(0)
+        if (gRecoverySafetyStartedActivityCount != 0) return
+        mainHandler.postDelayed({
+            if (gRecoverySafetyStartedActivityCount == 0) gRecoverySafetyAppBackgrounded = true
+        }, 800L)
+    }
+
+    internal fun scheduleRecoverySafetyStartupCheck(act: Activity?) {
+        if (gRecoverySafetyStartupCheckDone || gRecoverySafetyStartupCheckScheduled || act == null) return
+        gRecoverySafetyStartupCheckScheduled = true
+        mainHandler.postDelayed({
+            gRecoverySafetyStartupCheckScheduled = false
+            if (gRecoverySafetyStartupCheckDone) return@postDelayed
+            val current = gCurrentActivity ?: act
+            if (current.isFinishing || (Build.VERSION.SDK_INT >= 17 && current.isDestroyed)) return@postDelayed
+            gRecoverySafetyStartupCheckDone = true
+            showRecoverySafetyWarning(current)
+        }, 1200L)
+    }
+
+    internal fun showRecoverySafetyWarning(act: Activity?) {
+        if (DexBootstrap.scanPromptPending()) return
+        if (!recoverySafetyRiskActive() || gRecoverySafetyDialogShowing || gRecoverySafetyWarningIgnored ||
+            act == null || act.isFinishing || (Build.VERSION.SDK_INT >= 17 && act.isDestroyed)) return
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { showRecoverySafetyWarning(act) }
+            return
+        }
+        gRecoverySafetyDialogShowing = true
+        try {
+            val p = panelPalette(act)
+            val dialog = SmoothDialog(act)
+            var enablingRecovery = false
+            val root = LinearLayout(act).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(act, 22f), dp(act, 22f), dp(act, 22f), dp(act, 18f))
+                background = roundedBg(act, p.page, 26f, p.divider, 1f)
+            }
+            root.addView(TextView(act).apply {
+                text = "安全提醒"
+                textSize = 20f
+                setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                setTextColor(p.text)
+                includeFontPadding = false
+            })
+            root.addView(TextView(act).apply {
+                text = "你没有开启可以恢复控件的功能，会导致无法切换界面。"
+                textSize = 14f
+                setTextColor(p.textSecondary)
+                includeFontPadding = false
+                setLineSpacing(0f, 1.12f)
+                setPadding(0, dp(act, 10f), 0, dp(act, 20f))
+            })
+            val buttons = LinearLayout(act).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+            }
+            val ignore = TextView(act).apply {
+                text = "朕不听"
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setTextColor(p.text)
+                setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                background = roundedBg(act, p.surfaceAlt, 15f)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    gRecoverySafetyWarningIgnored = true
+                    dialog.dismiss()
+                }
+            }
+            val enable = TextView(act).apply {
+                text = "开启"
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                background = roundedBg(act, p.accent, 15f)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    enablingRecovery = true
+                    dialog.dismissAfter {
+                        gRecoverySafetyWarningIgnored = false
+                        gRestoreControlsOnPause = true
+                        savePref("restore_controls_pause", true)
+                        refreshVideoPauseState("safety-warning-enabled", gVideoPaused)
+                        applyToCurrent()
+                        LogUtil.info("保底提醒：已自动开启暂停恢复控件")
+                    }
+                }
+            }
+            buttons.addView(ignore, LinearLayout.LayoutParams(0, dp(act, 48f), 1f).apply {
+                marginEnd = dp(act, 6f)
+            })
+            buttons.addView(enable, LinearLayout.LayoutParams(0, dp(act, 48f), 1f).apply {
+                marginStart = dp(act, 6f)
+            })
+            root.addView(buttons, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ))
+            dialog.setContentView(root)
+            dialog.setCanceledOnTouchOutside(true)
+            dialog.setOnDismissListener {
+                gRecoverySafetyDialogShowing = false
+                if (!enablingRecovery && recoverySafetyRiskActive()) gRecoverySafetyWarningIgnored = true
+            }
+            dialog.configureWindow(widthFraction = 0.86f, dimAmount = 0.56f)
+            dialog.show()
+        } catch (e: Throwable) {
+            gRecoverySafetyDialogShowing = false
+            LogUtil.error("保底提醒", e)
+        }
+    }
+
+    internal fun notificationMenuTitle(packageName: String): String =
+        if (packageName == TargetNames.OVERSEA_PACKAGE) "国际版菜单" else "国版菜单"
+
+    internal fun createNotification(ctx: Context) {
         try {
             val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (!gNotificationMenuOn) {
                 nm.cancel(9999)
                 return
             }
-            if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel("lspilot_toggle", "KEJIYU", NotificationManager.IMPORTANCE_LOW).apply { setSound(null, null) })
+            if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel("lspilot_toggle", notificationMenuTitle(ctx.packageName), NotificationManager.IMPORTANCE_LOW).apply { setSound(null, null) })
             val flag = if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE else PendingIntent.FLAG_UPDATE_CURRENT
             fun pi(code: Int, action: String) = PendingIntent.getBroadcast(ctx, code, Intent(action).apply { setPackage(gPkg); addFlags(Intent.FLAG_RECEIVER_FOREGROUND) }, flag)
             val n = if (Build.VERSION.SDK_INT >= 26) android.app.Notification.Builder(ctx, "lspilot_toggle") else @Suppress("DEPRECATION") android.app.Notification.Builder(ctx)
-            n.setContentTitle("KEJIYU 模块"); n.setContentText(if (gMasterOn) "已启用" else "已停用"); n.setSmallIcon(android.R.drawable.ic_menu_view); n.setOngoing(true)
+            n.setContentTitle(notificationMenuTitle(ctx.packageName)); n.setContentText(if (gMasterOn) "已启用" else "已停用"); n.setSmallIcon(android.R.drawable.ic_menu_view); n.setOngoing(true)
             n.setContentIntent(pi(9999, "$gPkg.LSPilot.TOGGLE"))
             n.addAction(android.R.drawable.ic_menu_view, if (gMasterOn) "隐藏" else "显示", pi(10001, "$gPkg.LSPilot.TOGGLE"))
             n.addAction(android.R.drawable.ic_menu_edit, "面板", pi(10002, "$gPkg.LSPilot.OPEN_PANEL"))
@@ -2612,7 +6409,7 @@ object Hooks {
             nm.notify(9999, n.build())
         } catch (e: Exception) { LogUtil.error("通知", e) }
     }
-    private fun ensureReceiver(ctx: Context) {
+    internal fun ensureReceiver(ctx: Context) {
         if (gReceiverRegistered) return
         try {
             val receiver = object : BroadcastReceiver() {
@@ -2626,39 +6423,99 @@ object Hooks {
             gReceiverRegistered = true
         } catch (e: Exception) { LogUtil.error("receiver", e) }
     }
-    private fun doToggle(ctx: Context) {
-        gMasterOn = !gMasterOn
-        savePref("master_on", gMasterOn)
-        if (!gMasterOn) {
-            restoreAllSavedViews()
+    @Volatile internal var gMasterRestorePending = false
+    private var gMasterRestoreApplying = false
+    private var gMasterSwitchRevision = 0L
+
+    internal fun restoreMasterDisabledUi(activity: Activity, reason: String) {
+        if (gMasterOn || gMasterRestoreApplying || activity.isFinishing || activity.isDestroyed || activity !== gCurrentActivity) return
+        gMasterRestoreApplying = true
+        try {
+            showStatusBar(activity)
+            restoreNativeBottomWindowColor(activity)
+            restoreWatchPlayerForComment()
             restoreShortVideoNativeControls()
+            restoreAllSavedViews()
+            restoreRefreshAccessories()
+            restoreFeedSeriesEntryBars(false)
+            restoreKnownSeriesBarsForPause()
             setVideoToolbarsVisible(true)
+            val decor = activity.window.decorView
+            scanTreeRestore(decor)
+            scanTreePlayerRestore(decor)
+            scanTreeProgressRestore(decor)
+            refreshRightControlVisibility()
+            forceRestoreBottomChrome(reason)
+            forceRestoreBottomNavTree()
+            refreshShortVideoWindowLayout(activity)
+            restoreNativePagerLayouts()
+            restoreNativeSeriesProgressLayout()
+            showStatusBar(activity)
+            showNavBar(activity)
+            decor.requestLayout()
+            decor.requestApplyInsets()
+            gMasterRestorePending = !activity.hasWindowFocus()
+            LogUtil.info("总开关关闭：原生界面恢复 | reason=$reason | focus=${activity.hasWindowFocus()}")
+        } catch (error: Throwable) {
+            gMasterRestorePending = true
+            LogUtil.error("总开关关闭恢复失败", error)
+        } finally {
+            gMasterRestoreApplying = false
         }
-        createNotification(ctx)
-        applyToCurrent()
-        LogUtil.info("总开关 → $gMasterOn")
     }
-    private fun restartApp(ctx: Context) { try { val i = ctx.packageManager.getLaunchIntentForPackage(gPkg); if (i != null) { i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK); ctx.startActivity(i) }; mainHandler.postDelayed({ android.os.Process.killProcess(android.os.Process.myPid()) }, 1000) } catch (_: Exception) {} }
 
-    private data class PanelPalette(
-        val page: Int,
-        val surface: Int,
-        val surfaceAlt: Int,
-        val text: Int,
-        val textSecondary: Int,
-        val accent: Int,
-        val accentSoft: Int,
-        val divider: Int,
-        val switchOffThumb: Int,
-        val switchOffTrack: Int,
-        val switchOnTrack: Int,
-    )
+    internal fun setMasterEnabled(enabled: Boolean, ctx: Context?, reason: String) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { setMasterEnabled(enabled, ctx, reason) }
+            return
+        }
+        gMasterOn = enabled
+        savePref("master_on", enabled)
+        val revision = ++gMasterSwitchRevision
+        gMasterRestorePending = !enabled
+        cancelPendingPause()
+        val activity = gCurrentActivity
+        if (!enabled && activity != null) {
+            restoreMasterDisabledUi(activity, reason)
+            val owner = java.lang.ref.WeakReference(activity)
+            for (delay in longArrayOf(80L, 240L, 480L)) mainHandler.postDelayed({
+                val current = owner.get()
+                if (!gMasterOn && revision == gMasterSwitchRevision && current != null && current === gCurrentActivity) {
+                    restoreMasterDisabledUi(current, "$reason/settled")
+                }
+            }, delay)
+        } else if (enabled) {
+            val paused = detectPausedFromShortVideoHolders() ?: detectPausedFromVideoLayers()
+            if (paused != null) gVideoPaused = paused
+            if (gRestoreControlsOnPause && gVideoPaused) restoreAllControls(force = true)
+            activity?.let {
+                applyStatusBarPolicy(it)
+                if (gNavBarOff) applyNavBar(it) else showNavBar(it)
+            }
+            if (gDefaultSpeedOn) scheduleDefaultSpeedApply("master-enabled")
+        }
+        val notificationContext = ctx?.applicationContext ?: appCtx ?: activity?.applicationContext
+        if (notificationContext != null) createNotification(notificationContext)
+        applyToCurrent()
+        LogUtil.info("总开关 → $enabled | source=$reason")
+    }
 
-    private fun safeRgb(r: Int, g: Int, b: Int): Int = Color.rgb(r, g, b)
-    private fun safeArgb(a: Int, r: Int, g: Int, b: Int): Int = Color.argb(a, r, g, b)
-    private fun dp(ctx: Context, value: Float): Int = (value * ctx.resources.displayMetrics.density + 0.5f).toInt()
+    internal fun doToggle(ctx: Context) {
+        setMasterEnabled(!gMasterOn, ctx, "notification")
+    }
+    internal fun restartApp(ctx: Context) { try { val i = ctx.packageManager.getLaunchIntentForPackage(gPkg); if (i != null) { i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK); ctx.startActivity(i) }; mainHandler.postDelayed({ android.os.Process.killProcess(android.os.Process.myPid()) }, 1000) } catch (_: Exception) {} }
 
-    private fun panelPalette(ctx: Context): PanelPalette {
+    internal fun safeRgb(r: Int, g: Int, b: Int): Int = Color.rgb(r, g, b)
+    internal fun transparentCaptionBarAppearance(): Int = try {
+        WindowInsetsController::class.java.getField("APPEARANCE_TRANSPARENT_CAPTION_BAR_BACKGROUND").getInt(null)
+    } catch (_: Throwable) {
+        0
+    }
+
+    internal fun safeArgb(a: Int, r: Int, g: Int, b: Int): Int = Color.argb(a, r, g, b)
+    internal fun dp(ctx: Context, value: Float): Int = (value * ctx.resources.displayMetrics.density + 0.5f).toInt()
+
+    internal fun panelPalette(ctx: Context): PanelPalette {
         val night = ((ctx.resources.configuration.uiMode and 0x30) == 0x20)
         gIsNight = night
         return if (night) {
@@ -2692,7 +6549,7 @@ object Hooks {
         }
     }
 
-    private fun roundedBg(ctx: Context, color: Int, radiusDp: Float, strokeColor: Int? = null, strokeDp: Float = 0f): GradientDrawable {
+    internal fun roundedBg(ctx: Context, color: Int, radiusDp: Float, strokeColor: Int? = null, strokeDp: Float = 0f): GradientDrawable {
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             setColor(color)
@@ -2701,7 +6558,7 @@ object Hooks {
         }
     }
 
-    private fun styleSwitch(sw: Switch, p: PanelPalette) {
+    internal fun styleSwitch(sw: Switch, p: PanelPalette) {
         try {
             val states = arrayOf(
                 intArrayOf(android.R.attr.state_checked),
@@ -2714,7 +6571,7 @@ object Hooks {
         }
     }
 
-    private fun sectionTitle(ctx: Context, title: String, p: PanelPalette): TextView = TextView(ctx).apply {
+    internal fun sectionTitle(ctx: Context, title: String, p: PanelPalette): TextView = TextView(ctx).apply {
         text = title
         textSize = 12f
         setTypeface(Typeface.DEFAULT, Typeface.BOLD)
@@ -2723,7 +6580,7 @@ object Hooks {
         setPadding(dp(ctx, 4f), dp(ctx, 18f), dp(ctx, 4f), dp(ctx, 5f))
     }
 
-    private fun makePanelRow(
+    internal fun makePanelRow(
         ctx: Context,
         title: String,
         description: String,
@@ -2786,10 +6643,92 @@ object Hooks {
         return row to sw
     }
 
-    private fun showDefaultSpeedEditor(act: Activity, p: PanelPalette, onSelected: (Float) -> Unit) {
+    internal fun showOpacityEditor(act: Activity, p: PanelPalette, control: OpacityControl, onSaved: () -> Unit) {
         try {
-            val dialog = Dialog(act)
-            dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+            val dialog = SmoothDialog(act)
+            val root = LinearLayout(act).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(act, 18f), dp(act, 18f), dp(act, 18f), dp(act, 16f))
+                background = roundedBg(act, p.page, 26f, p.divider, 1f)
+            }
+            root.addView(TextView(act).apply {
+                text = "${control.label}透明度"
+                textSize = 20f
+                setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                setTextColor(p.text)
+                includeFontPadding = false
+            })
+            root.addView(TextView(act).apply {
+                text = "开启后，该控件不再完全隐藏，而是始终显示并保持可点击。"
+                textSize = 11.5f
+                setTextColor(p.textSecondary)
+                includeFontPadding = false
+                setPadding(0, dp(act, 6f), 0, dp(act, 12f))
+            })
+            val (modeRow, modeSwitch) = makePanelRow(
+                act, "透明显示", "独立控制当前控件，不影响其他隐藏项",
+                ControlOpacityStore.isEnabled(control), p,
+            )
+            root.addView(modeRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            val value = TextView(act).apply {
+                textSize = 14f
+                setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                setTextColor(p.accent)
+                includeFontPadding = false
+                gravity = Gravity.CENTER
+                setPadding(0, dp(act, 18f), 0, dp(act, 5f))
+            }
+            root.addView(value)
+            val slider = SeekBar(act).apply {
+                max = 100
+                progress = ControlOpacityStore.percentage(control)
+                progressTintList = ColorStateList.valueOf(p.accent)
+                thumbTintList = ColorStateList.valueOf(p.accent)
+            }
+            fun refreshEditor() {
+                slider.isEnabled = modeSwitch.isChecked
+                slider.alpha = if (slider.isEnabled) 1f else 0.45f
+                value.text = "${slider.progress}%"
+            }
+            slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (fromUser) { ControlOpacityStore.setPercentage(gPrefs, control, progress); value.text = "$progress%"; applyToCurrent() }
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+            modeSwitch.setOnCheckedChangeListener { _, enabled ->
+                ControlOpacityStore.setEnabled(gPrefs, control, enabled)
+                refreshEditor()
+                applyToCurrent()
+            }
+            modeRow.setOnClickListener { modeSwitch.isChecked = !modeSwitch.isChecked }
+            root.addView(slider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            val done = TextView(act).apply {
+                text = "完成"
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                background = roundedBg(act, p.accent, 17f)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { dialog.dismissAfter(onSaved) }
+            }
+            root.addView(done, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(act, 46f)).apply { topMargin = dp(act, 14f) })
+            refreshEditor()
+            dialog.setContentView(root)
+            dialog.setCanceledOnTouchOutside(true)
+            dialog.configureWindow(widthFraction = 0.84f, dimAmount = 0.56f)
+            dialog.show()
+        } catch (e: Throwable) {
+            LogUtil.error("透明度设置", e)
+        }
+    }
+
+    internal fun showDefaultSpeedEditor(act: Activity, p: PanelPalette, onSelected: (Float) -> Unit) {
+        try {
+            val dialog = SmoothDialog(act)
             val root = LinearLayout(act).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(act, 18f), dp(act, 18f), dp(act, 18f), dp(act, 16f))
@@ -2842,43 +6781,54 @@ object Hooks {
                         savePref(DEFAULT_SPEED_PREF, true)
                     }
                     onSelected(speed)
-                    dialog.dismiss()
-                    scheduleDefaultSpeedApply("menu-select")
-                    Toast.makeText(act, "默认倍速已设为 ${formatSpeed(speed)}", Toast.LENGTH_SHORT).show()
+                    dialog.dismissAfter {
+                        scheduleDefaultSpeedApply("menu-select")
+                        Toast.makeText(act, "默认倍速已设为 ${formatSpeed(speed)}", Toast.LENGTH_SHORT).show()
+                    }
                 }
                 root.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     topMargin = dp(act, 7f)
                 })
             }
 
-            dialog.setContentView(root)
-            dialog.setCanceledOnTouchOutside(true)
-            dialog.setOnShowListener {
-                try {
-                    dialog.window?.apply {
-                        setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-                        addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-                        attributes = attributes.apply { dimAmount = 0.62f }
-                        setLayout((act.resources.displayMetrics.widthPixels * 0.82f).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
-                    }
-                } catch (e: Throwable) { LogUtil.error("默认倍速窗口", e) }
+            val (manualRow, manualSwitch) = makePanelRow(
+                act, "长按手势优先", "长按边缘加速时跟随红果原生手势，不强制固定默认倍速；松手后恢复默认速度。",
+                gManualSpeedPriority, p,
+            )
+            manualSwitch.setOnCheckedChangeListener { _, enabled ->
+                gManualSpeedPriority = enabled
+                savePref(MANUAL_SPEED_PRIORITY_PREF, enabled)
+                if (!enabled) scheduleDefaultSpeedApply("manual-priority-off")
             }
+            manualRow.setOnClickListener { manualSwitch.isChecked = !manualSwitch.isChecked }
+            root.addView(manualRow, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(act, 14f) })
+            val scroll = ScrollView(act).apply {
+                isVerticalScrollBarEnabled = false
+                overScrollMode = View.OVER_SCROLL_NEVER
+                background = roundedBg(act, p.page, 26f, p.divider, 1f)
+                addView(root)
+            }
+            root.background = null
+            dialog.setContentView(scroll)
+            dialog.setCanceledOnTouchOutside(true)
+            dialog.configureWindow(widthFraction = 0.82f, heightFraction = 0.84f, dimAmount = 0.60f)
             dialog.show()
         } catch (e: Throwable) {
             LogUtil.error("默认倍速编辑", e)
         }
     }
 
-    private fun downloadLimitSummary(): String {
+    internal fun downloadLimitSummary(): String {
         val (episode, series, total) = currentDownloadLimitValues()
         return "单日集数 $episode  ·  单日剧数 $series  ·  总缓存 $total"
     }
 
-    private fun showDownloadLimitEditor(act: Activity, p: PanelPalette, onSaved: () -> Unit) {
+    internal fun showDownloadLimitEditor(act: Activity, p: PanelPalette, onSaved: () -> Unit) {
         try {
             val (episodeNow, seriesNow, totalNow) = currentDownloadLimitValues()
-            val dialog = Dialog(act)
-            dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+            val dialog = SmoothDialog(act)
 
             val root = LinearLayout(act).apply {
                 orientation = LinearLayout.VERTICAL
@@ -2971,8 +6921,9 @@ object Hooks {
                     saveDownloadLimitValues(episode, series, total)
                     LogUtil.info("download limit custom values saved: episode=$episode series=$series total=$total")
                     onSaved()
-                    dialog.dismiss()
-                    Toast.makeText(act, "已保存，需要强停红果后重新打开生效", Toast.LENGTH_LONG).show()
+                    dialog.dismissAfter {
+                        Toast.makeText(act, "已保存，需要强停红果后重新打开生效", Toast.LENGTH_LONG).show()
+                    }
                 }
             }
             buttons.addView(cancel, LinearLayout.LayoutParams(0, dp(act, 44f), 1f).apply { rightMargin = dp(act, 6f) })
@@ -2981,24 +6932,18 @@ object Hooks {
 
             dialog.setContentView(root)
             dialog.setCanceledOnTouchOutside(true)
-            dialog.setOnShowListener {
-                try {
-                    dialog.window?.apply {
-                        setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-                        addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-                        attributes = attributes.apply { dimAmount = 0.62f }
-                        setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-                        setLayout((act.resources.displayMetrics.widthPixels * 0.86f).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
-                    }
-                } catch (e: Throwable) { LogUtil.error("下载限制编辑窗口", e) }
-            }
+            dialog.configureWindow(
+                widthFraction = 0.86f,
+                dimAmount = 0.60f,
+                softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE,
+            )
             dialog.show()
         } catch (e: Throwable) {
             LogUtil.error("下载限制编辑", e)
         }
     }
 
-    private fun installPanelWatermark(target: View, ctx: Context, color: Int) {
+    internal fun installPanelWatermark(target: View, ctx: Context, color: Int) {
         try {
             val text = "免费模块倒卖死全家"
             val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
@@ -3052,11 +6997,11 @@ object Hooks {
         }
     }
 
-    private fun targetCompatLabel(ctx: Context): String {
+    internal fun targetCompatLabel(ctx: Context): String {
         try {
             @Suppress("DEPRECATION")
             val pi = ctx.packageManager.getPackageInfo(gPkg, 0)
-            val version = pi.versionName ?: gTargetVersionName
+            val version = pi.versionName?.trim()?.substringBefore(' ') ?: gTargetVersionName
             @Suppress("DEPRECATION")
             val code = if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode else pi.versionCode.toLong()
             gTargetVersionName = version
@@ -3068,7 +7013,7 @@ object Hooks {
         }
     }
 
-    private fun showPanel(ctx: Context?) {
+    internal fun showPanel(ctx: Context?) {
 
         val act: Activity = (ctx as? Activity) ?: gCurrentActivity ?: return
         try {
@@ -3076,7 +7021,6 @@ object Hooks {
             val content = LinearLayout(act).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(act, 16f), dp(act, 8f), dp(act, 16f), dp(act, 18f))
-                background = roundedBg(act, p.page, 28f)
             }
 
             val header = LinearLayout(act).apply {
@@ -3133,8 +7077,10 @@ object Hooks {
                 val (row, sw) = makePanelRow(act, title, description, getter(), p, emphasis, onRowAction != null)
                 sw.setOnCheckedChangeListener { _, v ->
                     setter(v)
-                    savePref(saveKey, v)
-                    if (saveKey != "ad_block") applyToCurrent()
+                    if (saveKey != "master_on") {
+                        savePref(saveKey, v)
+                        if (saveKey != "ad_block") applyToCurrent()
+                    }
                 }
                 row.setOnClickListener {
                     if (onRowAction != null) onRowAction() else sw.isChecked = !sw.isChecked
@@ -3145,41 +7091,82 @@ object Hooks {
                 return row to sw
             }
 
+            fun opacitySummary(control: OpacityControl): String =
+                if (ControlOpacityStore.isEnabled(control)) "透明显示 ${ControlOpacityStore.percentage(control)}%" else "透明显示关闭"
+
+            fun addHideSwitch(
+                title: String,
+                description: String,
+                getter: () -> Boolean,
+                setter: (Boolean) -> Unit,
+                saveKey: String,
+                control: OpacityControl,
+                onDisabled: (() -> Unit)? = null,
+                onChanged: ((Boolean) -> Unit)? = null,
+            ) {
+                lateinit var row: LinearLayout
+                lateinit var sw: Switch
+                val pair = addSwitch(
+                    title,
+                    "$description · ${opacitySummary(control)}",
+                    getter,
+                    { enabled ->
+                        setter(enabled)
+                        if (!enabled) onDisabled?.invoke()
+                        onChanged?.invoke(enabled)
+                    },
+                    saveKey,
+                    onRowAction = {
+                        showOpacityEditor(act, p, control) {
+                            try {
+                                val labels = row.getChildAt(0) as? ViewGroup
+                                (labels?.getChildAt(1) as? TextView)?.text = "$description · ${opacitySummary(control)}"
+                            } catch (_: Throwable) {}
+                        }
+                    },
+                )
+                row = pair.first
+                sw = pair.second
+            }
+
             content.addView(sectionTitle(act, "核心", p))
             addSwitch("模块总开关", "所有功能的总控制；关闭后恢复模块修改的界面", { gMasterOn }, {
-                gMasterOn = it
-                if (!it) {
-                    restoreAllSavedViews()
-                    restoreShortVideoNativeControls()
-                    restoreNativeBottomWindowColor(gCurrentActivity)
-                    setVideoToolbarsVisible(true)
-                }
+                setMasterEnabled(it, act.applicationContext, "panel")
             }, "master_on", true)
 
             content.addView(sectionTitle(act, "界面精简", p))
             addSwitch("隐藏状态栏", "视频页面沉浸显示", { gStatusOn }, { gStatusOn = it }, "status_bar")
-            addSwitch("隐藏控件", "隐藏顶部/底部导航、作品信息和右侧互动等已适配区域", { gControlOn }, {
+            addHideSwitch("隐藏基础控件", "隐藏顶部/底部导航和作品信息，右侧互动由下方开关单独控制", { gControlOn }, {
                 gControlOn = it
-                if (!it) {
-
-                    restoreAllSavedViews()
-                    restoreShortVideoNativeControls()
-                    restoreNativeBottomWindowColor(gCurrentActivity)
-                    mainHandler.postDelayed({ restoreShortVideoNativeControls(); scanAllWindows() }, 120L)
-                }
-            }, "control_hide")
-            addSwitch("选集相关功能", "隐藏联播页顶部和底部的选集相关控件", { gPlayerOn }, {
-                gPlayerOn = it
-                if (!it || (gRestoreControlsOnPause && gVideoPaused)) setVideoToolbarsVisible(true)
-                else setVideoToolbarsVisible(false)
-            }, "player_bar")
-            addSwitch("隐藏视频进度条", "隐藏首页和连续播放页的进度条", { gProgressOff }, {
-                gProgressOff = it
-                if (!it) {
-                    val roots = collectAllWindows()
-                    for (root in roots) scanTreeProgressRestore(root)
-                }
-            }, "progress_off")
+            }, "control_hide", OpacityControl.BASIC, onDisabled = {
+                restoreAllSavedViews()
+                restoreShortVideoNativeControls()
+                restoreNativeBottomWindowColor(gCurrentActivity)
+                refreshRightControlVisibility()
+                forceRestoreBottomChrome("control-off")
+                mainHandler.postDelayed({ restoreShortVideoNativeControls(); scanAllWindows() }, 120L)
+                mainHandler.postDelayed({ forceRestoreBottomChrome("control-off-late") }, 200L)
+            })
+            content.addView(sectionTitle(act, "右侧互动控件", p))
+            addHideSwitch("隐藏头像与关注", "只隐藏作者头像、关注和订阅入口", { gRightAuthorOn }, { gRightAuthorOn = it }, RIGHT_AUTHOR_PREF, OpacityControl.AUTHOR)
+            addHideSwitch("隐藏点赞", "只隐藏点赞图标和点赞数量", { gRightLikeOn }, { gRightLikeOn = it }, RIGHT_LIKE_PREF, OpacityControl.LIKE)
+            addHideSwitch("隐藏评论", "只隐藏评论入口，不影响双击打开评论区", { gRightCommentOn }, { gRightCommentOn = it }, RIGHT_COMMENT_PREF, OpacityControl.COMMENT)
+            addHideSwitch("隐藏收藏", "只隐藏收藏、追剧或加入书架入口", { gRightFavoriteOn }, { gRightFavoriteOn = it }, RIGHT_FAVORITE_PREF, OpacityControl.FAVORITE)
+            addHideSwitch("隐藏分享", "只隐藏分享和转发入口", { gRightShareOn }, { gRightShareOn = it }, RIGHT_SHARE_PREF, OpacityControl.SHARE)
+            addHideSwitch("隐藏相关作品", "只隐藏视频页的相关作品和推荐入口", { gRightRelatedOn }, { gRightRelatedOn = it }, RIGHT_RELATED_PREF, OpacityControl.RELATED)
+            content.addView(sectionTitle(act, "首页与作品信息", p))
+            addHideSwitch("隐藏首页频道", "隐藏首页顶部频道及选中横杠，保留原布局位置", { gHomeTabsOn }, { gHomeTabsOn = it }, HOME_TABS_PREF, OpacityControl.HOME_TABS, onDisabled = { restoreOptionalViews(gKnownHomeTabViews) })
+            addHideSwitch("隐藏首页左侧菜单", "隐藏首页左上角三横杠菜单入口", { gHomeMenuOn }, { gHomeMenuOn = it }, HOME_MENU_PREF, OpacityControl.HOME_MENU, onDisabled = { restoreOptionalViews(gKnownHomeMenuViews) })
+            addHideSwitch("隐藏首页搜索", "隐藏首页右上角搜索入口和搜索栏", { gHomeSearchOn }, { gHomeSearchOn = it }, HOME_SEARCH_PREF, OpacityControl.HOME_SEARCH, onDisabled = { restoreOptionalViews(gKnownHomeSearchViews) })
+            addHideSwitch("隐藏作品介绍", "隐藏整个作品信息区，包括标题、标签、简介、热评和作者声明", { gVideoInfoOn }, { gVideoInfoOn = it }, VIDEO_INFO_PREF, OpacityControl.VIDEO_INFO, onDisabled = { restoreOptionalViews(gKnownVideoInfoViews) })
+            addHideSwitch("选集相关功能", if (isOversea74332()) "隐藏首页观看完整短剧入口，以及连续播放页底部选集和操作栏" else "隐藏选集栏及国版视频右下角的清屏入口", { gPlayerOn }, { gPlayerOn = it }, "player_bar", OpacityControl.PLAYER,
+                onDisabled = { setVideoToolbarsVisible(true); restoreFeedSeriesEntryBars(gControlOn) },
+                onChanged = { enabled ->
+                    if (enabled && !(gRestoreControlsOnPause && gVideoPaused)) setVideoToolbarsVisible(false)
+                    if (enabled) mainHandler.post { scanAllWindows() }
+                })
+            addHideSwitch("隐藏视频进度条", "隐藏首页和连续播放页的进度线、独立圆点及进度条容器", { gProgressOff }, { gProgressOff = it }, "progress_off", OpacityControl.PROGRESS,
+                onDisabled = { for (root in collectAllWindows()) scanTreeProgressRestore(root) })
             addSwitch("隐藏底部小白条", "隐藏系统手势导航提示条", { gNavBarOff }, { gNavBarOff = it }, "nav_bar_off")
             addSwitch("暂停后恢复所有控件", "暂停视频时临时恢复控件，继续播放后按规则隐藏", { gRestoreControlsOnPause }, {
                 gRestoreControlsOnPause = it
@@ -3188,12 +7175,15 @@ object Hooks {
             }, "restore_controls_pause")
 
             content.addView(sectionTitle(act, "播放与手势", p))
-            if (gNames.resolutionController.isNotBlank()) {
+            if (gNames.resolutionController.isNotBlank() && gNames.resolutionModelMethods.isNotEmpty()) {
                 addSwitch("默认最高画质", "播放时自动选择当前视频支持的最高画质", { gMaxQualityOn }, {
                     gMaxQualityOn = it
                     if (it) mainHandler.post { applyHighestToKnownEngines() }
                 }, "max_quality")
-            }
+                addSwitch("隐藏画质切换提示", "隐藏切换中与切换完成两段提示", { gHideQualityNoticeOn }, {
+                    gHideQualityNoticeOn = it
+                }, HIDE_QUALITY_NOTICE_PREF)
+                }
             lateinit var defaultSpeedRow: LinearLayout
             lateinit var defaultSpeedSwitch: Switch
             val defaultSpeedPair = addSwitch(
@@ -3247,19 +7237,48 @@ object Hooks {
                 onRowAction = { showDownloadLimitEditor(act, p) {  } },
             )
 
+            run {
+                val (row, sw) = makePanelRow(
+                    act,
+                    "重新查询适配",
+                    "清空适配表并重新探测目标类，随后自动重启红果",
+                    false,
+                    p,
+                    hasSubmenu = true,
+                )
+                sw.visibility = View.GONE
+                row.setOnClickListener {
+                    DexTargetStore.clear(act.applicationContext, gPkg)
+                    Toast.makeText(act, "适配表已清空，正在重启红果重新查询", Toast.LENGTH_LONG).show()
+                    mainHandler.postDelayed({
+                        DexRestart.request(act, onReady = { }, onFailure = { err ->
+                            Toast.makeText(act, "$err\n请手动强停红果后重新打开", Toast.LENGTH_LONG).show()
+                        })
+                    }, 320L)
+                }
+                content.addView(row, LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(act, 7f) })
+            }
+
             val scroll = ScrollView(act).apply {
                 isFillViewport = false
                 isVerticalScrollBarEnabled = false
                 overScrollMode = View.OVER_SCROLL_NEVER
+                clipToPadding = true
+                background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
                 addView(content, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             }
 
-            val dialog = Dialog(act)
-            dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+            val dialog = SmoothDialog(act)
             val shell = LinearLayout(act).apply {
                 orientation = LinearLayout.VERTICAL
                 background = roundedBg(act, p.page, 28f, p.divider, 1f)
-                clipToPadding = false
+                tag = "KEJIYU_PANEL_ROOT"
+                clipToPadding = true
+                clipChildren = true
+                clipToOutline = true
             }
             shell.addView(scroll, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -3282,16 +7301,7 @@ object Hooks {
                 isFocusable = true
                 minimumHeight = dp(act, 46f)
                 setOnClickListener {
-
-                    shell.animate().cancel()
-                    shell.animate()
-                        .alpha(0f)
-                        .translationY(dp(act, 14f).toFloat())
-                        .scaleX(0.985f)
-                        .scaleY(0.985f)
-                        .setDuration(130L)
-                        .withEndAction { if (dialog.isShowing) dialog.dismiss() }
-                        .start()
+                    dialog.dismiss()
                 }
             }
             footer.addView(done, LinearLayout.LayoutParams(
@@ -3305,49 +7315,19 @@ object Hooks {
 
             installPanelWatermark(shell, act, p.textSecondary)
 
-            shell.alpha = 0f
-            shell.translationY = dp(act, 18f).toFloat()
-            shell.scaleX = 0.975f
-            shell.scaleY = 0.975f
-
             dialog.setContentView(shell)
             dialog.setCanceledOnTouchOutside(true)
-            dialog.setOnShowListener {
-                try {
-                    val dm = act.resources.displayMetrics
-                    dialog.window?.apply {
-
-                        setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-                        addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-                        attributes = attributes.apply {
-                            dimAmount = 0.58f
-                            windowAnimations = 0
-                        }
-                        setLayout((dm.widthPixels * 0.90f).toInt(), (dm.heightPixels * 0.86f).toInt())
-                    }
-                    shell.post {
-                        shell.animate().cancel()
-                        shell.animate()
-                            .alpha(1f)
-                            .translationY(0f)
-                            .scaleX(1f)
-                            .scaleY(1f)
-                            .setDuration(220L)
-                            .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f))
-                            .start()
-                    }
-                } catch (e: Throwable) {
-                    LogUtil.error("面板窗口样式", e)
-                }
-            }
+            dialog.setOnDismissListener { mainHandler.post { showRecoverySafetyWarning(act) } }
+            dialog.configureWindow(widthFraction = 0.90f, heightFraction = 0.86f, dimAmount = 0.56f)
             dialog.show()
+            LogUtil.info("模块面板已显示 | owner=${act.javaClass.simpleName}")
         } catch (e: Exception) {
             LogUtil.error("面板", e)
         }
     }
-    private fun openPanel() { mainHandler.post { showPanel(gCurrentActivity) } }
+    internal fun openPanel() { mainHandler.post { showPanel(gCurrentActivity) } }
 
-    private fun handleTopZoneEvent(ev: android.view.MotionEvent?): Boolean {
+    internal fun handleTopZoneEvent(ev: android.view.MotionEvent?): Boolean {
         if (ev == null) return false
         try {
             when (ev.actionMasked) { 0 -> { val y = ev.rawY; if (y in 0f..TOP_ZONE_HEIGHT.toFloat()) { gTopZoneTracking = true; gTopZoneStartY = y; gTopZoneActive = false } else { gTopZoneTracking = false; gTopZoneActive = false }; return false } }
@@ -3356,7 +7336,7 @@ object Hooks {
         return false
     }
 
-    private fun findNativeSettingsContainer(root: View?): ViewGroup? {
+    internal fun findNativeSettingsContainer(root: View?): ViewGroup? {
         if (root !is ViewGroup) return null
         var best: ViewGroup? = null
         var bestScore = Int.MIN_VALUE
@@ -3392,11 +7372,11 @@ object Hooks {
         return best
     }
 
-    private fun actWidthPx(ctx: Context): Int = try {
+    internal fun actWidthPx(ctx: Context): Int = try {
         ctx.resources.displayMetrics.widthPixels
     } catch (_: Throwable) { 1080 }
 
-    private fun setFieldValue(instance: Any, fieldName: String, value: Any?): Boolean {
+    internal fun setFieldValue(instance: Any, fieldName: String, value: Any?): Boolean {
         var clazz: Class<*>? = instance.javaClass
         while (clazz != null) {
             try {
@@ -3408,7 +7388,7 @@ object Hooks {
         return false
     }
 
-    private fun callNoArgMethod(instance: Any, methodName: String): Any? {
+    internal fun callNoArgMethod(instance: Any, methodName: String): Any? {
         var clazz: Class<*>? = instance.javaClass
         while (clazz != null) {
             try {
@@ -3423,47 +7403,73 @@ object Hooks {
         return null
     }
 
-    private data class NativeSettingsSpec(
-        val listMethods: Set<String>,
-        val itemClass: String,
-        val clickClass: String,
-        val checkedClass: String?,
-        val style: String,
-    )
+    private val nativeSettingsOwners = java.util.Collections.synchronizedMap(java.util.WeakHashMap<Activity, Boolean>())
 
-    private fun nativeSettingsSpec(): NativeSettingsSpec = when {
-        gPkg == TargetNames.OVERSEA_PACKAGE -> NativeSettingsSpec(
-            listMethods = setOf("e1", "f1"),
-            itemClass = "vr5.e",
-            clickClass = "vr5.b",
+    internal fun markRootEntry(activity: Activity, ready: Boolean) {
+        val previous = if (ready) nativeSettingsOwners.put(activity, true) else nativeSettingsOwners.remove(activity)
+        if (ready && previous == true) return
+        mainHandler.post {
+            if (activity.isDestroyed || activity.isFinishing || ready != nativeSettingsOwners.containsKey(activity)) return@post
+            val wrapper = activity.window.decorView.findViewWithTag<LinearLayout>(gKejiyuSettingsWrapperTag)
+            if (wrapper != null && wrapper.findViewWithTag<View>(gKejiyuBtnTag) != null) {
+                for (i in 1 until wrapper.childCount) wrapper.getChildAt(i).visibility = if (ready) View.GONE else View.VISIBLE
+            } else if (!ready) injectSettingsButton(activity)
+            if (ready) LogUtil.info("原生设置首页入口已加入 Compose 列表")
+        }
+    }
+
+    internal fun installRootSettingsEntry(module: MainHook, loader: ClassLoader) {
+        runCatching { SettingsRowDiscovery.install(module, loader) }
+            .onFailure { LogUtil.warn("未识别设置首页列表接口，使用备用入口: ${it.javaClass.simpleName}") }
+    }
+
+    internal fun nativeSettingsSpec(): NativeSettingsSpec {
+        if (gPkg != TargetNames.CN_PACKAGE && gPkg != TargetNames.OVERSEA_PACKAGE) {
+            throw IllegalStateException("Unsupported settings package: $gPkg")
+        }
+        return NativeSettingsSpec(
+            listMethods = emptySet(),
+            itemClass = "",
+            clickClass = "",
             checkedClass = null,
-            style = "oversea-arrow",
-        )
-        gNames.profileId == "CN-7.3.3.18" -> NativeSettingsSpec(
-            listMethods = setOf("X0", "Y0"),
-            itemClass = "mz5.e",
-            clickClass = "mz5.b",
-            checkedClass = "mz5.c",
-            style = "atomic-arrow",
-        )
-        gNames.profileId == "CN-7.3.2.32" -> NativeSettingsSpec(
-            listMethods = setOf("c1", "d1"),
-            itemClass = "qv5.e",
-            clickClass = "qv5.b",
-            checkedClass = "qv5.c",
-            style = "grouped-atomic-arrow",
-        )
-        else -> NativeSettingsSpec(
-
-            listMethods = setOf("c1", "d1"),
-            itemClass = "pv5.e",
-            clickClass = "pv5.b",
-            checkedClass = "pv5.c",
-            style = "grouped-atomic-arrow",
+            style = "native-arrow",
+            callbackClass = "",
+            callbackMethod = "",
         )
     }
 
-    private fun injectNativeSettingsList(
+    private val SETTINGS_ITEM_FIELDS = listOf("e", "f", "i", "k", "n")
+    private val SETTINGS_CALLBACK_METHODS = listOf("b", "a")
+
+    internal fun resolveSettingsItemClass(classLoader: ClassLoader, preferred: String): Class<*>? {
+        if (preferred.isBlank()) return null
+        val direct = runCatching { Class.forName(preferred, false, classLoader) }.getOrNull()
+        if (direct != null && hasSettingsItemShape(direct)) return direct
+        return null
+    }
+
+    internal fun hasSettingsItemShape(clazz: Class<*>): Boolean {
+        val fields = runCatching { clazz.declaredFields.toList() }.getOrDefault(emptyList())
+        val names = fields.map { it.name }
+        if (SETTINGS_ITEM_FIELDS.count { it in names } >= 4) return true
+        val hasSwitch = fields.any { it.type.name.contains("SwitchButton") }
+        val hasText = fields.any { it.type == CharSequence::class.java }
+        return hasSwitch && hasText && names.contains("e") && names.contains("f") &&
+            runCatching { clazz.declaredConstructors.any { it.parameterCount == 0 } }.getOrDefault(false)
+    }
+
+    internal fun resolveSettingsCallbackField(itemClass: Class<*>): Pair<String, Class<*>>? {
+        for (field in runCatching { itemClass.declaredFields.toList() }.getOrDefault(emptyList())) {
+            val type = field.type
+            if (type.isInterface && type.interfaces.isEmpty() && type.declaredMethods.any { it.parameterCount == 3 }) {
+                val method = type.declaredMethods.first { it.parameterCount == 3 }.name
+                if (method in SETTINGS_CALLBACK_METHODS) return field.name to type
+            }
+        }
+        return null
+    }
+
+    internal fun injectNativeSettingsList(
         listObj: Any?,
         classLoader: ClassLoader,
         spec: NativeSettingsSpec = nativeSettingsSpec(),
@@ -3472,40 +7478,55 @@ object Hooks {
         try {
             for (item in list) {
                 if (item == null) continue
-                val title = findFieldValue(item, "e")?.toString()
-                if (title == "模块设置") return true
+                if (findFieldValue(item, "e")?.toString() == "模块设置") return true
             }
 
-            val itemClass = Class.forName(spec.itemClass, false, classLoader)
-            val ctor = itemClass.declaredConstructors.firstOrNull { it.parameterCount == 0 } ?: return false
+            val itemClass = resolveSettingsItemClass(classLoader, spec.itemClass)
+                ?: list.firstOrNull { it != null && it !is String }?.javaClass?.takeIf { hasSettingsItemShape(it) }
+            if (itemClass == null) {
+                LogUtil.warn("原生设置项类未解析: ${spec.itemClass}")
+                return false
+            }
+            val ctor = itemClass.declaredConstructors.firstOrNull { it.parameterCount == 0 } ?: run {
+                LogUtil.warn("原生设置项无空构造: ${itemClass.name}")
+                return false
+            }
             ctor.isAccessible = true
             val item = ctor.newInstance()
-            if (!setFieldValue(item, "e", "模块设置")) return false
+            if (!setFieldValue(item, "e", "模块设置")) {
+                LogUtil.warn("原生设置项标题字段写入失败: ${itemClass.name}")
+                return false
+            }
             setFieldValue(item, "f", "点击打开模块菜单")
+            if (spec.style == "native-arrow") {
+                setFieldValue(item, "i", true)
+                setFieldValue(item, "k", true)
+            }
 
-            when (spec.style) {
-                "oversea-arrow" -> {
-
-                    setFieldValue(item, "i", true)
-                    setFieldValue(item, "k", true)
+            val callbackField = resolveSettingsCallbackField(itemClass)
+            if (callbackField != null) {
+                val (fieldName, callbackClass) = callbackField
+                val methodName = callbackClass.declaredMethods.first { it.parameterCount == 3 }.name
+                try {
+                    val callback = java.lang.reflect.Proxy.newProxyInstance(
+                        classLoader,
+                        arrayOf(callbackClass),
+                        java.lang.reflect.InvocationHandler { _, method, _ ->
+                            if (method.name == methodName) mainHandler.post { showPanel(gSettingsActivity ?: gCurrentActivity) }
+                            null
+                        },
+                    )
+                    setFieldValue(item, fieldName, callback)
+                    LogUtil.info("原生设置回调已注入: ${callbackClass.name}#$methodName -> $fieldName")
+                } catch (e: Throwable) {
+                    LogUtil.warn("原生设置回调注入失败: ${e.javaClass.simpleName}: ${e.message}")
                 }
-                "grouped-atomic-arrow" -> {
-
-                    setFieldValue(item, "i", true)
-                    setFieldValue(item, "a", true)
-                    setFieldValue(item, "b", true)
-                    setFieldValue(item, "c", true)
-                    setFieldValue(item, "o", java.util.concurrent.atomic.AtomicBoolean(gMasterOn))
-                }
-                else -> {
-
-                    setFieldValue(item, "i", true)
-                    setFieldValue(item, "o", java.util.concurrent.atomic.AtomicBoolean(gMasterOn))
-                }
+            } else {
+                LogUtil.warn("原生设置回调接口未找到: ${itemClass.name}")
             }
 
             list.add(0, item)
-            LogUtil.info("原生设置数据项已注入: ${spec.itemClass} / index=0 / profile=${gNames.profileId}")
+            LogUtil.info("原生设置数据项已注入: ${itemClass.name} / index=0 / profile=${gNames.profileId}")
             return true
         } catch (e: Throwable) {
             LogUtil.warn("原生设置数据项注入失败(${spec.itemClass}): $e")
@@ -3513,7 +7534,12 @@ object Hooks {
         }
     }
 
-    private fun boundSettingsTitle(clickHost: Any): String? {
+    internal fun isBrightnessAction(item: Any): Boolean {
+        val text = runCatching { item.toString() }.getOrNull() ?: return false
+        return text.startsWith("ApplyBrightnessAction")
+    }
+
+    internal fun boundSettingsTitle(clickHost: Any): String? {
         return try {
             val holder = findFieldValue(clickHost, "a") ?: return null
             val data = callNoArgMethod(holder, "getBoundData") ?: return null
@@ -3521,7 +7547,7 @@ object Hooks {
         } catch (_: Throwable) { null }
     }
 
-    private fun nearestSettingsTextColor(root: View?, fallback: Int): Int {
+    internal fun nearestSettingsTextColor(root: View?, fallback: Int): Int {
         if (root == null) return fallback
         if (root is TextView) {
             val text = try { root.text?.toString().orEmpty() } catch (_: Throwable) { "" }
@@ -3534,46 +7560,44 @@ object Hooks {
         return fallback
     }
 
-    private fun makeNativeSettingsEntry(act: Activity, parent: ViewGroup): View {
-        val p = panelPalette(act)
-        val textColor = nearestSettingsTextColor(parent, p.text)
+    internal fun makeNativeSettingsEntry(act: Activity): View {
+        val bg = Color.rgb(46, 43, 48)
+        val label = Color.rgb(249, 240, 233)
+        val accent = Color.rgb(255, 178, 145)
         return LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(act, 18f), 0, dp(act, 16f), 0)
+            setPaddingRelative(dp(act, 18f), 0, dp(act, 16f), 0)
             minimumHeight = dp(act, 56f)
             tag = gKejiyuBtnTag
             isClickable = true
             isFocusable = true
-            try {
-                val tv = android.util.TypedValue()
-                if (act.theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true) && tv.resourceId != 0) {
-                    setBackgroundResource(tv.resourceId)
-                } else {
-                    background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
-                }
-            } catch (_: Throwable) {
-                background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+            contentDescription = "模块设置"
+            if (act.packageName == TargetNames.OVERSEA_PACKAGE) setBackgroundColor(bg) else background = roundedBg(act, bg, 16f)
+            val attr = android.util.TypedValue()
+            if (act.theme.resolveAttribute(android.R.attr.selectableItemBackground, attr, true) && attr.resourceId != 0) {
+                foreground = act.getDrawable(attr.resourceId)
             }
             addView(TextView(act).apply {
                 text = "模块设置"
                 textSize = 15f
-                setTextColor(textColor)
+                setTextColor(label)
                 includeFontPadding = false
                 gravity = Gravity.CENTER_VERTICAL
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
             addView(TextView(act).apply {
                 text = "›"
-                textSize = 25f
-                setTextColor(p.textSecondary)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                textSize = 22f
+                setTextColor(accent)
                 includeFontPadding = false
                 gravity = Gravity.CENTER
             }, LinearLayout.LayoutParams(dp(act, 30f), ViewGroup.LayoutParams.MATCH_PARENT))
-            setOnClickListener { showPanel(gSettingsActivity ?: gCurrentActivity) }
+            setOnClickListener { showPanel(act) }
         }
     }
 
-    private fun containsKejiyuEntry(root: View?): Boolean {
+    internal fun containsKejiyuEntry(root: View?): Boolean {
         if (root == null) return false
         if (root.tag == gKejiyuBtnTag) return true
         if (root is TextView) {
@@ -3584,7 +7608,7 @@ object Hooks {
         return false
     }
 
-    private fun isLikelySettingsActivity(act: Activity?): Boolean {
+    internal fun isLikelySettingsActivity(act: Activity?): Boolean {
         if (act == null) return false
         val name = try { act.javaClass.name } catch (_: Throwable) { return false }
         if (name == "com.dragon.read.component.biz.impl.mine.settings.SettingsActivity" ||
@@ -3594,7 +7618,7 @@ object Hooks {
             (lower.endsWith("settingsactivity") || lower.endsWith("settingactivity"))
     }
 
-    private fun installSettingsFooterFallback(act: Activity, content: ViewGroup): Boolean {
+    internal fun installSettingsFooterFallback(act: Activity, content: ViewGroup): Boolean {
         if (containsKejiyuEntry(content)) return true
         if (content.childCount <= 0) return false
         try {
@@ -3625,17 +7649,16 @@ object Hooks {
                 stage.addView(child, lp)
             }
 
-            val entry = makeNativeSettingsEntry(act, wrapper)
+            val entry = makeNativeSettingsEntry(act)
 
-            val divider = View(act).apply {
-                background = android.graphics.drawable.ColorDrawable(panelPalette(act).divider)
+            val flush = act.packageName == TargetNames.OVERSEA_PACKAGE
+            if (!flush) {
+                val divider = View(act).apply { setBackgroundColor(panelPalette(act).divider) }
+                wrapper.addView(divider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(act, 1f)))
             }
-            wrapper.addView(divider, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(act, 1f)
-            ))
             wrapper.addView(entry, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(act, 56f)
-            ))
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(act, 52f)
+            ).apply { if (!flush) setMargins(dp(act, 12f), dp(act, 6f), dp(act, 12f), dp(act, 6f)) })
             content.addView(wrapper, ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
             ))
@@ -3647,27 +7670,20 @@ object Hooks {
         }
     }
 
-    private fun injectSettingsButton(act: Activity, allowFallback: Boolean = true) {
+    internal fun injectSettingsButton(act: Activity, allowFallback: Boolean = true) {
         try {
-            if (act.isFinishing || !isLikelySettingsActivity(act)) return
+            if (act.isFinishing || act.isDestroyed || !isLikelySettingsActivity(act) || nativeSettingsOwners.containsKey(act)) return
             val content = act.findViewById<ViewGroup>(android.R.id.content) ?: return
             if (containsKejiyuEntry(content)) return
-
-            val nativeContainer = findNativeSettingsContainer(content)
-            if (nativeContainer != null) {
-                val entry = makeNativeSettingsEntry(act, nativeContainer)
-                nativeContainer.addView(entry, ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(act, 56f),
-                ))
-                LogUtil.info("设置页入口已注入原生容器: ${nativeContainer.javaClass.name}")
+            if (allowFallback && installSettingsFooterFallback(act, content)) {
+                LogUtil.info("设置页入口已通过 footer 兜底注入")
                 return
             }
-
-            if (allowFallback) installSettingsFooterFallback(act, content)
+            LogUtil.incr("settingsNativeEntryAwaitBind")
         } catch (e: Exception) { LogUtil.error("设置页入口", e) }
     }
 
-    private fun scheduleSettingsEntryInjection(act: Activity?) {
+    internal fun scheduleSettingsEntryInjection(act: Activity?) {
         if (!isLikelySettingsActivity(act)) return
         val a = act ?: return
         gSettingsActivity = a
@@ -3686,17 +7702,162 @@ object Hooks {
         }
     }
 
-    private fun pollUpdatePrompt(a: Activity, attempt: Int) {
+    internal fun pollUpdatePrompt(a: Activity, attempt: Int) {
         if (a.isFinishing || attempt > 10) return
         mainHandler.postDelayed({
-            try {
-                if (UpdateChecker.hasUpdate || UpdateChecker.lastError != null) {
-                    UpdateChecker.showUpdateDialogIfNeeded(a)
-                } else if (!a.isFinishing) {
-                    pollUpdatePrompt(a, attempt + 1)
-                }
-            } catch (_: Exception) {}
+            if (!a.isFinishing) pollUpdatePrompt(a, attempt + 1)
         }, 1000)
+    }
+
+    internal fun showTargetUpdatePrompt(act: Activity, latest: String) {
+        if (DexBootstrap.scanPromptPending()) return
+        if (act.isFinishing || act.isDestroyed || latest.isBlank()) return
+        if (!gTargetUpdatePromptedVersions.add(latest)) return
+        if (gTargetUpdatePromptShowing && gTargetUpdatePromptVersion == latest) return
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { showTargetUpdatePrompt(act, latest) }
+            return
+        }
+        gTargetUpdatePromptShowing = true
+        gTargetUpdatePromptVersion = latest
+        try {
+            val p = panelPalette(act)
+            val dialog = SmoothDialog(act)
+            val root = LinearLayout(act).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(act, 22f), dp(act, 22f), dp(act, 22f), dp(act, 18f))
+                background = roundedBg(act, p.page, 26f, p.divider, 1f)
+            }
+            root.addView(TextView(act).apply {
+                text = "检测到新版本"
+                textSize = 20f
+                setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                setTextColor(p.text)
+                includeFontPadding = false
+            })
+            root.addView(TextView(act).apply {
+                text = "是否更新"
+                textSize = 14f
+                setTextColor(p.textSecondary)
+                includeFontPadding = false
+                setLineSpacing(0f, 1.12f)
+                setPadding(0, dp(act, 10f), 0, dp(act, 20f))
+            })
+            val buttons = LinearLayout(act).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+            }
+            val ignore = TextView(act).apply {
+                text = "忽略此版本"
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setTextColor(p.text)
+                setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                background = roundedBg(act, p.surfaceAlt, 15f)
+                isClickable = true
+                isFocusable = true
+            }
+            val update = TextView(act).apply {
+                text = "更新"
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                background = roundedBg(act, p.accent, 15f)
+                isClickable = true
+                isFocusable = true
+            }
+            buttons.addView(ignore, LinearLayout.LayoutParams(0, dp(act, 48f), 1f).apply { marginEnd = dp(act, 6f) })
+            buttons.addView(update, LinearLayout.LayoutParams(0, dp(act, 48f), 1f).apply { marginStart = dp(act, 6f) })
+            root.addView(buttons, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            ignore.setOnClickListener {
+                dialog.dismissAfter { showTargetUpdateIgnoreConfirm(act, latest) }
+            }
+            update.setOnClickListener {
+                dialog.dismissAfter {
+                    gTargetUpdatePromptShowing = false
+                    UpdateChecker.openUrl(act, UpdateChecker.REPO_URL + "/releases")
+                }
+            }
+            dialog.setContentView(root)
+            dialog.setCanceledOnTouchOutside(true)
+            dialog.configureWindow(widthFraction = 0.86f, dimAmount = 0.56f)
+            dialog.show()
+        } catch (e: Throwable) {
+            gTargetUpdatePromptShowing = false
+            gTargetUpdatePromptVersion = ""
+            LogUtil.error("目标更新弹窗", e)
+        }
+    }
+
+    internal fun showTargetUpdateIgnoreConfirm(act: Activity, latest: String) {
+        if (act.isFinishing || act.isDestroyed) return
+        try {
+            val p = panelPalette(act)
+            val dialog = SmoothDialog(act)
+            val root = LinearLayout(act).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(act, 22f), dp(act, 22f), dp(act, 22f), dp(act, 18f))
+                background = roundedBg(act, p.page, 26f, p.divider, 1f)
+            }
+            root.addView(TextView(act).apply {
+                text = "确认忽略此版本"
+                textSize = 20f
+                setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                setTextColor(p.text)
+                includeFontPadding = false
+            })
+            root.addView(TextView(act).apply {
+                text = "确认忽略 $latest 吗？确认后，在检测到比 $latest 更高的版本之前不会再次提示。"
+                textSize = 14f
+                setTextColor(p.textSecondary)
+                includeFontPadding = false
+                setLineSpacing(0f, 1.12f)
+                setPadding(0, dp(act, 10f), 0, dp(act, 20f))
+            })
+            val buttons = LinearLayout(act).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+            }
+            val cancel = TextView(act).apply {
+                text = "再看看"
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setTextColor(p.text)
+                setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                background = roundedBg(act, p.surfaceAlt, 15f)
+                isClickable = true
+                isFocusable = true
+            }
+            val confirm = TextView(act).apply {
+                text = "确认忽略"
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                background = roundedBg(act, p.accent, 15f)
+                isClickable = true
+                isFocusable = true
+            }
+            buttons.addView(cancel, LinearLayout.LayoutParams(0, dp(act, 48f), 1f).apply { marginEnd = dp(act, 6f) })
+            buttons.addView(confirm, LinearLayout.LayoutParams(0, dp(act, 48f), 1f).apply { marginStart = dp(act, 6f) })
+            root.addView(buttons, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            cancel.setOnClickListener { dialog.dismiss() }
+            confirm.setOnClickListener {
+                dialog.dismissAfter {
+                    gTargetUpdatePromptShowing = false
+                    UpdateChecker.ignoreTargetVersion(act, gPkg, latest)
+                }
+            }
+            dialog.setContentView(root)
+            dialog.setCanceledOnTouchOutside(true)
+            dialog.configureWindow(widthFraction = 0.86f, dimAmount = 0.56f)
+            dialog.show()
+        } catch (e: Throwable) {
+            gTargetUpdatePromptShowing = false
+            gTargetUpdatePromptVersion = ""
+            LogUtil.error("忽略目标更新确认弹窗", e)
+        }
     }
 
     fun showUpdateDialogIfAvailable() {
@@ -3705,7 +7866,7 @@ object Hooks {
         mainHandler.post { UpdateChecker.showUpdateDialogIfNeeded(a) }
     }
 
-    private fun detectTargetPackageVersion(pkg: String): Pair<String?, Long> {
+    internal fun detectTargetPackageVersion(pkg: String): Pair<String?, Long> {
         try {
             val app = try {
                 Class.forName("android.app.ActivityThread").getDeclaredMethod("currentApplication").invoke(null) as? Context
@@ -3726,336 +7887,530 @@ object Hooks {
     }
 
     fun installBusinessHooks(module: MainHook, classLoader: ClassLoader, pkg: String) {
-        LogUtil.info("── installBusinessHooks ── pkg=$pkg")
-        gTargetIdSet.clear()
-        gProgressIdSet.clear()
-        gPauseRestoreIdSet.clear()
-        gPkg = pkg
+        DexBootstrap.start(module, classLoader, pkg)
+    }
 
-        try {
-            val processCtx = try {
-                Class.forName("android.app.ActivityThread").getDeclaredMethod("currentApplication").invoke(null) as? Context
-            } catch (_: Throwable) {
-                try { Class.forName("android.app.AppGlobals").getDeclaredMethod("getInitialApplication").invoke(null) as? Context } catch (_: Throwable) { null }
-            }
-            if (processCtx != null) {
-                appCtx = processCtx.applicationContext
-                initPrefs(processCtx.applicationContext)
-            }
-        } catch (e: Throwable) {
-            LogUtil.warn("下载进程设置初始化失败，将使用磁盘直读兜底: ${e.javaClass.simpleName}: ${e.message}")
+    fun installDemoHooks(module: MainHook, classLoader: ClassLoader) {
+        LogUtil.info("demo")
+        try { val c = Class.forName("xyz.kejiyu.hongguo.MainActivity", false, classLoader); module.hook(c.getMethod("onCreate", android.os.Bundle::class.java)).setPriority(XposedInterface.PRIORITY_DEFAULT).setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).setId("dm").intercept(Hooker { chain -> chain.proceed() }); LogUtil.info("demo ok") } catch (e: Exception) { LogUtil.error("demo", e) }
+    }
+}
+
+internal fun Hooks.installInteractionHooks(module: MainHook, classLoader: ClassLoader, pkg: String) {
+    fun ham(clazz: Class<*>, methodName: String, hookId: String, block: (XposedInterface.Chain) -> Any?) {
+        clazz.declaredMethods.filter { it.name == methodName }.forEachIndexed { i, m ->
+            try {
+                module.hook(m).setId("${hookId}_$i").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> block(chain) })
+            } catch (_: Exception) {}
         }
-        val detected = detectTargetPackageVersion(pkg)
-        gTargetVersionName = detected.first ?: "未知"
-        gTargetVersionCode = detected.second
-
-        gNames = TargetNames.namesFor(pkg, detected.first, classLoader)
-
-        if (gNames.useLegacySeedIds) seedIds.forEach { gTargetIdSet.add(it) }
-        gNames.staticHideIds.forEach { gTargetIdSet.add(it) }
-        gNames.staticProgressIds.forEach { gProgressIdSet.add(it) }
-        gNames.pauseRestoreIds.forEach { gPauseRestoreIdSet.add(it) }
-        LogUtil.info("目标兼容配置=${gNames.profileId} | detectedVersion=${gTargetVersionName}(${gTargetVersionCode}) | shortHolder=${gNames.shortHolder} | holderBaseS1=${gNames.holderBaseS1} | toolbarBase=${gNames.toolbarBase} | kmpVipModel=${gNames.kmpVipModel}")
-        LogUtil.info("资源兼容：hideIds=${gTargetIdSet.joinToString { "0x%08X".format(it) }} | progressIds=${gProgressIdSet.joinToString { "0x%08X".format(it) }} | pauseIds=${gPauseRestoreIdSet.joinToString { "0x%08X".format(it) }}")
-
-        try {
-            if (!UpdateChecker.checking && UpdateChecker.latestVersion == null) {
-                LogUtil.info("作用域启动：自动触发更新检测")
-                val ver = BuildConfig.VERSION_NAME.substringBefore(' ').substringBefore('(')
-                UpdateChecker.checkUpdate(ver) { latest ->
-                    if (latest != null) {
-                        LogUtil.info("作用域启动发现新版本 $latest")
-                        showUpdateDialogIfAvailable()
-                    }
-                }
-            }
-        } catch (e: Exception) { LogUtil.warn("作用域更新检测启动失败: $e") }
-
-        fun ham(clazz: Class<*>, methodName: String, hookId: String, block: (XposedInterface.Chain) -> Any?) {
-            clazz.declaredMethods.filter { it.name == methodName }.forEachIndexed { i, m -> try { module.hook(m).setId("${hookId}_$i").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> block(chain) }) } catch (_: Exception) {} }
+    }
+    fun hac(clazz: Class<*>, hookId: String, block: (XposedInterface.Chain) -> Any?) {
+        clazz.declaredConstructors.forEachIndexed { i, c ->
+            try {
+                module.hook(c).setId("${hookId}_$i").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> block(chain) })
+            } catch (_: Exception) {}
         }
-        fun hac(clazz: Class<*>, hookId: String, block: (XposedInterface.Chain) -> Any?) {
-            clazz.declaredConstructors.forEachIndexed { i, c -> try { module.hook(c).setId("${hookId}_$i").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> block(chain) }) } catch (_: Exception) {} }
+    }
+
+    try {
+        val dialogClass = Class.forName("android.app.Dialog", false, classLoader)
+        ham(dialogClass, "dismiss", "commentUiDialogDismiss") { chain ->
+            val cls = try { chain.thisObject.javaClass.name } catch (_: Throwable) { "" }
+            val result = chain.proceed()
+            if (gCommentDialogShowing && (gActiveCommentDialog?.get() === chain.thisObject ||
+                    cls.contains("community.impl") || cls.contains("VideoComment") || cls.contains("Comment"))) {
+                gActiveCommentDialog = null
+                markCommentDialogActive(false)
+            }
+            result
         }
+        LogUtil.info("  ✓ 评论弹层 dismiss 监听")
+    } catch (e: Throwable) {
+        LogUtil.warn("  评论弹层 dismiss 监听失败: $e")
+    }
 
-        if (pkg == TargetNames.CN_PACKAGE || pkg == TargetNames.OVERSEA_PACKAGE) {
-            try {
-                val mainClazz = Class.forName("com.dragon.read.pages.main.MainFragmentActivity", false, classLoader)
-                val nativeMethods = when {
-                    pkg == TargetNames.OVERSEA_PACKAGE -> {
-
-                        listOf("onCreate", "B2", "N1", "f1", "j2")
-                    }
-                    gNames.profileId == "CN-7.3.3.18" -> {
-
-                        listOf("onCreate", "X0", "z2", "M1", "h2")
-                    }
-                    gNames.profileId == "CN-7.3.2.32" -> {
-
-                        listOf("onCreate", "d1", "y2", "L1", "g2")
-                    }
-                    else -> {
-
-                        listOf("onCreate", "d1", "z2", "L1", "g2")
-                    }
-                }
-                for ((index, methodName) in nativeMethods.withIndex()) {
-                    ham(mainClazz, methodName, "nativeBottomFrame_${pkg.hashCode()}_$index") { chain ->
-                        val act = chain.thisObject as? Activity
-                        val result = chain.proceed()
-                        if (act != null && gMasterOn && gControlOn && !(gRestoreControlsOnPause && gVideoPaused)) {
-                            mainHandler.post { enforceNativeMainBottomHidden(act) }
-                        }
-                        result
-                    }
-                }
-                LogUtil.info("  ✓ native MainFragmentActivity BottomTabFrameLayout | pkg=$pkg")
-            } catch (e: Throwable) {
-                LogUtil.warn("  native BottomTabFrameLayout Hook 未命中 | pkg=$pkg: $e")
+    try {
+        val helperClass = Class.forName("com.dragon.read.component.shortvideo.impl.rightview.comment.CommentDialogHelper", false, classLoader)
+        hac(helperClass, "commentDialogHelperCtor") { chain ->
+            val result = chain.proceed()
+            registerCommentDialogHelper(chain.thisObject)
+            result
+        }
+        ham(helperClass, "onShowCommentDialog", "commentDialogShow") { chain ->
+            registerCommentDialogHelper(chain.thisObject)
+            val result = chain.proceed()
+            syncCommentDialogState(chain.thisObject)
+            result
+        }
+        ham(helperClass, "onDialogShow", "commentDialogActuallyShown") { chain ->
+            val result = chain.proceed()
+            syncCommentDialogState(chain.thisObject)
+            val helper = java.lang.ref.WeakReference(chain.thisObject)
+            mainHandler.post { helper.get()?.let { syncCommentDialogState(it) } }
+            result
+        }
+        ham(helperClass, "doShowCommentDialog", "commentDialogDisplayFinished") { chain ->
+            val result = chain.proceed()
+            syncCommentDialogState(chain.thisObject)
+            result
+        }
+        ham(helperClass, "hideCommentDialog", "commentDialogHide") { chain ->
+            val result = chain.proceed()
+            syncCommentDialogState(chain.thisObject)
+            val helper = java.lang.ref.WeakReference(chain.thisObject)
+            mainHandler.postDelayed({ helper.get()?.let { syncCommentDialogState(it) } }, 80L)
+            result
+        }
+        ham(helperClass, "releaseCurDialog", "commentDialogRelease") { chain ->
+            val result = chain.proceed()
+            val active = gActiveCommentDialog?.get()
+            if (gCommentDialogShowing && active?.isShowing != true) {
+                gActiveCommentDialog = null
+                markCommentDialogActive(false)
             }
+            result
+        }
+        LogUtil.info("  ✓ 评论弹层布局冻结 CommentDialogHelper")
+    } catch (e: Throwable) {
+        LogUtil.warn("  评论弹层布局冻结 Hook 失败: $e")
+    }
 
-            try {
-                val bottomFrameClazz = Class.forName("com.dragon.read.widget.BottomTabFrameLayout", false, classLoader)
-                ham(bottomFrameClazz, "setBottomTabBackground", "nativeBottomBackground_${pkg.hashCode()}") { chain ->
-                    val frame = chain.thisObject as? View
-                    val result = chain.proceed()
-                    if (gMasterOn && gControlOn && !(gRestoreControlsOnPause && gVideoPaused)) {
-                        updateNativeNavBarRestoreColor(gCurrentActivity)
-                        collapseNativeMainBottomFrame(frame)
-                        applyBottomEdgeToEdge(gCurrentActivity, gNavBarOff)
-                    }
-                    result
-                }
-                LogUtil.info("  ✓ BottomTabFrameLayout.setBottomTabBackground/windowNavColor | pkg=$pkg")
-            } catch (e: Throwable) {
-                LogUtil.warn("  BottomTabFrameLayout 背景 Hook 未命中 | pkg=$pkg: $e")
-            }
-
-            try {
-                val maskClassName: String
-                val maskMethodName: String
-                val maskIdName: String
-                when {
-                    pkg == TargetNames.OVERSEA_PACKAGE -> {
-                        maskClassName = "vq3.a"
-                        maskMethodName = "d"
-                        maskIdName = "bottom_tab_mask"
-                    }
-                    gNames.profileId == "CN-7.3.3.18" -> {
-                        maskClassName = "bu3.a"
-                        maskMethodName = "e"
-                        maskIdName = "ar9"
-                    }
-                    else -> {
-
-                        maskClassName = "it3.a"
-                        maskMethodName = "d"
-                        maskIdName = "ar8"
-                    }
-                }
-                val maskController = Class.forName(maskClassName, false, classLoader)
-                val bind = maskController.getDeclaredMethod(maskMethodName, View::class.java)
-                module.hook(bind).setId("videoFeedTabBottomMask_${pkg.hashCode()}")
-                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                    .intercept(Hooker { chain ->
-                        val root = try { chain.getArg(0) as? View } catch (_: Throwable) { null }
-                        val result = chain.proceed()
-                        if (gMasterOn && gControlOn && !(gRestoreControlsOnPause && gVideoPaused)) {
-                            try {
-
-                                val controllerMask = findFieldValue(chain.thisObject, "h") as? View
-                                val byId = if (root != null) {
-                                    val id = root.resources.getIdentifier(maskIdName, "id", gPkg)
-                                    if (id != 0) root.findViewById<View>(id) else null
-                                } else null
-                                collapseNativeVideoFeedBottomMask(controllerMask ?: byId)
-                                enforceNativeMainBottomHidden(gCurrentActivity)
-                            } catch (_: Throwable) {}
-                        }
-                        result
-                    })
-                LogUtil.info("  ✓ VideoFeedTabBottomMask $maskClassName.$maskMethodName | id=$maskIdName")
-            } catch (e: Throwable) {
-                LogUtil.warn("  VideoFeedTabBottomMask Hook 未命中 | pkg=$pkg: $e")
-            }
-
-            try {
-                val feedClazz = Class.forName(
-                    "com.dragon.read.component.shortvideo.impl.feedtab.VideoFeedTabFragmentImpl",
-                    false,
-                    classLoader,
-                )
-                val layoutMethod = when {
-                    pkg == TargetNames.OVERSEA_PACKAGE -> "Mf"
-                    gNames.profileId == "CN-7.3.3.18" -> "Lg"
-
-                    else -> "Eg"
-                }
-                ham(feedClazz, layoutMethod, "feedViewportBottomMargin_${pkg.hashCode()}") { chain ->
-                    val root = try { chain.getArg(0) as? View } catch (_: Throwable) { null }
-                    val exactOldFeed = pkg == TargetNames.CN_PACKAGE &&
-                        (gNames.profileId == "CN-7.3.1.32" || gNames.profileId == "CN-7.3.2.32")
-                    val oldMarker = gInsideFeedBottomMarginWrite.get() == true
-                    if (exactOldFeed) gInsideFeedBottomMarginWrite.set(true)
-                    val result = try { chain.proceed() } finally {
-                        if (exactOldFeed) gInsideFeedBottomMarginWrite.set(oldMarker)
-                    }
-                    if (gMasterOn && gControlOn && !(gRestoreControlsOnPause && gVideoPaused)) {
-
-                        if (gNames.profileId == "CN-7.3.2.32" || gNames.profileId == "CN-7.3.1.32") {
-                            for (delay in longArrayOf(0L, 32L, 120L)) {
-                                mainHandler.postDelayed({
-                                    if (gMasterOn && gControlOn && !(gRestoreControlsOnPause && gVideoPaused)) {
-                                        reclaimFeedViewportBottomMargin(root)
-                                        enforceKnownFeedViewportBottomMargin()
-                                    }
-                                }, delay)
-                            }
-                        } else {
-                            mainHandler.post { reclaimFeedViewportBottomMargin(root) }
-                        }
-                    }
-                    result
-                }
-
-                ham(feedClazz, "onConfigurationChanged", "feedViewportConfig_${pkg.hashCode()}") { chain ->
-                    val result = chain.proceed()
-                    if (gMasterOn && gControlOn && !(gRestoreControlsOnPause && gVideoPaused)) {
-                        val root = try { gCurrentActivity?.window?.decorView } catch (_: Throwable) { null }
-                        for (delay in longArrayOf(0L, 24L, 90L, 180L)) {
-                            mainHandler.postDelayed({
-                                if (gMasterOn && gControlOn && !(gRestoreControlsOnPause && gVideoPaused)) {
-                                    reclaimFeedViewportBottomMargin(root)
-                                    enforceKnownFeedViewportBottomMargin()
-                                }
-                            }, delay)
-                        }
-                    }
-                    result
-                }
-                LogUtil.info("  ✓ VideoFeedTabFragmentImpl.$layoutMethod(View) bottomMargin=0 | pkg=$pkg")
-            } catch (e: Throwable) {
-                LogUtil.warn("  VideoFeedTabFragmentImpl bottomMargin Hook 未命中 | pkg=$pkg: $e")
-            }
-
-            if (pkg == TargetNames.CN_PACKAGE &&
-                (gNames.profileId == "CN-7.3.1.32" || gNames.profileId == "CN-7.3.2.32")) {
-                try {
-                    val uiUtils = Class.forName("com.bytedance.common.utility.UIUtils", false, classLoader)
-                    val updateMargin = uiUtils.getDeclaredMethod(
-                        "updateLayoutMargin",
-                        View::class.java,
-                        Int::class.javaPrimitiveType,
-                        Int::class.javaPrimitiveType,
-                        Int::class.javaPrimitiveType,
-                        Int::class.javaPrimitiveType,
-                    )
-                    module.hook(updateMargin)
-                        .setId("oldFeedBottomMarginWrite_${pkg.hashCode()}")
-                        .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                        .intercept(Hooker { chain ->
-                            var replacementArgs: Array<Any?>? = null
-                            if (gInsideFeedBottomMarginWrite.get() == true &&
-                                gMasterOn && gControlOn && !(gRestoreControlsOnPause && gVideoPaused)) {
-                                val view = try { chain.getArg(0) as? View } catch (_: Throwable) { null }
-                                val bottom = try { chain.getArg(4) as? Int } catch (_: Throwable) { null }
-                                if (view != null && bottom != null && bottom > 0) {
-                                    replacementArgs = (chain.args as Array<Any?>).copyOf().also { it[4] = 0 }
-                                    synchronized(gKnownFeedViewportViews) { gKnownFeedViewportViews[view] = true }
-                                    synchronized(gFeedViewportNativeBottomMargins) { gFeedViewportNativeBottomMargins[view] = bottom }
-                                    LogUtil.info("旧版首页 bottomMargin 写入已拦截 | profile=${gNames.profileId} | id=${viewEntryName(view)} | ${bottom}px -> 0")
-                                    LogUtil.incr("oldFeedBottomMarginWriteBlock")
-                                }
-                            }
-                            if (replacementArgs != null) chain.proceed(replacementArgs) else chain.proceed()
-                        })
-                    LogUtil.info("  ✓ old CN UIUtils.updateLayoutMargin 精确拦截 | profile=${gNames.profileId}")
-                } catch (e: Throwable) {
-                    LogUtil.warn("  old CN updateLayoutMargin 精确拦截未命中: $e")
+    try {
+        val holderBase = Class.forName(gNames.holderBaseS1, false, classLoader)
+        ham(holderBase, gNames.shortMultiSpeedMethod, "blockHolderEnterMultipleSpeed") { chain ->
+            if (gMasterOn && gDoubleTapCommentOn) {
+                val now = android.os.SystemClock.uptimeMillis()
+                if (gCommentDialogShowing || now - gLastDoubleTapCommentAt <= 1200L) {
+                    LogUtil.incr("doubleTapHolderEnterMultipleSpeedBlocked")
+                    LogUtil.info("拦截联播倍速 ${gNames.holderBaseS1}.${gNames.shortMultiSpeedMethod}")
+                    return@ham null
                 }
             }
+            chain.proceed()
+        }
+        LogUtil.info("  ✓ 联播倍速 ${gNames.holderBaseS1}.${gNames.shortMultiSpeedMethod}")
+    } catch (e: Throwable) {
+        LogUtil.warn("  联播倍速 ${gNames.holderBaseS1}.${gNames.shortMultiSpeedMethod} Hook 失败: $e")
+    }
+
+    try {
+        val agencyClass = Class.forName(gNames.rightViewAgency, false, classLoader)
+        hac(agencyClass, "rightViewAgencyCtor") { chain ->
+            val result = chain.proceed()
+            registerRightViewAgency(chain.thisObject)
+            result
         }
 
+        ham(agencyClass, gNames.rightViewAgencyEventMethod, "rightViewAgencyEvent") { chain ->
+            registerRightViewAgency(chain.thisObject)
+            chain.proceed()
+        }
+        LogUtil.info("  ✓ 评论区 Agency ${gNames.rightViewAgency}.${gNames.rightViewAgencyEventMethod}")
+    } catch (e: Throwable) {
+        LogUtil.warn("  评论区 Agency Hook 失败: $e")
+    }
+
+    try {
+        val rightViewClass = Class.forName("com.dragon.read.component.shortvideo.impl.rightview.ShortSeriesRightView", false, classLoader)
+        hac(rightViewClass, "rightViewCtor") { chain ->
+            val result = chain.proceed()
+            applyRightControlRoot(chain.thisObject as? View)
+            result
+        }
+        LogUtil.info("  ✓ 右侧互动视图追踪")
+    } catch (e: Throwable) {
+        LogUtil.warn("  右侧互动视图追踪 Hook 失败: $e")
+    }
+
+    val doubleTapHookCount = intArrayOf(0)
+    val doubleTapHookedMethods = mutableSetOf<String>()
+
+    if (pkg == TargetNames.OVERSEA_PACKAGE) {
         try {
             val agencyClass = Class.forName(gNames.rightViewAgency, false, classLoader)
-            hac(agencyClass, "rightViewAgencyCtor") { chain ->
-                val result = chain.proceed()
-                registerRightViewAgency(chain.thisObject)
-                result
+            agencyClass.declaredMethods.filter {
+                it.parameterCount == 0 && it.returnType == Void.TYPE && !java.lang.reflect.Modifier.isStatic(it.modifiers)
+            }.forEachIndexed { index, method ->
+                module.hook(method).setId("overseaDoubleTapDiggFinal_$index")
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                    .intercept(Hooker { chain ->
+                        if (!suppressConfirmedDoubleTapLike()) return@Hooker chain.proceed()
+                        LogUtil.incr("doubleTapLikeBlocked")
+                        null
+                    })
+                LogUtil.info("  ✓ 国际版双击最终点赞 ${gNames.rightViewAgency}")
             }
-
-            ham(agencyClass, gNames.rightViewAgencyEventMethod, "rightViewAgencyEvent") { chain ->
-                registerRightViewAgency(chain.thisObject)
-                chain.proceed()
-            }
-            LogUtil.info("  ✓ 评论区 Agency ${gNames.rightViewAgency}.${gNames.rightViewAgencyEventMethod}")
         } catch (e: Throwable) {
-            LogUtil.warn("  评论区 Agency Hook 失败: $e")
+            LogUtil.warn("  国际版双击最终点赞 Hook 失败: $e")
         }
+    }
 
-        var doubleTapHookCount = 0
-        for ((handlerIndex, handlerName) in gNames.doubleTapHandlers.withIndex()) {
-            try {
-                val doubleTapClass = Class.forName(handlerName, false, classLoader)
-                val methods = doubleTapClass.declaredMethods.filter {
-                    it.name == "onDoubleTap" && it.parameterCount == 1 &&
-                        it.parameterTypes[0] == android.view.MotionEvent::class.java
+    fun installDoubleTapHandler(handlerName: String): Boolean {
+        return try {
+            val doubleTapClass = Class.forName(handlerName, false, classLoader)
+            val methods = buildList {
+                var owner: Class<*>? = doubleTapClass
+                while (owner != null && owner != Any::class.java && !owner.name.startsWith("android.")) {
+                    addAll(owner.declaredMethods.filter {
+                        it.name == "onDoubleTap" && it.parameterTypes.contentEquals(arrayOf(MotionEvent::class.java)) &&
+                            it.returnType == Boolean::class.javaPrimitiveType
+                    })
+                    owner = owner.superclass
                 }
-                for ((methodIndex, method) in methods.withIndex()) {
-                    module.hook(method).setId("doubleTapComment_${handlerIndex}_${methodIndex}")
-                        .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                        .intercept(Hooker { chain ->
-                            if (!gMasterOn || !gDoubleTapCommentOn) return@Hooker chain.proceed()
-                            val now = android.os.SystemClock.uptimeMillis()
-
+            }.distinctBy { it.declaringClass.name + "#" + it.name + it.parameterTypes.joinToString(",") { type -> type.name } }
+            if (methods.isEmpty()) {
+                LogUtil.warn("  双击处理器 $handlerName 未找到 onDoubleTap 方法 | declared=${doubleTapClass.declaredMethods.count { it.name == "onDoubleTap" }} | superclass=${doubleTapClass.superclass?.name}")
+            }
+            for (method in methods) {
+                val key = method.declaringClass.name + "#" + method.name + method.parameterTypes.joinToString(",") { it.name }
+                val firstInstall = synchronized(doubleTapHookedMethods) {
+                    doubleTapHookedMethods.add(key)
+                }
+                if (!firstInstall) continue
+                module.hook(method).setId("doubleTapComment_${method.declaringClass.name}")
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                    .intercept(Hooker { chain ->
+                        if (!gMasterOn || !gDoubleTapCommentOn || !doubleTapClass.isInstance(chain.thisObject)) return@Hooker chain.proceed()
+                        refreshCommentDialogState()
+                        val event = chain.getArg(0) as? MotionEvent ?: return@Hooker chain.proceed()
+                        if (gRightControlGesture || isRightControlTouch(event) ||
+                            gCommentDialogShowing && !isCommentDialogCloseGraceActive()
+                        ) return@Hooker chain.proceed()
+                        val now = android.os.SystemClock.uptimeMillis()
+                        if (now - gLastDoubleTapCommentAt <= 350L) {
+                            LogUtil.incr("doubleTapDuplicateConsumed")
+                            LogUtil.incr("doubleTapLikeBlocked")
+                            return@Hooker true
+                        }
+                        val opened = openCurrentCommentFromDoubleTap(chain.thisObject)
+                        LogUtil.incr(if (opened) "doubleTapOpenCommentOK" else "doubleTapOpenCommentNoAgency")
+                        LogUtil.info("双击评论回调命中 | class=${method.declaringClass.name} | opened=$opened")
+                        if (opened) {
                             gSuppressDoubleTapLikeUntil = maxOf(gSuppressDoubleTapLikeUntil, now + 1500L)
-
-                            if (now - gLastDoubleTapCommentAt > 350L) {
-                                gLastDoubleTapCommentAt = now
-                                val opened = openCurrentCommentFromDoubleTap()
-                                LogUtil.incr(if (opened) "doubleTapOpenCommentOK" else "doubleTapOpenCommentNoAgency")
-                            } else {
-                                LogUtil.incr("doubleTapDuplicateConsumed")
-                            }
-
                             LogUtil.incr("doubleTapLikeBlocked")
                             true
-                        })
-                    doubleTapHookCount++
-                    LogUtil.info("  ✓ 双击评论 $handlerName.onDoubleTap")
-                }
-            } catch (e: Throwable) {
-                LogUtil.warn("  双击处理器 $handlerName Hook 失败: $e")
+                        } else {
+                            LogUtil.incr("doubleTapLikeBlocked")
+                            true
+                        }
+                    })
+                doubleTapHookCount[0]++
+                LogUtil.info("  ✓ 双击评论 ${method.declaringClass.name}.onDoubleTap")
             }
-        }
-        if (doubleTapHookCount == 0) LogUtil.warn("  双击评论：当前版本没有安装到任何 onDoubleTap Hook")
-
-        if (gNames.doubleTapLikeView.isNotBlank()) {
-            try {
-                val likeViewClass = Class.forName(gNames.doubleTapLikeView, false, classLoader)
-                likeViewClass.declaredMethods.filter {
-                    it.name == "a" && it.parameterCount == 1 &&
-                        it.parameterTypes[0].name == "kotlin.Pair" && it.returnType == Void.TYPE
-                }.forEachIndexed { index, method ->
-                    module.hook(method).setId("doubleTapDiggBlock_$index")
-                        .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                        .intercept(Hooker { chain ->
-                            val now = android.os.SystemClock.uptimeMillis()
-                            if (gMasterOn && gDoubleTapCommentOn && now <= gSuppressDoubleTapLikeUntil) {
-                                LogUtil.incr("doubleTapDiggActionBlocked")
-                                null
-                            } else chain.proceed()
-                        })
+            val longPressMethods = buildList {
+                var owner: Class<*>? = doubleTapClass
+                while (owner != null && owner != Any::class.java && !owner.name.startsWith("android.")) {
+                    addAll(owner.declaredMethods.filter {
+                        it.name == "onLongPress" && it.parameterCount == 1
+                    })
+                    owner = owner.superclass
                 }
-                LogUtil.info("  ✓ 双击点赞动作兜底 ${gNames.doubleTapLikeView}.a(Pair)")
-            } catch (e: Throwable) {
-                LogUtil.warn("  双击点赞动作兜底安装失败: $e")
+            }.distinctBy { it.declaringClass.name + "#" + it.name + it.parameterTypes.joinToString(",") { type -> type.name } }
+            for (method in longPressMethods) {
+                val key = method.declaringClass.name + "#" + method.name + method.parameterTypes.joinToString(",") { it.name }
+                val firstInstall = synchronized(doubleTapHookedMethods) {
+                    doubleTapHookedMethods.add(key)
+                }
+                if (!firstInstall) continue
+                module.hook(method).setId("doubleTapCommentLongPress_${method.declaringClass.name}")
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                    .intercept(Hooker { chain ->
+                        if (!gMasterOn || !gDoubleTapCommentOn || gRightControlGesture || !doubleTapClass.isInstance(chain.thisObject)) return@Hooker chain.proceed()
+                        val now = android.os.SystemClock.uptimeMillis()
+                        if (now - gLastDoubleTapCommentAt <= 800L) {
+                            LogUtil.incr("doubleTapLongPressBlocked")
+                            LogUtil.info("拦截长按倍速 | class=${method.declaringClass.name}")
+                            return@Hooker null
+                        }
+                        chain.proceed()
+                    })
+                LogUtil.info("  ✓ 双击后拦截长按倍速 ${method.declaringClass.name}.onLongPress")
             }
+            val singleTapMethods = buildList {
+                var owner: Class<*>? = doubleTapClass
+                while (owner != null && owner != Any::class.java && !owner.name.startsWith("android.")) {
+                    addAll(owner.declaredMethods.filter {
+                        it.name == "onSingleTapConfirmed" &&
+                            it.parameterTypes.contentEquals(arrayOf(MotionEvent::class.java)) &&
+                            it.returnType == Boolean::class.javaPrimitiveType
+                    })
+                    owner = owner.superclass
+                }
+            }.distinctBy { it.declaringClass.name + "#" + it.name + it.parameterTypes.joinToString(",") { type -> type.name } }
+            for (method in singleTapMethods) {
+                val key = method.declaringClass.name + "#" + method.name + method.parameterTypes.joinToString(",") { type -> type.name }
+                val firstInstall = synchronized(doubleTapHookedMethods) {
+                    doubleTapHookedMethods.add(key)
+                }
+                if (!firstInstall) continue
+                module.hook(method).setId("doubleTapSingleTapBlock_${method.declaringClass.name}")
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                    .intercept(Hooker { chain ->
+                        if (!gMasterOn || !gDoubleTapCommentOn || !doubleTapClass.isInstance(chain.thisObject)) return@Hooker chain.proceed()
+                        if (gLastDoubleTapCommentAt > 0L &&
+                            android.os.SystemClock.uptimeMillis() - gLastDoubleTapCommentAt <= 800L
+                        ) {
+                            LogUtil.incr("singleTapBlockedAfterDoubleTap")
+                            LogUtil.info("拦截双击退化的单击 | class=${method.declaringClass.name}")
+                            return@Hooker true
+                        }
+                        chain.proceed()
+                    })
+                LogUtil.info("  ✓ 拦截双击退化的单击 ${method.declaringClass.name}.onSingleTapConfirmed")
+            }
+            methods.isNotEmpty()
+        } catch (e: Throwable) {
+            LogUtil.warn("  双击处理器 $handlerName Hook 失败: $e")
+            false
         }
+    }
 
-        if (gNames.doubleTapHolderLikeMethod.isNotBlank()) {
+    val doubleTapHandlers = (gNames.doubleTapHandlers + gNames.doubleTapLikeView)
+        .filter { it.isNotBlank() }
+        .distinct()
+    for (handlerName in doubleTapHandlers) installDoubleTapHandler(handlerName)
+
+    if (pkg == TargetNames.CN_PACKAGE && gNames.holderBaseS1.isNotBlank()) {
+        try {
+            val holderBaseClass = Class.forName(gNames.holderBaseS1, false, classLoader)
+            val holderDoubleTapMethods = holderBaseClass.declaredMethods.filter {
+                it.name == "E4" && it.parameterTypes.contentEquals(arrayOf(MotionEvent::class.java)) &&
+                    it.returnType == Void.TYPE
+            }
+            for (method in holderDoubleTapMethods) {
+                val key = method.declaringClass.name + "#" + method.name + method.parameterTypes.joinToString(",") { it.name }
+                val firstInstall = synchronized(doubleTapHookedMethods) {
+                    doubleTapHookedMethods.add(key)
+                }
+                if (!firstInstall) continue
+                module.hook(method).setId("cnHolderDoubleTapComment")
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                    .intercept(Hooker { chain ->
+                        if (!gMasterOn || !gDoubleTapCommentOn || gRightControlGesture || gCommentDialogShowing) {
+                            return@Hooker chain.proceed()
+                        }
+                        val event = chain.getArg(0) as? MotionEvent ?: return@Hooker chain.proceed()
+                        if (isRightControlTouch(event)) return@Hooker chain.proceed()
+                        val opened = openCurrentCommentFromDoubleTap(chain.thisObject)
+                        LogUtil.incr(if (opened) "cnHolderDoubleTapOpenCommentOK" else "cnHolderDoubleTapOpenCommentFail")
+                        LogUtil.info("国版视频 Holder 双击评论 | class=${method.declaringClass.name} | opened=$opened")
+                        if (opened) null else chain.proceed()
+                    })
+                doubleTapHookCount[0]++
+                LogUtil.info("  ✓ 国版视频 Holder 双击评论 ${method.declaringClass.name}.E4")
+            }
+        } catch (e: Throwable) {
+            LogUtil.warn("  国版视频 Holder 双击评论 Hook 失败: ${e.javaClass.simpleName}: ${e.message}")
+        }
+    }
+
+    val retryDelays = longArrayOf(500L, 1500L, 3000L, 6000L, 10000L)
+    for (delay in retryDelays) {
+        mainHandler.postDelayed({
+            if (gMasterOn && gDoubleTapCommentOn && doubleTapHookedMethods.isEmpty()) {
+                for (handlerName in doubleTapHandlers) installDoubleTapHandler(handlerName)
+            }
+        }, delay)
+    }
+    if (doubleTapHookCount[0] == 0) LogUtil.warn("  双击评论：初始安装未命中，将等待分包类加载后重试")
+
+    try {
+        val activityClass = Class.forName("android.app.Activity", false, classLoader)
+        val dispatchMethod = activityClass.getDeclaredMethod("dispatchTouchEvent", MotionEvent::class.java)
+        var downTime = 0L
+        var downX = 0f
+        var downY = 0f
+        var tapCandidate = false
+        var consumedDown = -1L
+        var collectingDown = -1L
+        val detectors = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<android.view.GestureDetector, Boolean>())
+        val detectorTouch = android.view.GestureDetector::class.java.getDeclaredMethod("onTouchEvent", MotionEvent::class.java)
+        runCatching {
+            module.hook(detectorTouch).setId("commentFirstTapDetector")
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .intercept(Hooker { chain ->
+                    if (Looper.myLooper() == Looper.getMainLooper() && collectingDown >= 0L) {
+                        val ev = chain.getArg(0) as? MotionEvent
+                        val detector = chain.thisObject as? android.view.GestureDetector
+                        if (detector != null && ev?.actionMasked == MotionEvent.ACTION_UP && ev.downTime == collectingDown) detectors.add(detector)
+                    }
+                    chain.proceed()
+                })
+        }.onFailure { LogUtil.warn("双击评论：无法跟踪延迟单击 ${it.javaClass.simpleName}") }
+        var tapOwner: java.lang.ref.WeakReference<Activity>? = null
+        module.hook(dispatchMethod)
+            .setId("globalDoubleTapComment")
+            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+            .intercept(Hooker { chain ->
+                val event = chain.getArg(0) as? MotionEvent ?: return@Hooker chain.proceed()
+                if (!gMasterOn || !gDoubleTapCommentOn) return@Hooker chain.proceed()
+                val activity = chain.thisObject as? Activity ?: return@Hooker chain.proceed()
+                if (activity !== gCurrentActivity || activity.packageName != gPkg || !activity.hasWindowFocus()) return@Hooker chain.proceed()
+                val config = android.view.ViewConfiguration.get(activity)
+                refreshCommentDialogState()
+                if (tapOwner?.get() !== activity) {
+                    tapOwner = java.lang.ref.WeakReference(activity)
+                    gLastManualTapAt = 0L
+                    gRightControlGesture = false
+                    tapCandidate = false
+                    consumedDown = -1L
+                    detectors.clear()
+                }
+                if (event.actionMasked != MotionEvent.ACTION_DOWN && consumedDown == event.downTime) {
+                    if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) consumedDown = -1L
+                    return@Hooker true
+                }
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    val rightControl = isRightControlTouch(event)
+                    val elapsed = event.eventTime - gLastManualTapAt
+                    val dx = event.rawX - gLastManualTapX
+                    val dy = event.rawY - gLastManualTapY
+                    val slop = config.scaledDoubleTapSlop.toFloat()
+                    val timeout = android.view.ViewConfiguration.getDoubleTapTimeout().toLong()
+                    val nearFirstTap = gLastManualTapAt > 0L && elapsed in 1L..timeout && dx * dx + dy * dy <= slop * slop
+                    val inVideoPage = nearFirstTap && !rightControl && (currentCommentHolder() != null ||
+                        rightViewAgencySnapshot().any { isAgencyInCurrentActivityWindow(it) && isRightViewAgencyVisible(it) })
+                    val isDoubleTap = inVideoPage && event.pointerCount == 1
+                    val dialogBlocked = gCommentDialogShowing && !isCommentDialogCloseGraceActive()
+                    if (isDoubleTap && !dialogBlocked) {
+                        gRightControlGesture = false
+                        gLastManualTapAt = 0L
+                        tapCandidate = false
+                        consumedDown = event.downTime
+                        val cancel = MotionEvent.obtain(event)
+                        try {
+                            cancel.action = MotionEvent.ACTION_CANCEL
+                            for (detector in detectors) runCatching { detector.onTouchEvent(cancel) }
+                        } finally {
+                            cancel.recycle()
+                            detectors.clear()
+                        }
+                        val opened = openCurrentCommentFromDoubleTap(activity)
+                        LogUtil.incr(if (opened) "globalDoubleTapOpenCommentOK" else "globalDoubleTapOpenCommentFail")
+                        LogUtil.info("视频双击手势预拦截 | package=$gPkg | hooks=${doubleTapHookCount[0]} | opened=$opened")
+                        return@Hooker true
+                    } else if (!rightControl && gLastManualTapAt > 0L && elapsed in 40L..900L &&
+                        dx * dx + dy * dy <= slop * slop
+                    ) {
+                        LogUtil.info(
+                            "双击候选被拒 | rightControl=$rightControl | inVideoPage=$inVideoPage | " +
+                                "dialogShowing=$gCommentDialogShowing | closeGrace=${isCommentDialogCloseGraceActive()} | elapsed=$elapsed",
+                        )
+                    }
+                    consumedDown = -1L
+                    detectors.clear()
+                    gRightControlGesture = rightControl
+                    if (gRightControlGesture) {
+                        gLastManualTapAt = 0L
+                        gSuppressDoubleTapLikeUntil = 0L
+                    }
+                    downTime = event.downTime
+                    downX = event.rawX
+                    downY = event.rawY
+                    tapCandidate = !gRightControlGesture && event.pointerCount == 1
+                } else if (event.actionMasked == MotionEvent.ACTION_MOVE) {
+                    val dx = event.rawX - downX
+                    val dy = event.rawY - downY
+                    val slop = config.scaledTouchSlop.toFloat()
+                    if (dx * dx + dy * dy > slop * slop) {
+                        tapCandidate = false
+                        gLastManualTapAt = 0L
+                    }
+                } else if (event.actionMasked == MotionEvent.ACTION_CANCEL || event.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
+                    tapCandidate = false
+                    gLastManualTapAt = 0L
+                }
+                if (event.actionMasked == MotionEvent.ACTION_UP) {
+                    val duration = event.eventTime - downTime
+                    val validTap = tapCandidate && event.pointerCount == 1 &&
+                        duration in 0L..android.view.ViewConfiguration.getLongPressTimeout().toLong()
+                    tapCandidate = false
+                    if (!validTap || isRightControlTouch(event)) {
+                        gLastManualTapAt = 0L
+                        return@Hooker chain.proceed()
+                    }
+                    gLastManualTapAt = event.eventTime
+                    gLastManualTapX = event.rawX
+                    gLastManualTapY = event.rawY
+                    collectingDown = event.downTime
+                    try {
+                        return@Hooker chain.proceed()
+                    } finally {
+                        collectingDown = -1L
+                    }
+                }
+                chain.proceed()
+            })
+        LogUtil.info("  ✓ 双击评论手势隔离：右侧控件点击保持原生行为")
+    } catch (e: Throwable) {
+        LogUtil.warn("  双击评论手势隔离安装失败: $e")
+    }
+
+    if (gNames.doubleTapLikeView.isNotBlank()) {
+        try {
+            val likeViewClass = Class.forName(gNames.doubleTapLikeView, false, classLoader)
+            likeViewClass.declaredMethods.filter {
+                it.name == "a" && it.parameterCount == 1 &&
+                    it.parameterTypes[0].name == "kotlin.Pair" && it.returnType == Void.TYPE
+            }.forEachIndexed { index, method ->
+                module.hook(method).setId("doubleTapDiggBlock_$index")
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                    .intercept(Hooker { chain ->
+                        if (!suppressConfirmedDoubleTapLike()) return@Hooker chain.proceed()
+                        LogUtil.incr("doubleTapDiggActionBlocked")
+                        null
+                    })
+            }
+            likeViewClass.declaredMethods.filter {
+                it.name == "onDoubleTap" && it.parameterTypes.contentEquals(arrayOf(MotionEvent::class.java)) &&
+                    it.returnType == Boolean::class.javaPrimitiveType
+            }.forEachIndexed { index, method ->
+                val key = method.declaringClass.name + "#" + method.name + method.parameterTypes.joinToString(",") { it.name }
+                val firstInstall = synchronized(doubleTapHookedMethods) {
+                    doubleTapHookedMethods.add(key)
+                }
+                if (!firstInstall) return@forEachIndexed
+                module.hook(method).setId("doubleTapLikeViewOnDoubleTap_$index")
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                    .intercept(Hooker { chain ->
+                        if (!gMasterOn || !gDoubleTapCommentOn) return@Hooker chain.proceed()
+                        refreshCommentDialogState()
+                        val event = chain.getArg(0) as? MotionEvent ?: return@Hooker chain.proceed()
+                        if (gRightControlGesture || isRightControlTouch(event) ||
+                            gCommentDialogShowing && !isCommentDialogCloseGraceActive()
+                        ) return@Hooker chain.proceed()
+                        val now = android.os.SystemClock.uptimeMillis()
+                        if (now - gLastDoubleTapCommentAt <= 350L) {
+                            LogUtil.incr("doubleTapDuplicateConsumed")
+                            LogUtil.incr("doubleTapLikeBlocked")
+                            return@Hooker true
+                        }
+                        val opened = openCurrentCommentFromDoubleTap(chain.thisObject)
+                        LogUtil.incr(if (opened) "doubleTapOpenCommentOK" else "doubleTapOpenCommentNoAgency")
+                        LogUtil.info("双击评论回调命中 | class=${method.declaringClass.name} | opened=$opened")
+                        if (opened) {
+                            gSuppressDoubleTapLikeUntil = maxOf(gSuppressDoubleTapLikeUntil, now + 1500L)
+                            LogUtil.incr("doubleTapLikeBlocked")
+                            true
+                        } else {
+                            LogUtil.incr("doubleTapLikeBlocked")
+                            true
+                        }
+                    })
+                doubleTapHookCount[0]++
+                LogUtil.info("  ✓ 双击评论 ${method.declaringClass.name}.onDoubleTap")
+            }
+            LogUtil.info("  ✓ 已确认双击后的点赞动作抑制 ${gNames.doubleTapLikeView}.a(Pair)")
+        } catch (e: Throwable) {
+            LogUtil.warn("  双击点赞动作兜底安装失败: $e")
+        }
+    }
+
+    if (gNames.doubleTapHolderLikeMethod.isNotBlank()) {
+        val holderLikeClasses = linkedSetOf(gNames.shortHolder, gNames.holderBaseS1).filter { it.isNotBlank() }
+        for (holderClassName in holderLikeClasses) {
             try {
-                val holderClass = Class.forName(gNames.shortHolder, false, classLoader)
+                val holderClass = Class.forName(holderClassName, false, classLoader)
                 holderClass.declaredMethods.filter {
                     it.name == gNames.doubleTapHolderLikeMethod &&
                         it.parameterCount == 0 && it.returnType == Void.TYPE
@@ -4063,1030 +8418,2046 @@ object Hooks {
                     module.hook(method).setId("doubleTapHolderLikeBlock_$index")
                         .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                         .intercept(Hooker { chain ->
-                            val now = android.os.SystemClock.uptimeMillis()
-                            if (gMasterOn && gDoubleTapCommentOn && now <= gSuppressDoubleTapLikeUntil) {
-                                LogUtil.incr("doubleTapHolderLikeBlocked")
-                                null
-                            } else chain.proceed()
+                            if (!suppressConfirmedDoubleTapLike()) return@Hooker chain.proceed()
+                            LogUtil.incr("doubleTapHolderLikeBlocked")
+                            null
                         })
                 }
-                LogUtil.info("  ✓ 双击最终点赞兜底 ${gNames.shortHolder}.${gNames.doubleTapHolderLikeMethod}()")
+                LogUtil.info("  ✓ 双击最终点赞兜底 $holderClassName.${gNames.doubleTapHolderLikeMethod}()")
             } catch (e: Throwable) {
-                LogUtil.warn("  双击最终点赞兜底安装失败: $e")
+                LogUtil.warn("  双击最终点赞兜底安装失败($holderClassName): $e")
             }
         }
+    }
 
-        if (gNames.resolutionController.isNotBlank()) {
+    installDoubleTapLikeEffectBlock(module, classLoader, pkg)
+}
+
+internal fun Hooks.installDoubleTapLikeEffectBlock(module: MainHook, classLoader: ClassLoader, pkg: String) {
+    fun likeWindowActive(): Boolean = suppressConfirmedDoubleTapLike()
+
+    try {
+        val diggView = Class.forName(gNames.doubleTapLikeView, false, classLoader)
+        var hookCount = 0
+        for (method in diggView.declaredMethods) {
+            if (method.parameterCount == 0) continue
+            if (!java.lang.reflect.Modifier.isPublic(method.modifiers)) continue
+            if (method.returnType != Void.TYPE) continue
             try {
-                val controllerClass = Class.forName(gNames.resolutionController, false, classLoader)
-                val engineField = controllerClass.getDeclaredField(gNames.resolutionEngineField).apply { isAccessible = true }
-                for ((methodIndex, methodName) in gNames.resolutionModelMethods.withIndex()) {
-                    ham(controllerClass, methodName, "maxQualityModel_${methodIndex}") { chain ->
-                        val controller = chain.thisObject
-                        val model = try { chain.getArg(0) } catch (_: Throwable) { null }
-                        val highest = findHighestResolution(model)
-
-                        if (gNames.resolutionApplyMethod.isBlank()) {
-
-                            try {
-                                val engineBefore = if (controller != null) engineField.get(controller) else null
-                                if (engineBefore != null && highest != null) gEngineMaxResolution[engineBefore] = highest
-                            } catch (_: Throwable) {}
-                        } else if (controller != null && highest != null) {
-                            gControllerMaxResolution[controller] = highest
-                        }
-
-                        val result = chain.proceed()
-                        try {
-                            if (highest != null) {
-                                LogUtil.info("最高画质：检测到 $highest rank=${resolutionRank(highest)}")
-                                if (gNames.resolutionApplyMethod.isNotBlank()) {
-
-                                    if (gMasterOn && gMaxQualityOn) applyHighestViaController(controller, highest)
-                                } else {
-                                    val engine = if (controller != null) engineField.get(controller) else null
-                                    rememberAndApplyHighestResolution(engine, model)
-                                }
-                            }
-                        } catch (e: Throwable) {
-                            LogUtil.warn("最高画质：应用失败: $e")
-                        }
-                        result
-                    }
-                }
-
-                if (gNames.resolutionApplyMethod.isBlank()) {
-                    val engineClass = Class.forName("com.ss.ttvideoengine.TTVideoEngine", false, classLoader)
-                    ham(engineClass, "configResolution", "maxQualityConfig") { chain ->
-                        if (!gMasterOn || !gMaxQualityOn) return@ham chain.proceed()
-                        val engine = chain.thisObject
-                        val highest = try { gEngineMaxResolution[engine] } catch (_: Throwable) { null }
-                        if (highest == null) return@ham chain.proceed()
-                        try {
-                            val requested = chain.getArg(0)
-                            if (requested !== highest) {
-                                val args = (chain.args as Array<Any?>).copyOf()
-                                args[0] = highest
-                                LogUtil.info("最高画质：拦截 $requested -> $highest")
-                                LogUtil.incr("maxQualityOverride")
-                                return@ham chain.proceed(args)
-                            }
-                        } catch (_: Throwable) {}
-                        chain.proceed()
-                    }
-                    LogUtil.info("  ✓ 默认最高画质 ${gNames.resolutionController} + TTVideoEngine")
-                } else {
-                    LogUtil.info("  ✓ 默认最高画质 ${gNames.resolutionController}.${gNames.resolutionApplyMethod}（原生切画质链）")
-                }
-            } catch (e: Throwable) {
-                LogUtil.warn("  默认最高画质 Hook 失败: $e")
-            }
-        }
-
-        try {
-            val c = Class.forName("android.app.Activity", false, classLoader)
-            module.hook(c.getDeclaredMethod("onWindowFocusChanged", Boolean::class.java))
-                .setId("wf")
-                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                .intercept(Hooker { chain ->
-                    val focused = chain.getArg(0) as? Boolean == true
-                    val result = chain.proceed()
-                    if (focused) {
-                        val a = chain.thisObject as? Activity
-                        try {
-                            if (gMasterOn && gStatusOn) applyCleanTop(a) else showStatusBar(a)
-                            if (gMasterOn && gNavBarOff) applyNavBar(a) else showNavBar(a)
-                        } catch (_: Exception) {}
-                    }
-                    result
-                })
-            LogUtil.info("  ✓ winFocus")
-        } catch (e: Exception) { LogUtil.error("wf", e) }
-
-        try {
-            val c = Class.forName("android.app.Activity", false, classLoader)
-            ham(c, "onMultiWindowModeChanged", "multiWindow") { chain ->
-                val result = chain.proceed()
-                reapplyAfterWindowModeChange(chain.thisObject as? Activity, "multi-window")
-                result
-            }
-            ham(c, "onPictureInPictureModeChanged", "pictureInPicture") { chain ->
-                val result = chain.proceed()
-                reapplyAfterWindowModeChange(chain.thisObject as? Activity, "picture-in-picture")
-                result
-            }
-            ham(c, "onConfigurationChanged", "windowConfiguration") { chain ->
-                val result = chain.proceed()
-                reapplyAfterWindowModeChange(chain.thisObject as? Activity, "configuration")
-                result
-            }
-            LogUtil.info("  ✓ window mode callbacks")
-        } catch (e: Throwable) { LogUtil.warn("  window mode callbacks missing: $e") }
-
-        val seriesActivityClasses = listOf(
-            "com.dragon.read.component.shortvideo.impl.ShortSeriesActivity",
-            "com.dragon.read.component.shortvideo.impl.seriesdetail.ShortSeriesDetailActivity",
-            "com.dragon.read.component.shortvideo.impl.albumdetail.VideoAlbumDetailActivity",
-        )
-        for ((classIndex, className) in seriesActivityClasses.withIndex()) {
-            try {
-                val c = Class.forName(className, false, classLoader)
-                for (methodName in listOf(
-                    "onCreate",
-                    "onResume",
-                    "onConfigurationChanged",
-                    "onMultiWindowModeChanged",
-                    "onPictureInPictureModeChanged",
-                    "onWindowFocusChanged",
-                )) {
-                    ham(c, methodName, "seriesWindow_${classIndex}_$methodName") { chain ->
-                        val result = chain.proceed()
-
-                        val shouldRefreshLayout = methodName == "onConfigurationChanged" ||
-                            methodName == "onMultiWindowModeChanged" ||
-                            methodName == "onPictureInPictureModeChanged"
-                        reapplySeriesPageState(
-                            chain.thisObject,
-                            "$className#$methodName",
-                            refreshLayout = shouldRefreshLayout,
-                        )
-                        result
-                    }
-                }
-                LogUtil.info("  ✓ series window tracker: $className")
-            } catch (e: Throwable) {
-                LogUtil.warn("  series window tracker missing: $className: $e")
-            }
-        }
-
-        try {
-            val className =
-                "com.dragon.read.component.shortvideo.impl.v2.ShortSeriesSingleFragment"
-            val c = Class.forName(className, false, classLoader)
-            hac(c, "seriesFragmentCtor") { chain ->
-                val result = chain.proceed()
-                registerShortSeriesFragment(chain.thisObject)
-                result
-            }
-            for (methodName in listOf(
-                "onCreateContent",
-                "onResume",
-                "onConfigurationChanged",
-                gNames.seriesFragmentRefreshMethod,
-            )) {
-                ham(c, methodName, "seriesFragment_$methodName") { chain ->
-                    val result = chain.proceed()
-                    registerShortSeriesFragment(chain.thisObject)
-                    reapplySeriesPageState(
-                        chain.thisObject,
-                        "$className#$methodName",
-                        refreshLayout = methodName != gNames.seriesFragmentRefreshMethod,
-                    )
-                    result
-                }
-            }
-            LogUtil.info("  ✓ series fragment window tracker")
-        } catch (e: Throwable) {
-            LogUtil.warn("  series fragment window tracker missing: $e")
-        }
-
-        try {
-            val c = Class.forName("com.dragon.read.base.ui.util.StatusBarUtil", false, classLoader)
-            ham(c, "clearFullScreenFlag", "sbC") { chain ->
-                val result = chain.proceed()
-                if (shouldHideStatusBar()) {
-                    val a = chain.getArg(0) as? Activity
-                    mainHandler.post { applyCleanTop(a) }
-                }
-                result
-            }
-            ham(c, "hideStatusBar", "sbH") { chain ->
-                if (!shouldHideStatusBar()) {
-                    chain.proceed()
-                } else try {
-                    if (chain.args.size >= 2 && chain.getArg(1) is Boolean && !(chain.getArg(1) as Boolean)) {
-                        val args = (chain.args as Array<Any?>).copyOf()
-                        args[1] = true
-                        chain.proceed(args)
-                    } else chain.proceed()
-                } catch (_: Exception) { chain.proceed() }
-            }
-
-            ham(c, "getStatusHeight", "sbHeight") { chain ->
-                if (shouldHideStatusBar()) 0 else chain.proceed()
-            }
-            LogUtil.info("  ✓ StatusBarUtil")
-        } catch (e: Exception) { LogUtil.warn("  StatusBarUtil 未找到") }
-
-        try {
-            val c = Class.forName("com.bytedance.ies.uikit.statusbar.StatusBarUtils", false, classLoader)
-            module.hook(c.getDeclaredMethod("getStatusBarHeight", Context::class.java))
-                .setId("uikitStatusHeight")
-                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                .intercept(Hooker { chain ->
-                    if (shouldHideStatusBar()) 0 else chain.proceed()
-                })
-            LogUtil.info("  ✓ UIKit StatusBarUtils")
-        } catch (e: Exception) { LogUtil.warn("  UIKit StatusBarUtils 未找到: $e") }
-
-        try {
-            val isNewCn = gNames.profileId == "CN-7.3.3.18"
-            val isOversea = gNames.profileId == "OVERSEA-7.3.1.32"
-
-            val percentPlayerClassName = when {
-                isNewCn -> "nx4.w"
-                isOversea -> "ys4.x"
-                else -> "ov4.x"
-            }
-            val controllerClassName = when {
-                isNewCn -> "com.dragon.read.component.shortvideo.impl.v2.view.adapter.a"
-                isOversea -> "lt4.v"
-                else -> "bw4.v"
-            }
-            val controllerSetMethod = when {
-                isNewCn -> "v2"
-                isOversea -> "u2"
-                else -> "r2"
-            }
-            val controllerCacheMethod = if (isNewCn) "w" else "getCacheVideoSpeed"
-
-            val playerClass = Class.forName(percentPlayerClassName, false, classLoader)
-            hac(playerClass, "defaultSpeedPlayerCtor") { chain ->
-                val result = chain.proceed()
-                try {
-                    gKnownPercentSpeedPlayers[chain.thisObject] = true
-                    if (defaultSpeedEnabledNow()) {
-                        val player = chain.thisObject
-                        mainHandler.postDelayed({ applySpeedToPercentPlayer(player, "player-ctor") }, 120L)
-                    }
-                } catch (_: Throwable) {}
-                result
-            }
-            val setPlaySpeed = playerClass.getDeclaredMethod("setPlaySpeed", Integer.TYPE)
-            module.hook(setPlaySpeed).setId("defaultSpeedPercentPlayer")
-                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                .intercept(Hooker { chain ->
-                    try { gKnownPercentSpeedPlayers[chain.thisObject] = true } catch (_: Throwable) {}
-                    if (!defaultSpeedEnabledNow()) return@Hooker chain.proceed()
-                    val wanted = defaultSpeedPercent()
-                    val requested = try { chain.getArg(0) as? Int } catch (_: Throwable) { null }
-                    if (requested == wanted) return@Hooker chain.proceed()
-                    val args = (chain.args as Array<Any?>).copyOf()
-                    args[0] = wanted
-                    LogUtil.incr("defaultSpeedPercentForce")
-                    chain.proceed(args)
-                })
-
-            val controllerClass = Class.forName(controllerClassName, false, classLoader)
-            val controllerSetter = controllerClass.getDeclaredMethod(
-                controllerSetMethod,
-                Boolean::class.javaPrimitiveType,
-                java.lang.Float.TYPE,
-                Boolean::class.javaPrimitiveType,
-            )
-            module.hook(controllerSetter).setId("defaultSpeedControllerSet")
-                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                .intercept(Hooker { chain ->
-                    if (!defaultSpeedEnabledNow()) return@Hooker chain.proceed()
-                    val args = (chain.args as Array<Any?>).copyOf()
-                    args[1] = gDefaultSpeed
-                    LogUtil.incr("defaultSpeedControllerForce")
-                    chain.proceed(args)
-                })
-            val cacheGetter = controllerClass.getDeclaredMethod(controllerCacheMethod, String::class.java)
-            module.hook(cacheGetter).setId("defaultSpeedCacheGetter")
-                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                .intercept(Hooker { chain ->
-                    if (defaultSpeedEnabledNow()) gDefaultSpeed else chain.proceed()
-                })
-            val currentGetter = controllerClass.getDeclaredMethod("getCurrentPlaySpeed")
-            module.hook(currentGetter).setId("defaultSpeedCurrentGetter")
-                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                .intercept(Hooker { chain ->
-                    if (defaultSpeedEnabledNow()) defaultSpeedPercent() else chain.proceed()
-                })
-
-            val autoplayClass = Class.forName("com.dragon.read.component.shortvideo.impl.autoplay.o", false, classLoader)
-            hac(autoplayClass, "defaultSpeedAutoplayCtor") { chain ->
-                val result = chain.proceed()
-                try {
-                    gKnownFloatSpeedPlayers[chain.thisObject] = true
-                    if (defaultSpeedEnabledNow()) {
-                        val player = chain.thisObject
-                        mainHandler.postDelayed({ applySpeedToFloatPlayer(player, "autoplay-ctor") }, 120L)
-                    }
-                } catch (_: Throwable) {}
-                result
-            }
-            val autoSetSpeed = autoplayClass.getDeclaredMethod("setSpeed", java.lang.Float.TYPE)
-            module.hook(autoSetSpeed).setId("defaultSpeedFloatPlayer")
-                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                .intercept(Hooker { chain ->
-                    try { gKnownFloatSpeedPlayers[chain.thisObject] = true } catch (_: Throwable) {}
-                    if (!defaultSpeedEnabledNow()) return@Hooker chain.proceed()
-                    val requested = try { chain.getArg(0) as? Float } catch (_: Throwable) { null }
-                    if (requested != null && kotlin.math.abs(requested - gDefaultSpeed) < 0.001f) return@Hooker chain.proceed()
-                    val args = (chain.args as Array<Any?>).copyOf()
-                    args[0] = gDefaultSpeed
-                    LogUtil.incr("defaultSpeedFloatForce")
-                    chain.proceed(args)
-                })
-
-            LogUtil.info("  ✓ 默认倍速 | profile=${gNames.profileId} | player=$percentPlayerClassName.setPlaySpeed | controller=$controllerClassName.$controllerSetMethod/$controllerCacheMethod | autoplay=setSpeed")
-        } catch (e: Throwable) {
-            LogUtil.warn("  默认倍速 Hook 失败 | profile=${gNames.profileId}: $e")
-        }
-
-        fun hookPlaybackState(className: String, hookId: String) {
-            try {
-                val c = Class.forName(className, false, classLoader)
-                ham(c, "onPlaybackStateChanged", hookId) { chain ->
-                    val result = chain.proceed()
-                    try {
-                        val state = chain.args.lastOrNull { it is Int } as? Int
-                        when (state) {
-                            1 -> {
-                                setVideoPaused(false, "$className#state=1")
-                                scheduleDefaultSpeedApply("$className#state=1")
-                            }
-                            2 -> setVideoPaused(true, "$className#state=2")
-                            0, 3 -> if (gVideoPaused) refreshVideoPauseState("$className#state=$state", false)
-                        }
-                    } catch (e: Throwable) { LogUtil.warn("playback state parse failed: $className: $e") }
-                    result
-                }
-                LogUtil.info("  ✓ playback detector: $className")
-            } catch (e: Throwable) { LogUtil.warn("  playback detector missing: $className: $e") }
-        }
-
-        hookPlaybackState("com.ss.android.videoshop.controller.VideoController", "vcState")
-        hookPlaybackState(gNames.playbackState, "nsState")
-
-        val shortVideoHolderClasses = listOf(gNames.holderBaseS1)
-        var shortPlaybackHookCount = 0
-        shortVideoHolderClasses.forEachIndexed { classIndex, className ->
-            try {
-                val c = Class.forName(className, false, classLoader)
-                ham(c, gNames.shortStateMethod, "shortState_${classIndex}") { chain ->
-                    val result = chain.proceed()
-                    try {
-                        val holder = chain.thisObject
-                        val state = chain.args.lastOrNull { it is Int } as? Int
-                        registerShortVideoHolder(holder, state)
-                        if (state == 1 || state == 2) {
-                            mainHandler.post {
-                                if (isShortVideoHolderVisible(holder)) {
-                                    setVideoPaused(state == 2, "$className#${gNames.shortStateMethod}=$state")
-                                    if (state == 1) scheduleDefaultSpeedApply("$className#${gNames.shortStateMethod}=1")
-                                }
-                            }
-                        }
-                    } catch (e: Throwable) {
-                        LogUtil.warn("short-video playback parse failed: $className: $e")
-                    }
-                    result
-                }
-                shortPlaybackHookCount++
-            } catch (_: Throwable) {}
-        }
-        try {
-            val c = Class.forName(gNames.shortHolder, false, classLoader)
-            hac(c, "shortHolderCtor") { chain ->
-                val result = chain.proceed()
-                registerShortVideoHolder(chain.thisObject)
-                result
-            }
-            ham(c, "onBind", "shortHolderBind") { chain ->
-                val result = chain.proceed()
-
-                registerShortVideoHolder(chain.thisObject, 0)
-                if (gRestoreControlsOnPause) refreshVideoPauseState("short-holder-bind")
-                result
-            }
-
-            try {
-                val nativeClean = c.getDeclaredMethod(
-                    gNames.shortControlsMethod,
-                    Boolean::class.java,
-                    Boolean::class.java,
-                )
-                module.hook(nativeClean)
-                    .setId("shortNativeClean")
+                module.hook(method).setId("seriesDiggDoubleTapBlock_$hookCount")
                     .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                     .intercept(Hooker { chain ->
-                        if (!shouldForceShortVideoCleanMask()) return@Hooker chain.proceed()
+                        if (likeWindowActive()) {
+                            LogUtil.incr("doubleTapDiggEffectBlocked")
+                            LogUtil.info("拦截双击点赞特效 | ${diggView.simpleName}.${method.name} | args=${chain.args.size}")
+                            return@Hooker null
+                        }
+                        chain.proceed()
+                    })
+                hookCount++
+            } catch (_: Throwable) {}
+        }
+        if (hookCount > 0) LogUtil.info("  ✓ 双击点赞特效拦截 ${diggView.name} | hooks=$hookCount")
+    } catch (e: Throwable) {
+        LogUtil.warn("  双击点赞特效拦截安装失败: $e")
+    }
+
+    try {
+        val lottieView = Class.forName("com.airbnb.lottie.LottieAnimationView", false, classLoader)
+        var hookCount = 0
+        for (method in lottieView.declaredMethods) {
+            if (method.name != "playAnimation" && method.name != "resumeAnimation") continue
+            try {
+                module.hook(method).setId("likeEffectLottieBlock_$hookCount")
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                    .intercept(Hooker { chain ->
+                        if (likeWindowActive()) {
+                            val host = try { chain.thisObject?.javaClass?.name } catch (_: Throwable) { "?" }
+                            LogUtil.incr("doubleTapLottieBlocked")
+                            LogUtil.info("拦截双击点赞动画 | lottie=${method.name} | host=$host")
+                            return@Hooker null
+                        }
+                        chain.proceed()
+                    })
+                hookCount++
+            } catch (_: Throwable) {}
+        }
+        if (hookCount > 0) LogUtil.info("  ✓ 双击点赞动画拦截 ${lottieView.name} | hooks=$hookCount")
+    } catch (e: Throwable) {
+        LogUtil.warn("  双击点赞动画拦截安装失败: $e")
+    }
+}
+
+internal fun Hooks.installLifecycleSettingsHooks(module: MainHook, classLoader: ClassLoader, pkg: String) {
+    fun ham(clazz: Class<*>, methodName: String, hookId: String, block: (XposedInterface.Chain) -> Any?) {
+        clazz.declaredMethods.filter { it.name == methodName }.forEachIndexed { i, m ->
+            try {
+                module.hook(m).setId("${hookId}_$i").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> block(chain) })
+            } catch (_: Exception) {}
+        }
+    }
+    fun hac(clazz: Class<*>, hookId: String, block: (XposedInterface.Chain) -> Any?) {
+        clazz.declaredConstructors.forEachIndexed { i, c ->
+            try {
+                module.hook(c).setId("${hookId}_$i").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> block(chain) })
+            } catch (_: Exception) {}
+        }
+    }
+
+    try {
+        val c = Class.forName("android.app.Activity", false, classLoader)
+        module.hook(c.getDeclaredMethod("onCreate", android.os.Bundle::class.java)).setId("oc").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain ->
+            LogUtil.incr("onCreate")
+            val a = chain.thisObject as? Activity
+
+            try {
+                if (a != null) {
+
+                    gCurrentActivity = a
+                    initPrefs(a.applicationContext)
+                    appCtx = a.applicationContext
+                    ensureReceiver(a.applicationContext)
+                }
+            } catch (_: Exception) {}
+            val result = chain.proceed()
+            try {
+                if (a != null) {
+                    applyStatusBarPolicy(a)
+                    if (gMasterOn && gNavBarOff) applyNavBar(a) else showNavBar(a)
+                    createNotification(a)
+                }
+            } catch (_: Exception) {}
+            result
+        })
+        LogUtil.info("  ✓ onCreate")
+        module.hook(c.getDeclaredMethod("onStart")).setId("ost").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain ->
+            val a = chain.thisObject as? Activity
+            val result = chain.proceed()
+            onRecoverySafetyActivityStarted(a)
+            result
+        })
+        LogUtil.info("  ✓ onStart")
+        module.hook(c.getDeclaredMethod("onResume")).setId("or").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain ->
+            LogUtil.incr("onResume")
+            val a = chain.thisObject as? Activity
+            gCurrentActivity = a
+
+            scheduleSettingsEntryInjection(a)
+
+            try {
+                if (a != null) {
+                    if (a.packageName == TargetNames.CN_PACKAGE || a.packageName == TargetNames.OVERSEA_PACKAGE) {
+                        val moduleVersion = BuildConfig.VERSION_NAME
+                        UpdateChecker.checkTargetUpdate(a, a.packageName, moduleVersion) { latest ->
+                            if (!latest.isNullOrBlank()) {
+                                mainHandler.postDelayed({
+                                    if (gCurrentActivity === a && !a.isFinishing && !a.isDestroyed) {
+                                        showTargetUpdatePrompt(a, latest)
+                                    }
+                                }, 350L)
+                            }
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+            try {
+                if (a != null) {
+                    initPrefs(a.applicationContext)
+                    appCtx = a.applicationContext
+                    ensureReceiver(a.applicationContext)
+                }
+            } catch (_: Exception) {}
+            val result = chain.proceed()
+            try {
+                if (a != null) {
+                    applyStatusBarPolicy(a)
+                    if (gMasterOn && gNavBarOff) applyNavBar(a) else showNavBar(a)
+                    createNotification(a)
+                }
+            } catch (_: Exception) {}
+            mainHandler.postDelayed({
+                if (a != null && gCurrentActivity === a && !a.isFinishing && !a.isDestroyed) {
+                    scanAllWindows()
+                    applyStatusBarPolicy(a)
+                    if (gMasterOn && gNavBarOff) applyNavBar(a) else showNavBar(a)
+                }
+            }, 400)
+            startPeriodicScan()
+            LogUtil.diagDump()
+            result
+        })
+        LogUtil.info("  ✓ onResume")
+        module.hook(c.getDeclaredMethod("onPause")).setId("op").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain ->
+            val a = chain.thisObject as? Activity
+            if (gCurrentActivity === a) stopPeriodicScan()
+            val result = chain.proceed()
+            mainHandler.postDelayed({
+                try {
+
+                    if (a != null && a.hasWindowFocus() && !a.isFinishing) refreshVideoPauseState("activity-onPause")
+                } catch (_: Throwable) {}
+            }, 120L)
+            result
+        })
+        LogUtil.info("  ✓ onPause")
+        module.hook(c.getDeclaredMethod("onStop")).setId("osp").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain ->
+            val result = chain.proceed()
+            onRecoverySafetyActivityStopped()
+            result
+        })
+        LogUtil.info("  ✓ onStop")
+    } catch (e: Exception) { LogUtil.error("lifecycle", e) }
+
+    if (pkg == TargetNames.CN_PACKAGE || pkg == TargetNames.OVERSEA_PACKAGE) installRootSettingsEntry(module, classLoader)
+    val settingsSpec = nativeSettingsSpec()
+    var nativeSettingsListHookCount = 0
+    for ((classIndex, settingsClassName) in listOf(
+        "com.dragon.read.component.biz.impl.mine.settings.SettingsActivity",
+        "com.dragon.read.component.biz.impl.mine.settings.KmpSettingsActivity",
+    ).withIndex()) {
+        try {
+            val settingsClass = Class.forName(settingsClassName, false, classLoader)
+            settingsClass.declaredMethods
+                .filter {
+                    java.util.List::class.java.isAssignableFrom(it.returnType) &&
+                        it.parameterCount <= 2 &&
+                        !java.lang.reflect.Modifier.isStatic(it.modifiers) &&
+                        (settingsSpec.listMethods.isEmpty() || it.name in settingsSpec.listMethods)
+                }
+                .forEachIndexed { methodIndex, method ->
+                    module.hook(method)
+                        .setId("nativeSettingsList_${classIndex}_$methodIndex")
+                        .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                        .intercept(Hooker { chain ->
+                            val result = chain.proceed()
+                            injectNativeSettingsList(result, classLoader, settingsSpec)
+                            result
+                        })
+                    nativeSettingsListHookCount++
+                    LogUtil.info("  ✓ native settings list $settingsClassName.${method.name}/${method.parameterCount} -> ${settingsSpec.itemClass}")
+                }
+        } catch (_: Throwable) {}
+    }
+
+    if (settingsSpec.clickClass.isNotBlank()) try {
+        val clickClass = Class.forName(settingsSpec.clickClass, false, classLoader)
+        clickClass.declaredMethods.filter { it.name == "onClick" }.forEachIndexed { index, method ->
+            module.hook(method)
+                .setId("nativeSettingsClick_$index")
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .intercept(Hooker { chain ->
+                    val host = chain.thisObject
+                    if (host != null && boundSettingsTitle(host) == "模块设置") {
+                        LogUtil.info("点击原生模块设置项 | ${settingsSpec.clickClass}")
+                        mainHandler.post { showPanel(gSettingsActivity ?: gCurrentActivity) }
+                        null
+                    } else chain.proceed()
+                })
+        }
+        LogUtil.info("  ✓ native settings click ${settingsSpec.clickClass}")
+    } catch (e: Throwable) {
+        LogUtil.warn("  ${settingsSpec.clickClass} 设置点击 Hook 失败: $e")
+    }
+
+    settingsSpec.checkedClass?.let { checkedClassName ->
+        try {
+            val checkedClass = Class.forName(checkedClassName, false, classLoader)
+            checkedClass.declaredMethods.filter { it.name == "onCheckedChanged" }.forEachIndexed { index, method ->
+                module.hook(method)
+                    .setId("nativeSettingsChecked_$index")
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                    .intercept(Hooker { chain ->
+                        val host = chain.thisObject
+                        if (host != null && boundSettingsTitle(host) == "模块设置") {
+                            val checked = try { chain.getArg(1) as? Boolean } catch (_: Throwable) { null }
+                            if (checked != null) {
+                                setMasterEnabled(checked, appCtx, "native-settings")
+                                LogUtil.info("原生设置项同步模块总开关 -> $checked")
+                            }
+                        }
+                        chain.proceed()
+                    })
+            }
+            LogUtil.info("  ✓ native settings checked $checkedClassName")
+        } catch (e: Throwable) {
+            LogUtil.warn("  $checkedClassName 设置开关 Hook 失败: $e")
+        }
+    }
+
+    if (nativeSettingsListHookCount == 0) {
+        LogUtil.warn("  原生设置列表 Hook 未找到 | profile=${gNames.profileId} | methods=${settingsSpec.listMethods}")
+    }
+
+    var settingsHookCount = 0
+    for ((index, settingsClassName) in listOf(
+        "com.dragon.read.component.biz.impl.mine.settings.SettingsActivity",
+        "com.dragon.read.component.biz.impl.mine.settings.KmpSettingsActivity",
+    ).withIndex()) {
+        try {
+            val c = Class.forName(settingsClassName, false, classLoader)
+            module.hook(c.getDeclaredMethod("onCreate", android.os.Bundle::class.java))
+                .setId("st$index")
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .intercept(Hooker { chain ->
+                    val a = chain.thisObject as? Activity
+                    gSettingsActivity = a
+                    val r = chain.proceed()
+                    if (a != null) scheduleSettingsEntryInjection(a)
+                    r
+                })
+            settingsHookCount++
+            LogUtil.info("  ✓ settings $settingsClassName")
+        } catch (_: Throwable) {}
+    }
+    if (settingsHookCount == 0) LogUtil.warn("  设置页 Activity 未找到")
+
+    try {
+        val hClass = Class.forName(gNames.oledBright, false, classLoader)
+        module.hook(hClass.getDeclaredMethod("a", java.util.List::class.java)).setId("oled").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain ->
+            if (!gMasterOn || !gOledProtectOn) return@Hooker chain.proceed()
+            try {
+                val list = chain.getArg(0) as? java.util.List<*>
+                if (list != null && list.isNotEmpty()) {
+                    val filtered = list.filter { it == null || !isBrightnessAction(it) }
+                    if (filtered.size < list.size) {
+                        LogUtil.incr("oledBrightBlock")
+                        val na = (chain.args as Array<Any?>).copyOf()
+                        na[0] = java.util.ArrayList(filtered)
+                        return@Hooker chain.proceed(na)
+                    }
+                }
+            } catch (_: Exception) {}
+            chain.proceed()
+        })
+        LogUtil.info("  ✓ OLED 亮度拦截 ${hClass.name}.a(List)")
+    } catch (e: Exception) { LogUtil.warn("  ${gNames.oledBright} OLED 未找到: $e") }
+}
+
+internal fun Hooks.installPlaybackHooks(module: MainHook, classLoader: ClassLoader, pkg: String) {
+    fun ham(clazz: Class<*>, methodName: String, hookId: String, block: (XposedInterface.Chain) -> Any?) {
+        clazz.declaredMethods.filter { it.name == methodName }.forEachIndexed { i, m ->
+            try {
+                module.hook(m).setId("${hookId}_$i").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> block(chain) })
+            } catch (_: Exception) {}
+        }
+    }
+    fun hac(clazz: Class<*>, hookId: String, block: (XposedInterface.Chain) -> Any?) {
+        clazz.declaredConstructors.forEachIndexed { i, c ->
+            try {
+                module.hook(c).setId("${hookId}_$i").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> block(chain) })
+            } catch (_: Exception) {}
+        }
+    }
+
+    fun hookPlaybackState(className: String, hookId: String) {
+        try {
+            val c = Class.forName(className, false, classLoader)
+            ham(c, "onPlaybackStateChanged", hookId) { chain ->
+                val result = chain.proceed()
+                try {
+                    val state = chain.args.firstOrNull { it is Int } as? Int
+                    when (state) {
+                        1 -> {
+                            setVideoPaused(false, "$className#state=1")
+                            scheduleDefaultSpeedApply("$className#state=1")
+                        }
+                        2 -> setVideoPaused(true, "$className#state=2")
+                        else -> {
+                            val inquirer = chain.args.firstOrNull { arg ->
+                                arg?.javaClass?.name?.endsWith(".VideoStateInquirer") == true
+                            }
+                            updateVideoPausedFromInquirer(inquirer, "$className#inquirer", null)
+                        }
+                    }
+                } catch (e: Throwable) { LogUtil.warn("playback state parse failed: $className: $e") }
+                result
+            }
+            LogUtil.info("  ✓ playback detector: $className")
+        } catch (e: Throwable) { LogUtil.warn("  playback detector missing: $className: $e") }
+    }
+
+    hookPlaybackState("com.ss.android.videoshop.controller.VideoController", "vcState")
+    hookPlaybackState(gNames.playbackState, "nsState")
+
+    fun hookVideoPlayListener(className: String, hookId: String) {
+        try {
+            val c = Class.forName(className, false, classLoader)
+            val captureAgency = className == gNames.rightViewAgency
+            ham(c, "onVideoPause", "${hookId}Pause") { chain ->
+                if (captureAgency) rememberRightViewAgency(chain.thisObject)
+                val result = chain.proceed()
+                setVideoPaused(true, "${className}#onVideoPause")
+                if (captureAgency && gRestoreControlsOnPause && gVideoPaused) {
+                    val agency = chain.thisObject
+                    if (agency != null) enqueueUiRoot(rightViewAgencyRoot(agency))
+                }
+                result
+            }
+            ham(c, "onVideoPlay", "${hookId}Play") { chain ->
+                if (captureAgency) rememberRightViewAgency(chain.thisObject)
+                val result = chain.proceed()
+                setVideoPaused(false, "${className}#onVideoPlay")
+                scheduleDefaultSpeedApply("${className}#onVideoPlay")
+                result
+            }
+            ham(c, "onPlaybackStateChanged", "${hookId}State") { chain ->
+                if (captureAgency) rememberRightViewAgency(chain.thisObject)
+                val result = chain.proceed()
+                val state = chain.args.firstOrNull { it is Int } as? Int
+                when (state) {
+                    1 -> {
+                        setVideoPaused(false, "${className}#state=1")
+                        scheduleDefaultSpeedApply("${className}#state=1")
+                    }
+                    2 -> setVideoPaused(true, "${className}#state=2")
+                }
+                result
+            }
+            LogUtil.info("  ✓ video listener detector: $className")
+        } catch (e: Throwable) {
+            LogUtil.warn("  video listener detector missing: $className: $e")
+        }
+    }
+
+    hookVideoPlayListener("com.ss.android.videoshop.mediaview.VideoPatchLayout", "videoPatch")
+    hookVideoPlayListener("com.ss.android.videoshop.context.VideoContext", "videoContext")
+    hookVideoPlayListener(gNames.rightViewAgency, "rightAgency")
+    hookVideoPlayListener("com.dragon.read.component.shortvideo.impl.inject.view.FullScreenViewInjectAgency", "fullScreenAgency")
+
+    val shortVideoHolderClasses = listOf(gNames.holderBaseS1)
+    var shortPlaybackHookCount = 0
+    shortVideoHolderClasses.forEachIndexed { classIndex, className ->
+        try {
+            val c = Class.forName(className, false, classLoader)
+            ham(c, gNames.shortStateMethod, "shortState_${classIndex}") { chain ->
+                val result = chain.proceed()
+                try {
+                    val holder = chain.thisObject
+                    val state = chain.args.firstOrNull { it is Int } as? Int
+                    registerShortVideoHolder(holder, state)
+                    if (state == 1 || state == 2) {
+                        LogUtil.info("播放状态回调命中 | class=$className | method=${gNames.shortStateMethod} | state=$state | visible=${isShortVideoHolderVisible(holder)}")
+                        setVideoPaused(state == 2, "$className#${gNames.shortStateMethod}=$state")
+                        if (state == 1) scheduleDefaultSpeedApply("$className#${gNames.shortStateMethod}=1")
+                    }
+                } catch (e: Throwable) {
+                    LogUtil.warn("short-video playback parse failed: $className: $e")
+                }
+                result
+            }
+            shortPlaybackHookCount++
+        } catch (_: Throwable) {}
+    }
+
+    try {
+        val holderCls = Class.forName(gNames.shortHolder, false, classLoader)
+        holderCls.declaredMethods.filter { m ->
+            m.name == gNames.shortStateMethod && m.parameterCount == 2 &&
+                m.parameterTypes[1] == Integer.TYPE
+        }.forEachIndexed { index, method ->
+            module.hook(method).setId("shortStateD0_$index")
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .intercept(Hooker { chain ->
+                    val result = chain.proceed()
+                    val state = try { chain.getArg(1) as? Int } catch (_: Throwable) { null }
+                    registerShortVideoHolder(chain.thisObject, state)
+                    if (state == 1) {
+                        setVideoPaused(false, "SingleVideoHolder#${method.name}=1")
+                        scheduleDefaultSpeedApply("SingleVideoHolder#${method.name}=1")
+                    } else if (state == 2) {
+                        setVideoPaused(true, "SingleVideoHolder#${method.name}=2")
+                    }
+                    result
+                })
+            LogUtil.info("  ✓ SingleVideoHolder 播放状态适配: ${method.name}")
+        }
+    } catch (e: Throwable) {
+        LogUtil.warn("  SingleVideoHolder 状态回调 Hook 未命中: $e")
+    }
+    try {
+        val c = Class.forName(gNames.shortHolder, false, classLoader)
+        hac(c, "shortHolderCtor") { chain ->
+            val result = chain.proceed()
+            registerShortVideoHolder(chain.thisObject)
+            result
+        }
+        ham(c, "onBind", "shortHolderBind") { chain ->
+            val result = chain.proceed()
+
+            registerShortVideoHolder(chain.thisObject, 0)
+            if (gRestoreControlsOnPause) refreshVideoPauseState("short-holder-bind")
+            result
+        }
+
+        try {
+            val nativeClean = c.getDeclaredMethod(
+                gNames.shortControlsMethod,
+                Boolean::class.java,
+                Boolean::class.java,
+            )
+            module.hook(nativeClean)
+                .setId("shortNativeClean")
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .intercept(Hooker { chain ->
+                    if (!shouldForceShortVideoCleanMask()) return@Hooker chain.proceed()
+                    try {
+                        val requested = chain.getArg(0) as? Boolean
+                        if (requested == false) {
+                            val args = (chain.args as Array<Any?>).copyOf()
+                            args[0] = true
+                            LogUtil.incr("shortNativeCleanForce")
+                            return@Hooker chain.proceed(args)
+                        }
+                    } catch (_: Throwable) {}
+                    chain.proceed()
+                })
+            LogUtil.info("  ✓ native clean-screen ${gNames.shortHolder}.${gNames.shortControlsMethod}")
+        } catch (e: Throwable) {
+            LogUtil.warn("  native clean-screen hook missing: $e")
+        }
+
+        module.hook(Class.forName(if (gPkg == TargetNames.CN_PACKAGE) gNames.holderBaseS1 else gNames.shortHolder, false, classLoader).getDeclaredMethod(gNames.shortMaskMethod, Boolean::class.java))
+            .setId("shortMask")
+            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+            .intercept(Hooker { chain ->
+                val result = chain.proceed()
+                if (shouldForceShortVideoCleanMask()) rememberAndForceShortVideoMaskInvisible(chain.thisObject)
+                result
+            })
+    } catch (_: Throwable) {}
+
+
+
+    if (gPkg == "com.phoenix.read") {
+        try {
+            val homeFragment = Class.forName(
+                "com.dragon.read.component.shortvideo.impl.v2.SeriesBookMallTabFragment",
+                false,
+                classLoader,
+            )
+            hac(homeFragment, "cnHomeFragmentCtor") { chain ->
+                val result = chain.proceed()
+                registerCnHomeFragment(chain.thisObject)
+                result
+            }
+            val homeMaskMethod = gNames.homeFragmentMaskMethod
+            if (homeMaskMethod.isBlank()) throw NoSuchMethodException("homeFragmentMaskMethod blank")
+            module.hook(homeFragment.getDeclaredMethod(homeMaskMethod, Boolean::class.java))
+                .setId("cnHomeMask")
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .intercept(Hooker { chain ->
+                    registerCnHomeFragment(chain.thisObject)
+
+                    val result = if (shouldForceShortVideoCleanMask()) {
                         try {
                             val requested = chain.getArg(0) as? Boolean
                             if (requested == false) {
                                 val args = (chain.args as Array<Any?>).copyOf()
                                 args[0] = true
-                                LogUtil.incr("shortNativeCleanForce")
-                                return@Hooker chain.proceed(args)
-                            }
-                        } catch (_: Throwable) {}
-                        chain.proceed()
-                    })
-                LogUtil.info("  ✓ native clean-screen ${gNames.shortHolder}.${gNames.shortControlsMethod}")
-            } catch (e: Throwable) {
-                LogUtil.warn("  native clean-screen hook missing: $e")
-            }
-
-            module.hook(c.getDeclaredMethod(gNames.shortMaskMethod, Boolean::class.java))
-                .setId("shortMask")
-                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                .intercept(Hooker { chain ->
-                    val result = chain.proceed()
-                    if (shouldForceShortVideoCleanMask()) rememberAndForceShortVideoMaskInvisible(chain.thisObject)
+                                LogUtil.incr("homeNativeCleanForce")
+                                chain.proceed(args)
+                            } else chain.proceed()
+                        } catch (_: Throwable) { chain.proceed() }
+                    } else chain.proceed()
+                    forceCnHomeFragmentMaskInvisible(chain.thisObject)
                     result
                 })
-        } catch (_: Throwable) {}
-
-        if (gPkg == "com.phoenix.read") {
-            try {
-                val homeFragment = Class.forName(
-                    "com.dragon.read.component.shortvideo.impl.v2.SeriesBookMallTabFragment",
-                    false,
-                    classLoader,
-                )
-                hac(homeFragment, "cnHomeFragmentCtor") { chain ->
-                    val result = chain.proceed()
-                    registerCnHomeFragment(chain.thisObject)
-                    result
-                }
-                val homeMaskMethod = gNames.homeFragmentMaskMethod
-                if (homeMaskMethod.isBlank()) throw NoSuchMethodException("homeFragmentMaskMethod blank")
-                module.hook(homeFragment.getDeclaredMethod(homeMaskMethod, Boolean::class.java))
-                    .setId("cnHomeMask")
-                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                    .intercept(Hooker { chain ->
-                        registerCnHomeFragment(chain.thisObject)
-
-                        val result = if (shouldForceShortVideoCleanMask()) {
-                            try {
-                                val requested = chain.getArg(0) as? Boolean
-                                if (requested == false) {
-                                    val args = (chain.args as Array<Any?>).copyOf()
-                                    args[0] = true
-                                    LogUtil.incr("homeNativeCleanForce")
-                                    chain.proceed(args)
-                                } else chain.proceed()
-                            } catch (_: Throwable) { chain.proceed() }
-                        } else chain.proceed()
-                        forceCnHomeFragmentMaskInvisible(chain.thisObject)
-                        result
-                    })
-                LogUtil.info("  ✓ CN home fragment mask ${gNames.homeFragmentMaskMethod}/${gNames.homeFragmentMaskField}")
-            } catch (e: Throwable) {
-                LogUtil.warn("  CN home fragment mask missing: $e")
-            }
-        }
-
-        LogUtil.info("  ✓ short-video playback detectors: $shortPlaybackHookCount")
-
-        try {
-            val c = Class.forName("com.ss.android.videoshop.mediaview.LayerHostMediaLayout", false, classLoader)
-            ham(c, "execCommand", "videoCmd") { chain ->
-                var command: Int? = null
-                try {
-                    val cmd = chain.getArg(0)
-                    if (cmd != null) command = cmd.javaClass.getMethod("getCommand").invoke(cmd) as? Int
-                } catch (_: Throwable) {}
-                val result = chain.proceed()
-                when (command) {
-                    208 -> refreshVideoPauseState("command=208", true)
-                    207, 214 -> refreshVideoPauseState("command=$command", false)
-                }
-                result
-            }
-            ham(c, "onVideoPause", "videoPauseDirect") { chain ->
-                val result = chain.proceed()
-                setVideoPaused(true, "LayerHostMediaLayout#onVideoPause")
-                result
-            }
-            ham(c, "onVideoPlay", "videoPlayDirect") { chain ->
-                val result = chain.proceed()
-                setVideoPaused(false, "LayerHostMediaLayout#onVideoPlay")
-                scheduleDefaultSpeedApply("LayerHostMediaLayout#onVideoPlay")
-                result
-            }
-            LogUtil.info("  ✓ video command detector")
-        } catch (e: Throwable) { LogUtil.warn("  video command detector missing: $e") }
-
-        fun hookToolbarLayer(className: String, hookId: String) {
-            try {
-                val c = Class.forName(className, false, classLoader)
-                hac(c, hookId) { chain ->
-                    val result = chain.proceed()
-                    registerVideoToolbarLayer(chain.thisObject)
-                    refreshVideoPauseState("layer-created:$className")
-                    result
-                }
-                LogUtil.info("  ✓ toolbar layer tracker: $className")
-            } catch (e: Throwable) { LogUtil.warn("  toolbar layer tracker missing: $className: $e") }
-        }
-        hookToolbarLayer("com.dragon.read.pages.video.layers.toolbarlayer.ToolbarLayerFixed", "fixedLayer")
-        hookToolbarLayer("com.dragon.read.pages.video.customizelayers.CustomizeToolbarLayer", "customLayer")
-
-        fun trackLayerFromCall(chain: XposedInterface.Chain) {
-            try { registerVideoToolbarLayer(chain.thisObject) } catch (_: Throwable) {}
-        }
-
-        try { val c = Class.forName("com.dragon.read.pages.video.layers.toolbarlayer.ToolbarLayerFixed", false, classLoader)
-            ham(c, gNames.fixedToolbarShowMethod, "pb") { chain -> trackLayerFromCall(chain); if (!gMasterOn || !gPlayerOn || (gRestoreControlsOnPause && gVideoPaused)) chain.proceed() else try { if (chain.getArg(0) as? Boolean == true) { LogUtil.incr("btmBlock"); null } else chain.proceed() } catch (_: Exception) { chain.proceed() } }
-            LogUtil.info("  ✓ playerBtm") } catch (e: Exception) { LogUtil.warn("  ToolbarLayerFixed 未找到") }
-
-        try { val c = Class.forName("com.dragon.read.pages.video.customizelayers.CustomizeToolbarLayer", false, classLoader)
-            ham(c, gNames.customizeToolbarShowMethod, "pt") { chain -> trackLayerFromCall(chain); if (!gMasterOn || !gPlayerOn || (gRestoreControlsOnPause && gVideoPaused)) chain.proceed() else try { if (chain.getArg(0) as? Boolean == true) { LogUtil.incr("topBlock"); null } else chain.proceed() } catch (_: Exception) { chain.proceed() } }
-            LogUtil.info("  ✓ playerTop") } catch (e: Exception) { LogUtil.warn("  CustomizeToolbarLayer 未找到") }
-
-        try { val c = Class.forName("com.dragon.read.pages.video.customizelayers.CustomizeToolbarLayer", false, classLoader)
-            module.hook(c.getDeclaredMethod(gNames.customizeToolbarApplyMethod, Boolean::class.java, Boolean::class.java, Boolean::class.java)).setId("ctS").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> trackLayerFromCall(chain); if (!gMasterOn || !gPlayerOn || (gRestoreControlsOnPause && gVideoPaused)) chain.proceed() else try { if (chain.getArg(0) as? Boolean == true) { LogUtil.incr("topBlock"); null } else chain.proceed() } catch (_: Exception) { chain.proceed() } })
-            LogUtil.info("  ✓ CustomizeToolbarLayer.${gNames.customizeToolbarApplyMethod}") } catch (e: Exception) { LogUtil.warn("  CustomizeToolbarLayer.${gNames.customizeToolbarApplyMethod} 未找到") }
-
-        try { val c = Class.forName(gNames.toolbarBase, false, classLoader)
-            hac(c, "toolbarBaseCtor") { chain -> val r = chain.proceed(); registerToolbarBaseLayer(chain.thisObject); r }
-            module.hook(c.getDeclaredMethod("a", Boolean::class.java)).setId("gt7c").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain ->
-                registerToolbarBaseLayer(chain.thisObject)
-                if (!gMasterOn || !gPlayerOn || (gRestoreControlsOnPause && gVideoPaused)) chain.proceed() else try { if (chain.getArg(0) as? Boolean == true) { LogUtil.incr("toolbarBlock"); null } else chain.proceed() } catch (_: Exception) { chain.proceed() }
-            })
-            LogUtil.info("  ✓ ${gNames.toolbarBase}.a") } catch (e: Exception) { LogUtil.warn("  ${gNames.toolbarBase} 未找到") }
-
-        try {
-            val mgrClass = Class.forName("com.dragon.read.base.ssconfig.SsConfigMgr", false, classLoader)
-            ham(mgrClass, "getABValueJson", "downloadLimitAB") { chain ->
-                try {
-                    val key = chain.getArg(0)?.toString()
-                    if (key == DOWNLOAD_LIMIT_AB_KEY && downloadUnlimitEnabledNow()) {
-                        val json = customDownloadLimitJson()
-                        LogUtil.incr("downloadLimitABOverride")
-                        LogUtil.info("download limit override: SsConfigMgr.getABValueJson -> $json profile=${gNames.profileId}")
-                        return@ham json
-                    }
-                } catch (e: Throwable) {
-                    LogUtil.warn("download limit AB override failed: ${e.javaClass.simpleName}: ${e.message}")
-                }
-                chain.proceed()
-            }
-            LogUtil.info("  ✓ 下载数量限制 AB Hook SsConfigMgr.getABValueJson")
+            LogUtil.info("  ✓ CN home fragment mask ${gNames.homeFragmentMaskMethod}/${gNames.homeFragmentMaskField}")
         } catch (e: Throwable) {
-            LogUtil.warn("  下载数量限制 AB Hook 失败: $e")
+            LogUtil.warn("  CN home fragment mask missing: $e")
         }
+    }
 
-        try {
-            val svcClass = Class.forName("s93.q", false, classLoader)
-            val a7Methods = svcClass.declaredMethods.filter { it.name == "A7" && it.parameterCount >= 1 }
-            a7Methods.forEachIndexed { index, method ->
-                module.hook(method).setId("downloadLimitKmpA7_$index")
-                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                    .intercept(Hooker { chain ->
-                        val key = try { chain.getArg(0)?.toString() } catch (_: Throwable) { null }
-                        if (key == DOWNLOAD_LIMIT_AB_KEY && downloadUnlimitEnabledNow()) {
-                            val json = customDownloadLimitJson()
-                            LogUtil.incr("downloadLimitKmpOverride")
-                            LogUtil.info("download limit override: s93.q.A7 -> $json profile=${gNames.profileId}")
-                            json
-                        } else chain.proceed()
-                    })
-            }
-            if (a7Methods.isNotEmpty()) LogUtil.info("  ✓ 下载数量限制 KMP Hook s93.q.A7")
-        } catch (_: Throwable) {}
+    LogUtil.info("  ✓ short-video playback detectors: $shortPlaybackHookCount")
 
-        try {
-            val configClass = Class.forName("xh5.f", false, classLoader)
-            hac(configClass, "downloadLimitConfigCtor") { chain ->
-                val result = chain.proceed()
-                if (downloadUnlimitEnabledNow() && overwriteDownloadLimitObject(chain.thisObject)) {
-                    LogUtil.incr("downloadLimitObjectOverride")
-                    LogUtil.info("download limit override: xh5.f ctor a/b/c=${currentDownloadLimitValues()}")
-                }
-                result
-            }
+    try {
+        val c = Class.forName("com.ss.android.videoshop.mediaview.LayerHostMediaLayout", false, classLoader)
+        ham(c, "execCommand", "videoCmd") { chain ->
+            var command: Int? = null
             try {
-                val serializerClass = Class.forName("xh5.f\$a", false, classLoader)
-                ham(serializerClass, "deserialize", "downloadLimitDeserialize") { chain ->
-                    val result = chain.proceed()
-                    if (downloadUnlimitEnabledNow() && overwriteDownloadLimitObject(result)) {
-                        LogUtil.incr("downloadLimitDeserializeOverride")
-                        LogUtil.info("download limit override: xh5.f\$a.deserialize a/b/c=${currentDownloadLimitValues()}")
-                    }
-                    result
-                }
+                val cmd = chain.getArg(0)
+                if (cmd != null) command = cmd.javaClass.getMethod("getCommand").invoke(cmd) as? Int
             } catch (_: Throwable) {}
-            LogUtil.info("  ✓ 下载数量限制对象 Hook xh5.f")
-        } catch (_: Throwable) {}
-
-        try { val c = Class.forName("com.dragon.read.component.biz.impl.BsGoldBoxServiceImpl", false, classLoader); ham(c, "tryAttach", "gb") { chain -> if (gMasterOn && gAdOn) null else chain.proceed() }; LogUtil.info("  ✓ goldBox") } catch (e: Exception) { LogUtil.warn("  BsGoldBoxServiceImpl 未找到") }
-        try { val c = Class.forName("com.bytedance.ug.sdk.novel.pendant.PlanPendantServiceImpl", false, classLoader); ham(c, "triggerEvent", "pd") { chain -> if (gMasterOn && gAdOn) null else chain.proceed() }; LogUtil.info("  ✓ pendant") } catch (e: Exception) { LogUtil.warn("  PlanPendantServiceImpl 未找到") }
-
-        try { var rc: Class<*>? = null; try { rc = Class.forName("com.dragon.read.component.biz.impl.bookmall.holder.video.VideoRedPacketHolder", false, classLoader) } catch (_: Exception) {}; if (rc != null) { hac(rc, "rp") { chain -> if (!gMasterOn || !gAdOn) chain.proceed() else { val r = chain.proceed(); try { val iv = chain.thisObject.javaClass.getField("itemView").get(chain.thisObject) as? View; iv?.visibility = View.GONE; iv?.layoutParams = ViewGroup.LayoutParams(0, 0) } catch (_: Exception) {}; r } }; LogUtil.info("  ✓ redPack") } } catch (e: Exception) { LogUtil.warn("redPack: $e") }
-
-        try { val c = Class.forName(gNames.shortHolder, false, classLoader); module.hook(c.getDeclaredMethod(gNames.shortLandscapeMethod, Boolean::class.java)).setId("fb").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> if (!gMasterOn || !gControlOn || (gRestoreControlsOnPause && gVideoPaused)) chain.proceed() else try { if (chain.getArg(0) as? Boolean == true) { val na = (chain.args as Array<Any?>).copyOf(); na[0] = false; chain.proceed(na) } else chain.proceed() } catch (_: Exception) { chain.proceed() } }); LogUtil.info("  ✓ ${gNames.shortHolder}.${gNames.shortLandscapeMethod}") } catch (e: Exception) { LogUtil.warn("  ${gNames.shortHolder} 未找到") }
-
-        try {
-            val c = Class.forName("android.view.LayoutInflater", false, classLoader)
-            ham(c, "inflate", "inf") { chain ->
-                val result = chain.proceed()
-                if (result is ViewGroup) {
-                    LogUtil.incr("inflate")
-                    installSeriesToolbarGuardsInTree(result)
-                    gNames.hideIdNames.forEach { resolveEntryId(it, result) }
-                    gNames.progressIdNames.forEach { resolveEntryId(it, result, gProgressIdSet, "进度条资源") }
-                    resolvePauseRestoreIds(result)
-                    if (gMasterOn && gControlOn && !(gRestoreControlsOnPause && gVideoPaused)) scanTreeQuick(result)
-                    if (gMasterOn && gRefreshOff) scanTreeRefreshAccessory(result)
-                    if (gMasterOn && gPlayerOn && !(gRestoreControlsOnPause && gVideoPaused)) scanTreePlayer(result)
-                    if (gMasterOn && gProgressOff && !(gRestoreControlsOnPause && gVideoPaused)) scanTreeProgress(result)
+            val result = chain.proceed()
+            when (command) {
+                208 -> setVideoPaused(true, "command=208")
+                207, 214 -> setVideoPaused(false, "command=$command")
+            }
+            result
+        }
+        ham(c, "onVideoPause", "videoPauseDirect") { chain ->
+            val result = chain.proceed()
+            setVideoPaused(true, "LayerHostMediaLayout#onVideoPause")
+            result
+        }
+        ham(c, "onVideoPlay", "videoPlayDirect") { chain ->
+            val result = chain.proceed()
+            setVideoPaused(false, "LayerHostMediaLayout#onVideoPlay")
+            scheduleDefaultSpeedApply("LayerHostMediaLayout#onVideoPlay")
+            result
+        }
+        ham(c, "onPlaybackStateChanged", "videoPlaybackState") { chain ->
+            val result = chain.proceed()
+            val state = chain.args.firstOrNull { it is Int } as? Int
+            when (state) {
+                1 -> setVideoPaused(false, "LayerHostMediaLayout#state=1")
+                2 -> setVideoPaused(true, "LayerHostMediaLayout#state=2")
+                else -> {
+                    val inquirer = chain.args.firstOrNull { arg ->
+                        arg?.javaClass?.name?.endsWith(".VideoStateInquirer") == true
+                    }
+                    updateVideoPausedFromInquirer(inquirer, "LayerHostMediaLayout#inquirer", null)
                 }
+            }
+            result
+        }
+        LogUtil.info("  ✓ video command detector")
+    } catch (e: Throwable) { LogUtil.warn("  video command detector missing: $e") }
+
+    fun hookToolbarLayer(className: String, hookId: String) {
+        try {
+            val c = Class.forName(className, false, classLoader)
+            hac(c, hookId) { chain ->
+                val result = chain.proceed()
+                registerVideoToolbarLayer(chain.thisObject)
+                refreshVideoPauseState("layer-created:$className")
                 result
             }
-            LogUtil.info("  ✓ inflate")
-        } catch (e: Exception) { LogUtil.error("inflate", e) }
+            LogUtil.info("  ✓ toolbar layer tracker: $className")
+        } catch (e: Throwable) { LogUtil.warn("  toolbar layer tracker missing: $className: $e") }
+    }
+    hookToolbarLayer("com.dragon.read.pages.video.layers.toolbarlayer.ToolbarLayerFixed", "fixedLayer")
+    hookToolbarLayer("com.dragon.read.pages.video.customizelayers.CustomizeToolbarLayer", "customLayer")
 
-        try {
-            val c = Class.forName("android.view.View", false, classLoader)
-            ham(c, "setVisibility", "sv") { chain ->
-                if (gInternalViewMutation.get() == true) return@ham chain.proceed()
-                val view = chain.thisObject as? View
-                val targetVisibility = chain.getArg(0) as? Int
+    fun trackLayerFromCall(chain: XposedInterface.Chain) {
+        try { registerVideoToolbarLayer(chain.thisObject) } catch (_: Throwable) {}
+    }
 
-                if (view != null && targetVisibility != null) {
-                    synchronized(gSavedViewStates) {
-                        gSavedViewStates[view]?.visibility = targetVisibility
-                    }
-                }
+    try { val c = Class.forName("com.dragon.read.pages.video.layers.toolbarlayer.ToolbarLayerFixed", false, classLoader)
+        ham(c, gNames.fixedToolbarShowMethod, "pb") { chain -> trackLayerFromCall(chain); if (!gMasterOn || !gPlayerOn || (gRestoreControlsOnPause && gVideoPaused)) chain.proceed() else try { if (chain.getArg(0) as? Boolean == true) { LogUtil.incr("btmBlock"); null } else chain.proceed() } catch (_: Exception) { chain.proceed() } }
+        LogUtil.info("  ✓ playerBtm") } catch (e: Exception) { LogUtil.warn("  ToolbarLayerFixed 未找到") }
 
-                if (!gMasterOn || (gRestoreControlsOnPause && gVideoPaused)) return@ham chain.proceed()
-                try {
-                    LogUtil.incr("setVis")
-                    if (targetVisibility == View.VISIBLE && view != null) {
-                        val replacement = when {
-                            shouldForceShortVideoCleanMask() && synchronized(gCleanMaskViews) { gCleanMaskViews.containsKey(view) } -> View.INVISIBLE
-                            gRefreshOff && (synchronized(gKnownRefreshAccessoryViews) { gKnownRefreshAccessoryViews.containsKey(view) } || isRefreshAccessoryContainer(view)) -> {
-                                synchronized(gKnownRefreshAccessoryViews) { gKnownRefreshAccessoryViews[view] = true }
-                                View.GONE
-                            }
-                            gControlOn && isNativeMainBottomFrame(view) -> {
-                                synchronized(gKnownMainBottomNavViews) { gKnownMainBottomNavViews[view] = true }
-                                View.GONE
-                            }
-                            gControlOn && isNativeVideoFeedBottomMask(view) -> {
-                                synchronized(gKnownBottomBackdropViews) { gKnownBottomBackdropViews[view] = true }
-                                mainHandler.post { enforceNativeMainBottomHidden(gCurrentActivity) }
-                                View.GONE
-                            }
-                            gControlOn && isHomeBottomBackdropMarker(view) -> {
-                                mainHandler.post { collapseHomeBottomBackdrop(view) }
-                                View.GONE
-                            }
-                            gControlOn && (quickMatch(view) || isKnownMainBottomNav(view) || isMainBottomNavContainer(view) || isKnownBottomBackdrop(view)) ->
-                                if (shouldCollapseControl(view)) View.GONE else View.INVISIBLE
-                            gPlayerOn && seriesToolbarKind(view) != 0 -> {
-                                rememberSeriesToolbar(view, seriesToolbarKind(view))
-                                View.INVISIBLE
-                            }
-                            gProgressOff && isProgressBar(view) -> View.GONE
-                            else -> null
-                        }
-                        if (replacement != null) {
-                            rememberViewState(view, View.VISIBLE)
-                            val args = (chain.args as Array<Any?>).copyOf()
-                            args[0] = replacement
-                            return@ham chain.proceed(args)
-                        }
-                    }
-                    chain.proceed()
-                } catch (_: Exception) { chain.proceed() }
-            }
-            LogUtil.info("  ✓ setVis")
-        } catch (e: Exception) { LogUtil.error("setVis", e) }
-        try {
-            val c = Class.forName("android.view.ViewGroup", false, classLoader)
-            ham(c, "addView", "av") { chain ->
-                val v = try { chain.getArg(0) as? View } catch (_: Throwable) { null }
+    try { val c = Class.forName("com.dragon.read.pages.video.customizelayers.CustomizeToolbarLayer", false, classLoader)
+        ham(c, gNames.customizeToolbarShowMethod, "pt") { chain -> trackLayerFromCall(chain); if (!gMasterOn || !gPlayerOn || (gRestoreControlsOnPause && gVideoPaused)) chain.proceed() else try { if (chain.getArg(0) as? Boolean == true) { LogUtil.incr("topBlock"); null } else chain.proceed() } catch (_: Exception) { chain.proceed() } }
+        LogUtil.info("  ✓ playerTop") } catch (e: Exception) { LogUtil.warn("  CustomizeToolbarLayer 未找到") }
 
-                val result = chain.proceed()
-                try {
-                    if (v != null) installSeriesToolbarGuardsInTree(v)
-                    if (!gMasterOn || (gRestoreControlsOnPause && gVideoPaused)) return@ham result
-                    LogUtil.incr("addView")
-                    if (v != null) {
-                        if (gControlOn && isNativeMainBottomFrame(v)) collapseNativeMainBottomFrame(v)
-                        else if (gControlOn && isNativeVideoFeedBottomMask(v)) collapseNativeVideoFeedBottomMask(v)
-                        else if (gControlOn && (quickMatch(v) || isMainBottomNavContainer(v))) blindView(v)
-                        if (gRefreshOff && isRefreshAccessoryContainer(v)) hideRefreshAccessory(v)
-                        if (gPlayerOn) hideSeriesToolbarView(v)
-                        if (gProgressOff && isProgressBar(v) && v.visibility == View.VISIBLE) {
-                            rememberViewState(v)
-                            setModuleVisibility(v, View.GONE)
-                        }
-                    }
-                } catch (_: Exception) {}
-                result
-            }
-            LogUtil.info("  ✓ addView")
-        } catch (e: Exception) { LogUtil.error("addView", e) }
+    try { val c = Class.forName("com.dragon.read.pages.video.customizelayers.CustomizeToolbarLayer", false, classLoader)
+        module.hook(c.getDeclaredMethod(gNames.customizeToolbarApplyMethod, Boolean::class.java, Boolean::class.java, Boolean::class.java)).setId("ctS").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> trackLayerFromCall(chain); if (!gMasterOn || !gPlayerOn || (gRestoreControlsOnPause && gVideoPaused)) chain.proceed() else try { if (chain.getArg(0) as? Boolean == true) { LogUtil.incr("topBlock"); null } else chain.proceed() } catch (_: Exception) { chain.proceed() } })
+        LogUtil.info("  ✓ CustomizeToolbarLayer.${gNames.customizeToolbarApplyMethod}") } catch (e: Exception) { LogUtil.warn("  CustomizeToolbarLayer.${gNames.customizeToolbarApplyMethod} 未找到") }
 
-        try { val c = Class.forName("com.dragon.read.recyler.AbsRecyclerViewHolder", false, classLoader); hac(c, "cc") { chain -> if (gMasterOn) try { val v = chain.getArg(0) as? View; if (v != null) { if (gControlOn) scanTreeQuick(v) else scanTreeRestore(v) } } catch (_: Exception) {}; chain.proceed() }; try { module.hook(c.getDeclaredMethod("onBind", Object::class.java, Int::class.java)).setId("cb").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> if (gMasterOn) try { val iv = chain.thisObject.javaClass.getField("itemView").get(chain.thisObject) as? View; if (iv != null) { if (gControlOn) scanTreeQuick(iv) else scanTreeRestore(iv) } } catch (_: Exception) {}; chain.proceed() }) } catch (_: Exception) {}; LogUtil.info("  ✓ card") } catch (e: Exception) { LogUtil.warn("  AbsRecyclerViewHolder 未找到") }
+    try { val c = Class.forName(gNames.toolbarBase, false, classLoader)
+        hac(c, "toolbarBaseCtor") { chain -> val r = chain.proceed(); registerToolbarBaseLayer(chain.thisObject); r }
+        module.hook(c.getDeclaredMethod("a", Boolean::class.java)).setId("gt7c").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain ->
+            registerToolbarBaseLayer(chain.thisObject)
+            if (!gMasterOn || !gPlayerOn || (gRestoreControlsOnPause && gVideoPaused)) chain.proceed() else try { if (chain.getArg(0) as? Boolean == true) { LogUtil.incr("toolbarBlock"); null } else chain.proceed() } catch (_: Exception) { chain.proceed() }
+        })
+        LogUtil.info("  ✓ ${gNames.toolbarBase}.a") } catch (e: Exception) { LogUtil.warn("  ${gNames.toolbarBase} 未找到") }
 
-        try { val c = Class.forName("androidx.swiperefreshlayout.widget.SwipeRefreshLayout", false, classLoader); module.hook(c.getDeclaredMethod("onInterceptTouchEvent", android.view.MotionEvent::class.java)).setId("sw").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> if (gMasterOn && gRefreshOff) false else chain.proceed() }); LogUtil.info("  ✓ swipe") } catch (e: Exception) { LogUtil.warn("  SwipeRefreshLayout 未找到") }
-
-        try { val c = Class.forName(gNames.topZoneTouch, false, classLoader); module.hook(c.getDeclaredMethod("onTouchEvent", android.view.MotionEvent::class.java)).setId("tz1").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> if (gMasterOn && gTopZoneOn && handleTopZoneEvent(chain.getArg(0) as? android.view.MotionEvent)) true else chain.proceed() }); LogUtil.info("  ✓ ${gNames.topZoneTouch}") } catch (e: Exception) { LogUtil.warn("  ${gNames.topZoneTouch} 未找到") }
-        try { val c = Class.forName("android.app.Activity", false, classLoader); module.hook(c.getDeclaredMethod("dispatchTouchEvent", android.view.MotionEvent::class.java)).setId("tz2").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> if (gMasterOn && gTopZoneOn && handleTopZoneEvent(chain.getArg(0) as? android.view.MotionEvent)) true else chain.proceed() }); LogUtil.info("  ✓ dispatchTouch") } catch (e: Exception) { LogUtil.error("tz2", e) }
-
-        try {
-            val c = Class.forName("android.app.Activity", false, classLoader)
-            module.hook(c.getDeclaredMethod("onCreate", android.os.Bundle::class.java)).setId("oc").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain ->
-                LogUtil.incr("onCreate")
-                val a = chain.thisObject as? Activity
-
-                try {
-                    if (a != null) {
-
-                        gCurrentActivity = a
-                        initPrefs(a.applicationContext)
-                        appCtx = a.applicationContext
-                        ensureReceiver(a.applicationContext)
-                    }
-                } catch (_: Exception) {}
-                val result = chain.proceed()
-                try {
-                    if (a != null) {
-                        if (gMasterOn && gStatusOn) applyCleanTop(a) else showStatusBar(a)
-                        if (gMasterOn && gNavBarOff) applyNavBar(a) else showNavBar(a)
-                        createNotification(a)
-                    }
-                } catch (_: Exception) {}
-                result
-            })
-            LogUtil.info("  ✓ onCreate")
-            module.hook(c.getDeclaredMethod("onResume")).setId("or").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain ->
-                LogUtil.incr("onResume")
-                val a = chain.thisObject as? Activity
-                gCurrentActivity = a
-
-                scheduleSettingsEntryInjection(a)
-
-                try {
-                    if (a != null) {
-                        UpdateChecker.showUpdateDialogIfNeeded(a)
-                        pollUpdatePrompt(a, 0)
-                    }
-                } catch (_: Exception) {}
-                try {
-                    if (a != null) {
-                        initPrefs(a.applicationContext)
-                        appCtx = a.applicationContext
-                        ensureReceiver(a.applicationContext)
-                    }
-                } catch (_: Exception) {}
-                val result = chain.proceed()
-                try {
-                    if (a != null) {
-                        if (gMasterOn && gStatusOn) applyCleanTop(a) else showStatusBar(a)
-                        if (gMasterOn && gNavBarOff) applyNavBar(a) else showNavBar(a)
-                        createNotification(a)
-                    }
-                } catch (_: Exception) {}
-                mainHandler.postDelayed({
-                    scanAllWindows()
-                    if (gMasterOn && gStatusOn) applyCleanTop(a) else showStatusBar(a)
-                    if (gMasterOn && gNavBarOff) applyNavBar(a) else showNavBar(a)
-                }, 400)
-                startPeriodicScan()
-                LogUtil.diagDump(true)
-                result
-            })
-            LogUtil.info("  ✓ onResume")
-            module.hook(c.getDeclaredMethod("onPause")).setId("op").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain ->
-                val a = chain.thisObject as? Activity
-                stopPeriodicScan()
-                val result = chain.proceed()
-                mainHandler.postDelayed({
+    try {
+        var parent = Class.forName(gNames.holderBaseS1, false, classLoader).superclass
+        var parentIndex = 0
+        while (parent != null && parent != Any::class.java) {
+            val parentClass = parent
+            parentClass.declaredMethods
+                .filter { it.name == gNames.shortStateMethod }
+                .forEachIndexed { methodIndex, method ->
                     try {
-
-                        if (a != null && a.hasWindowFocus() && !a.isFinishing) refreshVideoPauseState("activity-onPause")
-                    } catch (_: Throwable) {}
-                }, 120L)
-                result
-            })
-            LogUtil.info("  ✓ onPause")
-        } catch (e: Exception) { LogUtil.error("lifecycle", e) }
-
-        val settingsSpec = nativeSettingsSpec()
-        var nativeSettingsListHookCount = 0
-        for ((classIndex, settingsClassName) in listOf(
-            "com.dragon.read.component.biz.impl.mine.settings.SettingsActivity",
-            "com.dragon.read.component.biz.impl.mine.settings.KmpSettingsActivity",
-        ).withIndex()) {
-            try {
-                val settingsClass = Class.forName(settingsClassName, false, classLoader)
-                settingsClass.declaredMethods
-                    .filter { it.name in settingsSpec.listMethods && java.util.List::class.java.isAssignableFrom(it.returnType) }
-                    .forEachIndexed { methodIndex, method ->
                         module.hook(method)
-                            .setId("nativeSettingsList_${classIndex}_$methodIndex")
+                            .setId("shortStateParent_${parentIndex}_$methodIndex")
                             .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                             .intercept(Hooker { chain ->
                                 val result = chain.proceed()
-                                injectNativeSettingsList(result, classLoader, settingsSpec)
+                                try {
+                                    val state = chain.args.firstOrNull { it is Int } as? Int
+                                    if (state == 1 || state == 2) {
+                                        LogUtil.info("短视频父类状态回调命中 | class=${parentClass.name} | state=$state")
+                                        setVideoPaused(state == 2, "${parentClass.name}#${gNames.shortStateMethod}=$state")
+                                        if (state == 1) scheduleDefaultSpeedApply("${parentClass.name}#${gNames.shortStateMethod}=1")
+                                    }
+                                } catch (_: Throwable) {}
                                 result
                             })
-                        nativeSettingsListHookCount++
-                        LogUtil.info("  ✓ native settings list $settingsClassName.${method.name} -> ${settingsSpec.itemClass}")
-                    }
-            } catch (_: Throwable) {}
+                    } catch (_: Throwable) {}
+                }
+            parentClass.declaredMethods
+                .filter {
+                    it.name == "D2" &&
+                        it.parameterTypes.size == 2 &&
+                        it.parameterTypes[0] == String::class.java &&
+                        it.parameterTypes[1] == java.lang.Boolean.TYPE
+                }
+                .forEachIndexed { methodIndex, method ->
+                    try {
+                        module.hook(method)
+                            .setId("shortPauseMarker_${parentIndex}_$methodIndex")
+                            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                            .intercept(Hooker { chain ->
+                                val result = chain.proceed()
+                                try {
+                                    if (chain.args.firstOrNull() == "pause") {
+                                        LogUtil.info("短视频暂停标记命中 | class=${parentClass.name} | method=D2")
+                                        setVideoPaused(true, "${parentClass.name}#D2=pause")
+                                    }
+                                } catch (_: Throwable) {}
+                                result
+                            })
+                    } catch (_: Throwable) {}
+                }
+            parent = parentClass.superclass
+            parentIndex++
         }
+    } catch (e: Throwable) {
+        LogUtil.warn("  short-video parent detector missing: $e")
+    }
 
+    if (gNames.shortPlayerClass.isNotBlank()) {
         try {
-            val clickClass = Class.forName(settingsSpec.clickClass, false, classLoader)
-            clickClass.declaredMethods.filter { it.name == "onClick" }.forEachIndexed { index, method ->
+            val playerClass = Class.forName(gNames.shortPlayerClass, false, classLoader)
+            ham(playerClass, "pause", "shortPlayerPause") { chain ->
+                if (isResidualDoubleTapSingleTapPause()) {
+                    LogUtil.incr("doubleTapResidualSingleTapPauseBlocked")
+                    LogUtil.info("拦截双击评论后的原生单击暂停 | class=${playerClass.name}")
+                    return@ham null
+                }
+                val result = chain.proceed()
+                try {
+                    LogUtil.info("短视频播放器暂停命中 | class=${playerClass.name}")
+                    if (gMasterOn && gDoubleTapCommentOn &&
+                        android.os.SystemClock.uptimeMillis() - gLastDoubleTapCommentAt <= 2000L
+                    ) {
+                        val frames = Throwable().stackTrace
+                            .filter { it.className != Thread::class.java.name && !it.className.startsWith("de.robv") }
+                            .take(10)
+                            .joinToString(" <- ") { "${it.className}.${it.methodName}:${it.lineNumber}" }
+                        LogUtil.warn("双击后暂停调用栈 | $frames")
+                    }
+                    setVideoPaused(true, "${playerClass.name}#pause")
+                } catch (_: Throwable) {}
+                result
+            }
+            ham(playerClass, "resume", "shortPlayerResume") { chain ->
+                val result = chain.proceed()
+                try {
+                    LogUtil.info("短视频播放器恢复命中 | class=${playerClass.name}")
+                    setVideoPaused(false, "${playerClass.name}#resume")
+                    scheduleDefaultSpeedApply("${playerClass.name}#resume")
+                } catch (_: Throwable) {}
+                result
+            }
+            ham(playerClass, "onPlaybackStateChanged", "shortPlayerState") { chain ->
+                val result = chain.proceed()
+                try {
+                    when (val state = chain.args.firstOrNull { it is Int } as? Int) {
+                        1 -> {
+                            LogUtil.info("短视频播放器状态命中 | class=${playerClass.name} | state=1")
+                            setVideoPaused(false, "${playerClass.name}#state=1")
+                            scheduleDefaultSpeedApply("${playerClass.name}#state=1")
+                        }
+                        2 -> {
+                            LogUtil.info("短视频播放器状态命中 | class=${playerClass.name} | state=2")
+                            setVideoPaused(true, "${playerClass.name}#state=2")
+                        }
+                    }
+                } catch (_: Throwable) {}
+                result
+            }
+            LogUtil.info("  ✓ short-video player detector: ${playerClass.name}")
+        } catch (e: Throwable) {
+            LogUtil.warn("  short-video player detector missing: ${gNames.shortPlayerClass}: $e")
+        }
+    }
+}
+
+internal object ProfileInspector {
+    fun criticalProblems(names: TargetNames.Names, loader: ClassLoader): List<String> {
+        val problems = ArrayList<String>()
+        val holder = load(names.shortHolder, loader)
+        val base = load(names.holderBaseS1, loader)
+        if (holder == null || base == null || !base.isAssignableFrom(holder)) problems += "holder"
+        val controls = base?.let(::allMethods).orEmpty().any { m ->
+            m.name == names.shortControlsMethod && m.returnType == Void.TYPE &&
+                m.parameterTypes.contentEquals(arrayOf(java.lang.Boolean.TYPE, java.lang.Boolean.TYPE))
+        }
+        if (!controls) problems += "shortControlsMethod"
+        val controller = load(names.resolutionController, loader)
+        val engine = controller?.let(::fields).orEmpty().any {
+            it.name == names.resolutionEngineField && it.type.name == "com.ss.ttvideoengine.TTVideoEngine"
+        }
+        if (!engine) problems += "resolutionEngineField"
+        val modelEntries = controller?.let(::declaredMethods).orEmpty().filter { m ->
+            m.name in names.resolutionModelMethods && m.returnType == Void.TYPE &&
+                m.parameterTypes.singleOrNull()?.name == "com.ss.ttvideoengine.model.VideoModel"
+        }
+        if (modelEntries.isEmpty() || names.resolutionModelMethods.any { name -> modelEntries.none { it.name == name } }) {
+            problems += "resolutionModelMethods"
+        }
+        if (names.resolutionApplyMethod.isNotBlank() && controller?.let(::declaredMethods).orEmpty().none { m ->
+            m.name == names.resolutionApplyMethod && m.returnType == Void.TYPE &&
+                m.parameterTypes.singleOrNull()?.name == "com.ss.ttvideoengine.Resolution"
+        }) problems += "resolutionApplyMethod"
+        return problems
+    }
+
+    fun score(names: TargetNames.Names, classLoader: ClassLoader): Int {
+        var score = 0
+        val holder = load(names.shortHolder, classLoader)
+        if (holder != null) {
+            score += 24
+            if (hasMethod(holder, names.shortControlsMethod, booleanArrayOf(true, true))) score += 10
+            if (hasMethod(holder, names.shortMaskMethod, booleanArrayOf(true))) score += 7
+            if (holder.declaredMethods.any { it.name == names.shortConfigMethod }) score += 3
+            if (holder.declaredMethods.any { it.name == names.shortLayoutResetMethod }) score += 3
+            if (holder.declaredMethods.any { it.name == names.shortLandscapeMethod }) score += 3
+            if (fieldExists(holder, names.shortMaskField)) score += 3
+        }
+        val base = load(names.holderBaseS1, classLoader)
+        if (base != null) {
+            score += 8
+            if (base.declaredMethods.any { it.name == names.shortStateMethod }) score += 5
+        }
+        val controller = load(names.speedController, classLoader)
+        if (controller != null) {
+            score += 6
+            if (hasMethod(controller, names.speedControllerSetMethod, booleanArrayOf(true, false, true))) score += 4
+            if (controller.declaredMethods.any { it.name == names.speedControllerCacheMethod }) score += 3
+        }
+        val resolution = load(names.resolutionController, classLoader)
+        if (resolution != null) {
+            score += 10
+            if (fields(resolution).any { it.name == names.resolutionEngineField &&
+                it.type.name == "com.ss.ttvideoengine.TTVideoEngine" }) score += 4
+            if (names.resolutionApplyMethod.isNotBlank() && resolution.declaredMethods.any { it.name == names.resolutionApplyMethod }) score += 4
+            if (names.resolutionModelMethods.any { name -> resolution.declaredMethods.any {
+                it.name == name && it.returnType == Void.TYPE &&
+                    it.parameterTypes.singleOrNull()?.name == "com.ss.ttvideoengine.model.VideoModel"
+            } }) score += 4
+        }
+        if (names.doubleTapHandlers.any { load(it, classLoader) != null }) score += 4
+        if (load(names.rightViewAgency, classLoader) != null) score += 3
+        if (load(names.toolbarBase, classLoader) != null) score += 3
+        if (load(names.topZoneTouch, classLoader) != null) score += 2
+        if (load(names.playbackState, classLoader) != null) score += 2
+        return score.coerceAtMost(100)
+    }
+
+    fun load(name: String?, classLoader: ClassLoader): Class<*>? {
+        if (name.isNullOrBlank()) return null
+        return runCatching { Class.forName(name, false, classLoader) }.getOrNull()
+    }
+
+    fun declaredMethods(clazz: Class<*>): List<Method> {
+        return runCatching { clazz.declaredMethods.toList() }.getOrDefault(emptyList())
+    }
+
+    fun allMethods(clazz: Class<*>): List<Method> {
+        val out = LinkedHashMap<String, Method>()
+        var current: Class<*>? = clazz
+        repeat(5) {
+            val c = current ?: return@repeat
+            declaredMethods(c).forEach { m -> out.putIfAbsent(signature(m), m) }
+            current = c.superclass
+        }
+        return out.values.toList()
+    }
+
+    fun fields(clazz: Class<*>): List<Field> {
+        val out = ArrayList<Field>()
+        var current: Class<*>? = clazz
+        repeat(4) {
+            val c = current ?: return@repeat
+            runCatching { out += c.declaredFields }.getOrNull()
+            current = c.superclass
+        }
+        return out
+    }
+
+    fun boolBoolMethods(clazz: Class<*>): List<Method> {
+        return declaredMethods(clazz).filter {
+            it.returnType == Void.TYPE && it.parameterTypes.size >= 2 &&
+                it.parameterTypes[0] == Boolean::class.javaPrimitiveType &&
+                it.parameterTypes[1] == Boolean::class.javaPrimitiveType
+        }
+    }
+
+    fun boolMethods(clazz: Class<*>): List<Method> {
+        return declaredMethods(clazz).filter {
+            it.returnType == Void.TYPE && it.parameterTypes.size >= 1 &&
+                it.parameterTypes[0] == Boolean::class.javaPrimitiveType
+        }
+    }
+
+    fun methodNameSet(clazz: Class<*>?): Set<String> {
+        if (clazz == null) return emptySet()
+        return declaredMethods(clazz).map { it.name }.toHashSet()
+    }
+
+    fun motionBooleanMethods(clazz: Class<*>): List<Method> {
+        return declaredMethods(clazz).filter {
+            it.returnType == Boolean::class.javaPrimitiveType && it.parameterTypes.size == 1 && it.parameterTypes[0] == MotionEvent::class.java
+        }
+    }
+
+    fun viewFieldCount(clazz: Class<*>): Int {
+        return fields(clazz).count { field -> runCatching { View::class.java.isAssignableFrom(field.type) }.getOrDefault(false) }
+    }
+
+    fun likelyEngineField(clazz: Class<*>, preferred: String): String? {
+        if (fieldExists(clazz, preferred)) return preferred
+        return fields(clazz).firstOrNull {
+            val n = it.type.name
+            n.contains("TTVideoEngine", true) || n.contains("VideoEngine", true)
+        }?.name
+    }
+
+    fun namedOrUnique(methods: List<Method>, preferred: String): String? {
+        methods.firstOrNull { it.name == preferred }?.let { return it.name }
+        return methods.map { it.name }.distinct().singleOrNull()
+    }
+
+    fun fieldExists(clazz: Class<*>, name: String): Boolean {
+        if (name.isBlank()) return false
+        return fields(clazz).any { it.name == name }
+    }
+
+    fun hasMethod(clazz: Class<*>, name: String, signature: BooleanArray): Boolean {
+        if (name.isBlank()) return false
+        return declaredMethods(clazz).any { m ->
+            if (m.name != name || m.returnType != Void.TYPE || m.parameterTypes.size < signature.size) return@any false
+            signature.indices.all { m.parameterTypes[it] == Boolean::class.javaPrimitiveType }
+        }
+    }
+
+    fun classAffinity(candidate: Class<*>, oldName: String): Int {
+        var score = 0
+        val oldSimple = oldName.substringAfterLast('.')
+        if (candidate.simpleName == oldSimple) score += 7
+        val oldPkg = oldName.substringBeforeLast('.', "")
+        val newPkg = candidate.name.substringBeforeLast('.', "")
+        if (oldPkg.isNotBlank() && newPkg.isNotBlank()) {
+            if (oldPkg == newPkg) score += 15
+            val oldTail = oldPkg.substringAfterLast('.')
+            val newTail = newPkg.substringAfterLast('.')
+            if (oldTail.length == newTail.length) score += 2
+            if (oldTail.takeLastWhile { it.isDigit() } == newTail.takeLastWhile { it.isDigit() }) score += 1
+        }
+        return score
+    }
+
+    fun isConcrete(clazz: Class<*>): Boolean {
+        val m = clazz.modifiers
+        return !clazz.isInterface && !Modifier.isAbstract(m) && !clazz.isAnnotation && !clazz.isEnum
+    }
+
+    private fun signature(method: Method): String {
+        return method.name + method.parameterTypes.joinToString(prefix = "(", postfix = ")") { it.name }
+    }
+}
+
+internal fun Hooks.installQualityBusinessHooks(module: MainHook, classLoader: ClassLoader, pkg: String) {
+    fun ham(clazz: Class<*>, methodName: String, hookId: String, block: (XposedInterface.Chain) -> Any?) {
+        clazz.declaredMethods.filter { it.name == methodName }.forEachIndexed { i, m ->
+            try {
+                module.hook(m).setId("${hookId}_$i").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> block(chain) })
+            } catch (_: Exception) {}
+        }
+    }
+    fun hac(clazz: Class<*>, hookId: String, block: (XposedInterface.Chain) -> Any?) {
+        clazz.declaredConstructors.forEachIndexed { i, c ->
+            try {
+                module.hook(c).setId("${hookId}_$i").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> block(chain) })
+            } catch (_: Exception) {}
+        }
+    }
+
+    if (isCnPlayerLayout()) {
+        runCatching {
+            val dialog = android.app.Dialog::class.java
+            module.hook(dialog.getDeclaredMethod("dismiss")).setId("cnQualityPanelDismiss")
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain ->
+                    val panel = chain.thisObject as? android.app.Dialog
+                    val activity = gCurrentActivity
+                    fun containsQuality(view: View): Boolean {
+                        if (view is TextView && view.text.toString() == "清晰度") return true
+                        return view is ViewGroup && (0 until view.childCount).any { containsQuality(view.getChildAt(it)) }
+                    }
+                    val owner = activity?.takeIf { panel?.isShowing == true &&
+                        it.javaClass.name == "com.dragon.read.component.shortvideo.impl.ShortSeriesActivity" &&
+                        panel.window?.decorView?.let(::containsQuality) == true &&
+                        (panel.ownerActivity === it || generateSequence(panel.context) { ctx ->
+                            (ctx as? android.content.ContextWrapper)?.baseContext?.takeUnless { base -> base === ctx }
+                        }.take(12).any { ctx -> ctx === it }) }
+                    val result = chain.proceed()
+                    if (owner != null) {
+                        cnQualityPanelOwner = java.lang.ref.WeakReference(owner)
+                        owner.window.decorView.post { restoreCnQualityTitle(owner) }
+                    }
+                    result
+                })
+        }.onFailure { LogUtil.warn("国版画质面板关闭事件未安装: $it") }
+    }
+
+    if (gNames.resolutionController.isNotBlank()) {
+        try {
+            val controllerClass = Class.forName(gNames.resolutionController, false, classLoader)
+            val engineField = ProfileInspector.fields(controllerClass).single {
+                it.name == gNames.resolutionEngineField && it.type.name == "com.ss.ttvideoengine.TTVideoEngine"
+            }.apply { isAccessible = true }
+            check(gNames.resolutionModelMethods.isNotEmpty()) { "VideoModel入口未定位" }
+            for ((methodIndex, methodName) in gNames.resolutionModelMethods.withIndex()) {
+                ham(controllerClass, methodName, "maxQualityModel_${methodIndex}") { chain ->
+                    val controller = chain.thisObject
+                    val model = try { chain.getArg(0) } catch (_: Throwable) { null }
+                    val highest = findHighestResolution(model)
+
+                    if (gNames.resolutionApplyMethod.isBlank()) {
+
+                        try {
+                            val engineBefore = if (controller != null) engineField.get(controller) else null
+                            if (engineBefore != null && highest != null) gEngineMaxResolution[engineBefore] = highest
+                        } catch (_: Throwable) {}
+                    } else if (controller != null && highest != null) {
+                        gControllerMaxResolution[controller] = highest
+                    }
+
+                    val result = chain.proceed()
+                    try {
+                        if (highest != null) {
+                            LogUtil.info("最高画质：检测到 $highest rank=${resolutionRank(highest)}")
+                            if (gNames.resolutionApplyMethod.isNotBlank()) {
+
+                                if (gMasterOn && gMaxQualityOn) applyHighestViaController(controller, highest)
+                            } else {
+                                val engine = if (controller != null) engineField.get(controller) else null
+                                rememberAndApplyHighestResolution(engine, model)
+                            }
+                        }
+                    } catch (e: Throwable) {
+                        LogUtil.warn("最高画质：应用失败: $e")
+                    }
+                    result
+                }
+            }
+
+            if (gNames.resolutionApplyMethod.isBlank()) {
+                val engineClass = Class.forName("com.ss.ttvideoengine.TTVideoEngine", false, classLoader)
+                ham(engineClass, "configResolution", "maxQualityConfig") { chain ->
+                    if (!gMasterOn || !gMaxQualityOn) return@ham chain.proceed()
+                    val engine = chain.thisObject
+                    val highest = try { gEngineMaxResolution[engine] } catch (_: Throwable) { null }
+                    if (highest == null) return@ham chain.proceed()
+                    try {
+                        val requested = chain.getArg(0)
+                        if (requested !== highest) {
+                            val args = (chain.args as Array<Any?>).copyOf()
+                            args[0] = highest
+                            LogUtil.info("最高画质：拦截 $requested -> $highest")
+                            LogUtil.incr("maxQualityOverride")
+                            beginAutomaticQualitySwitch(highest, "engine-override")
+                            val result = chain.proceed(args)
+                            markAutomaticQualitySwitchSuccess(highest, "engine-override")
+                            return@ham result
+                        }
+                    } catch (_: Throwable) {}
+                    chain.proceed()
+                }
+                LogUtil.info("  ✓ 默认最高画质 ${gNames.resolutionController} + TTVideoEngine")
+            } else {
+                LogUtil.info("  ✓ 默认最高画质 ${gNames.resolutionController}.${gNames.resolutionApplyMethod}（原生切画质链）")
+            }
+        } catch (e: Throwable) {
+            LogUtil.warn("  默认最高画质 Hook 失败: $e")
+        }
+    }
+
+    if (gNames.qualityCapsule.isNotBlank()) {
+        try {
+            val holderClass = Class.forName(gNames.qualityCapsule, false, classLoader)
+            val toastField = holderClass.getDeclaredField("b").apply { isAccessible = true }
+            val spinnerField = holderClass.getDeclaredField("c").apply { isAccessible = true }
+            val textField = holderClass.getDeclaredField("d").apply { isAccessible = true }
+            fun cancelQualityToast() {
+                try {
+                    val toast = toastField.get(null) as? android.widget.Toast ?: return
+                    toast.cancel()
+                    if (toastField.get(null) === toast) {
+                        toastField.set(null, null)
+                        spinnerField.set(null, null)
+                        textField.set(null, null)
+                    }
+                } catch (e: Throwable) {
+                    LogUtil.warn("取消画质提示窗口失败: ${e.javaClass.simpleName}: ${e.message}")
+                }
+            }
+            val helperClass = Class.forName(gNames.qualityCapsule + "\$a", false, classLoader)
+            val finishMethod = helperClass.getDeclaredMethod(
+                gNames.qualityCapsuleFinishMethod, String::class.java, String::class.java, Integer.TYPE, Integer.TYPE,
+            )
+            module.hook(finishMethod).setId("qualityNoticeFinishBeforeCreate")
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .intercept(Hooker { chain ->
+                    if (!qualityNoticeBlockingEnabled()) return@Hooker chain.proceed()
+                    cancelQualityToast()
+                    LogUtil.incr("qualityNoticeFinishBeforeCreateBlocked")
+                    LogUtil.info("画质完成提示已在创建窗口前拦截")
+                    null
+                })
+            val toastClass = Class.forName(gNames.qualityToast, false, classLoader)
+            module.hook(toastClass.getDeclaredMethod("show")).setId("qualityNoticeWindowBeforeAttach")
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .intercept(Hooker { chain ->
+                    if (!qualityNoticeBlockingEnabled()) return@Hooker chain.proceed()
+                    val isQualityToast = try {
+                        toastField.get(null) === chain.thisObject
+                    } catch (_: Throwable) { false }
+                    if (!isQualityToast) return@Hooker chain.proceed()
+                    cancelQualityToast()
+                    LogUtil.incr("qualityNoticeWindowBeforeAttachBlocked")
+                    LogUtil.info("画质胶囊窗口已在 WindowManager.addView 前拦截")
+                    null
+                })
+            LogUtil.info("  ✓ 画质提示源头拦截 ${gNames.qualityCapsule}\$a.${gNames.qualityCapsuleFinishMethod} + ${gNames.qualityToast}.show")
+        } catch (e: Throwable) {
+            LogUtil.warn("国版画质胶囊窗口 Hook 未安装: $e")
+        }
+    }
+
+    val resolutionNoticeClasses = listOf(
+        "com.dragon.read.component.shortvideo.impl.ResolutionManager",
+        "com.dragon.read.component.shortvideo.saas.ShortSeriesImpl",
+        "com.dragon.read.component.shortvideo.api.ShortSeriesApi__ServiceProxy",
+        "com.dragon.read.component.shortvideo.api.ShortSeriesApi\$-CC",
+        "com.dragon.read.component.shortvideo.api.ShortSeriesApi\$DefaultImpls",
+    )
+    var resolutionNoticeHookCount = 0
+    val resolutionNoticeHookedClasses = mutableListOf<String>()
+    for ((classIndex, className) in resolutionNoticeClasses.withIndex()) {
+        try {
+            val noticeClass = Class.forName(className, false, classLoader)
+            val methods = noticeClass.declaredMethods.filter {
+                it.name == "showDefinitionLoadingToast" ||
+                    it.name == "showDefinitionFinishToast" ||
+                    it.name.startsWith("showDefinitionLoadingToast\$") ||
+                    it.name.startsWith("showDefinitionFinishToast\$")
+            }
+            methods.filter { method ->
+                !java.lang.reflect.Modifier.isAbstract(method.modifiers) &&
+                    !java.lang.reflect.Modifier.isNative(method.modifiers)
+            }.forEachIndexed { methodIndex, method ->
                 module.hook(method)
-                    .setId("nativeSettingsClick_$index")
+                    .setId("qualityNoticeBusiness_${classIndex}_$methodIndex")
                     .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                     .intercept(Hooker { chain ->
-                        val host = chain.thisObject
-                        if (host != null && boundSettingsTitle(host) == "模块设置") {
-                            LogUtil.info("点击原生模块设置项 | ${settingsSpec.clickClass}")
-                            mainHandler.post { showPanel(gSettingsActivity ?: gCurrentActivity) }
-                            null
-                        } else chain.proceed()
+                        if (!qualityNoticeBlockingEnabled()) return@Hooker chain.proceed()
+                        val texts = try {
+                            (chain.args as Array<Any?>).filterIsInstance<String>().filter { it.isNotBlank() }.joinToString(" / ")
+                        } catch (_: Throwable) { "" }
+                        val stage = if (method.name.contains("Loading")) "切换中" else "切换完成"
+                        LogUtil.incr("qualityNoticeBusinessBlocked")
+                        LogUtil.info("画质切换提示已拦截 | stage=$stage | channel=$className.${method.name} | profile=${gNames.profileId} | resolution=$gLastQualityNoticeResolution | text=$texts")
+                        null
+                    })
+                resolutionNoticeHookCount++
+            }
+            if (methods.isNotEmpty()) resolutionNoticeHookedClasses.add(className)
+        } catch (_: Throwable) {}
+    }
+    if (resolutionNoticeHookCount > 0) {
+        LogUtil.info("  ✓ 画质切换两阶段业务提示拦截 | methods=$resolutionNoticeHookCount | classes=${resolutionNoticeHookedClasses.joinToString()}")
+    } else {
+        LogUtil.warn("  画质切换两阶段业务提示入口未找到")
+    }
+
+    if (gNames.qualityNoticeClass.isNotBlank()) {
+        try {
+            val noticeClass = Class.forName(gNames.qualityNoticeClass, false, classLoader)
+            val viewField = noticeClass.getDeclaredField(gNames.qualityNoticeViewField).apply { isAccessible = true }
+            val resolutionName = gNames.qualityNoticeResolutionMethod
+            val eventName = gNames.qualityNoticeEventMethod
+            for (method in noticeClass.declaredMethods.filter { it.name == resolutionName || it.name == eventName }) {
+                module.hook(method).setId("qualityNoticeCurrent_${method.name}")
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                    .intercept(Hooker { chain ->
+                        if (!qualityNoticeBlockingEnabled()) return@Hooker chain.proceed()
+                        if (method.name == eventName && chain.getArg(1) != "show_resolution_change_toast") return@Hooker chain.proceed()
+                        val view = viewField.get(chain.thisObject) as? View
+                        if (view != null) {
+                            synchronized(gKnownQualityNoticeViews) { gKnownQualityNoticeViews[view] = true }
+                            rememberViewState(view)
+                            setModuleVisibility(view, View.GONE)
+                        }
+                        LogUtil.incr("qualityNoticeInlineBlocked")
+                        null
                     })
             }
-            LogUtil.info("  ✓ native settings click ${settingsSpec.clickClass}")
+            ham(noticeClass, "f", "qualityNoticeCurrentView") { chain ->
+                val result = chain.proceed()
+                if (qualityNoticeBlockingEnabled()) {
+                    val view = viewField.get(chain.thisObject) as? View
+                    if (view != null) {
+                        synchronized(gKnownQualityNoticeViews) { gKnownQualityNoticeViews[view] = true }
+                        rememberViewState(view)
+                        setModuleVisibility(view, View.GONE)
+                    }
+                }
+                result
+            }
         } catch (e: Throwable) {
-            LogUtil.warn("  ${settingsSpec.clickClass} 设置点击 Hook 失败: $e")
+            LogUtil.warn("当前画质提示 Hook 未命中: $e")
         }
+    }
 
-        settingsSpec.checkedClass?.let { checkedClassName ->
+    val playTipViewClassNames = listOf(gNames.playTipView).filter { it.isNotBlank() }
+    val playTipLayerShowNames = listOf("F", "z")
+    val playTipLayerHideNames = listOf("L", "y")
+    try {
+        val playTipClass = Class.forName("com.dragon.read.pages.video.layers.playtiplayer.PlayTipLayerFixed", false, classLoader)
+        for (showName in playTipLayerShowNames) {
+            val showMethods = playTipClass.declaredMethods.filter {
+                it.name == showName && it.parameterCount == 1 && CharSequence::class.java.isAssignableFrom(it.parameterTypes[0])
+            }
+            showMethods.forEachIndexed { index, showMethod ->
+                module.hook(showMethod).setId("qualityNoticePlayTipLayerFixedShow_${showName}_$index").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain ->
+                    if (qualityNoticeBlockingEnabled()) {
+                        val text = try { chain.getArg(0)?.toString() } catch (_: Throwable) { null }
+                        LogUtil.incr("qualityNoticePlayTipLayerFixedBlocked")
+                        LogUtil.info("画质切换PlayTip业务入口已拦截 | PlayTipLayerFixed.$showName | text=$text")
+                        return@Hooker null
+                    }
+                    chain.proceed()
+                })
+            }
+        }
+    } catch (e: Throwable) {
+        LogUtil.warn("  PlayTipLayerFixed 画质提示 Hook失败: $e")
+    }
+    for (playTipViewClassName in playTipViewClassNames) {
+        try {
+            val playTipViewClass = Class.forName(playTipViewClassName, false, classLoader)
+            playTipViewClass.declaredConstructors.forEachIndexed { index, constructor ->
+                module.hook(constructor)
+                    .setId("qualityNoticePlayTipViewCtor_${playTipViewClassName.replace('.', '_')}_$index")
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                    .intercept(Hooker { chain ->
+                        val result = chain.proceed()
+                        if (qualityNoticeBlockingEnabled()) {
+                            val view = chain.thisObject as? View
+                            if (view != null) {
+                                synchronized(gKnownQualityNoticeViews) { gKnownQualityNoticeViews[view] = true }
+                                rememberViewState(view, View.VISIBLE)
+                                try { view.animate().cancel() } catch (_: Throwable) {}
+                                internalViewMutation { view.visibility = View.GONE }
+                            }
+                        }
+                        result
+                    })
+            }
+            val textField = try { playTipViewClass.getDeclaredField("c").apply { isAccessible = true } } catch (_: Throwable) { null }
+            val showMethods = playTipViewClass.declaredMethods.filter {
+                it.name == "b" && it.parameterCount == 1 && CharSequence::class.java.isAssignableFrom(it.parameterTypes[0])
+            }
+            showMethods.forEachIndexed { index, showMethod ->
+                module.hook(showMethod).setId("qualityNoticePlayTipViewShow_${playTipViewClassName.replace('.', '_')}_$index").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain ->
+                    if (qualityNoticeBlockingEnabled()) {
+                        val view = chain.thisObject as? View
+                        val text = try { chain.getArg(0)?.toString() } catch (_: Throwable) { null }
+                        stopQualityNoticeView(view, textField)
+                        try { view?.animate()?.cancel() } catch (_: Throwable) {}
+                        if (view != null) internalViewMutation { view.visibility = View.GONE }
+                        LogUtil.incr("qualityNoticePlayTipViewBlocked")
+                        LogUtil.info("画质切换最终容器已拦截 | $playTipViewClassName.b | text=$text")
+                        return@Hooker null
+                    }
+                    chain.proceed()
+                })
+            }
+            if (showMethods.isEmpty()) LogUtil.warn("  $playTipViewClassName.b(CharSequence) 未找到")
+        } catch (e: Throwable) {
+            LogUtil.warn("  $playTipViewClassName 画质提示容器 Hook失败: $e")
+        }
+    }
+
+    try {
+        val toastClasses = listOf(
+            "com.dragon.read.component.shortvideo.api.ShortSeriesApi",
+            "com.dragon.read.component.shortvideo.impl.ResolutionManager",
+            "com.dragon.read.component.shortvideo.saas.ShortSeriesImpl"
+        )
+        var toastHookCount = 0
+        for (tc in toastClasses) {
             try {
-                val checkedClass = Class.forName(checkedClassName, false, classLoader)
-                checkedClass.declaredMethods.filter { it.name == "onCheckedChanged" }.forEachIndexed { index, method ->
+                val clazz = Class.forName(tc, false, classLoader)
+                val method = clazz.declaredMethods.firstOrNull {
+                    it.name == "showDefinitionFinishToast" && it.parameterCount == 4 &&
+                        !java.lang.reflect.Modifier.isAbstract(it.modifiers)
+                }
+                if (method != null) {
                     module.hook(method)
-                        .setId("nativeSettingsChecked_$index")
+                        .setId("qualityToastBlock_$tc")
                         .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                         .intercept(Hooker { chain ->
-                            val host = chain.thisObject
-                            if (host != null && boundSettingsTitle(host) == "模块设置") {
-                                val checked = try { chain.getArg(1) as? Boolean } catch (_: Throwable) { null }
-                                if (checked != null) {
-                                    gMasterOn = checked
-                                    savePref("master_on", checked)
-                                    if (!checked) {
-                                        restoreAllSavedViews()
-                                        restoreShortVideoNativeControls()
-                                        setVideoToolbarsVisible(true)
-                                    }
-                                    val notificationCtx = appCtx ?: gCurrentActivity?.applicationContext
-                                    if (notificationCtx != null) createNotification(notificationCtx)
-                                    applyToCurrent()
-                                    LogUtil.info("原生设置项同步模块总开关 -> $checked")
-                                }
+                            val text = try { chain.getArg(0)?.toString() } catch (_: Throwable) { "?" }
+                            LogUtil.info("画质Toast触发 | $tc.showDefinitionFinishToast | text=$text")
+                            if (qualityNoticeBlockingEnabled()) {
+                                LogUtil.incr("qualityToastBlocked")
+                                LogUtil.info("画质Toast已拦截 | $tc.showDefinitionFinishToast | text=$text")
+                                return@Hooker null
                             }
                             chain.proceed()
                         })
+                    toastHookCount++
                 }
-                LogUtil.info("  ✓ native settings checked $checkedClassName")
-            } catch (e: Throwable) {
-                LogUtil.warn("  $checkedClassName 设置开关 Hook 失败: $e")
+            } catch (e: Exception) {
+                LogUtil.warn("  showDefinitionFinishToast hook[$tc] 失败: $e")
             }
         }
-
-        if (nativeSettingsListHookCount == 0) {
-            LogUtil.warn("  原生设置列表 Hook 未找到 | profile=${gNames.profileId} | methods=${settingsSpec.listMethods}")
+        if (toastHookCount > 0) {
+            LogUtil.info("  ✓ 画质切换Toast拦截 | hooks=$toastHookCount")
         }
+    } catch (e: Throwable) {
+        LogUtil.warn("  画质切换Toast Hook 失败: $e")
+    }
+}
 
-        var settingsHookCount = 0
-        for ((index, settingsClassName) in listOf(
-            "com.dragon.read.component.biz.impl.mine.settings.SettingsActivity",
-            "com.dragon.read.component.biz.impl.mine.settings.KmpSettingsActivity",
-        ).withIndex()) {
+internal fun Hooks.installSpeedHooks(module: MainHook, classLoader: ClassLoader, pkg: String) {
+    fun ham(clazz: Class<*>, methodName: String, hookId: String, block: (XposedInterface.Chain) -> Any?) {
+        clazz.declaredMethods.filter { it.name == methodName }.forEachIndexed { i, m ->
             try {
-                val c = Class.forName(settingsClassName, false, classLoader)
-                module.hook(c.getDeclaredMethod("onCreate", android.os.Bundle::class.java))
-                    .setId("st$index")
-                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                    .intercept(Hooker { chain ->
-                        val a = chain.thisObject as? Activity
-                        gSettingsActivity = a
-                        val r = chain.proceed()
-                        if (a != null) scheduleSettingsEntryInjection(a)
-                        r
-                    })
-                settingsHookCount++
-                LogUtil.info("  ✓ settings $settingsClassName")
-            } catch (_: Throwable) {}
+                module.hook(m).setId("${hookId}_$i").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> block(chain) })
+            } catch (_: Exception) {}
         }
-        if (settingsHookCount == 0) LogUtil.warn("  设置页 Activity 未找到")
+    }
+    fun hac(clazz: Class<*>, hookId: String, block: (XposedInterface.Chain) -> Any?) {
+        clazz.declaredConstructors.forEachIndexed { i, c ->
+            try {
+                module.hook(c).setId("${hookId}_$i").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> block(chain) })
+            } catch (_: Exception) {}
+        }
+    }
 
-        try {
-            val hClass = Class.forName(gNames.oledBright, false, classLoader)
-            val brightActionClass = Class.forName(gNames.oledBrightAction, false, classLoader)
-            module.hook(hClass.getDeclaredMethod("a", java.util.List::class.java)).setId("oled").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain ->
-                if (!gMasterOn || !gOledProtectOn) return@Hooker chain.proceed()
-                try {
-                    val list = chain.getArg(0) as? java.util.List<*>
-                    if (list != null && list.isNotEmpty()) {
-                        val filtered = list.filter { it == null || !brightActionClass.isInstance(it) }
-                        if (filtered.size < list.size) {
-                            LogUtil.incr("oledBrightBlock")
-                            val na = (chain.args as Array<Any?>).copyOf()
-                            na[0] = java.util.ArrayList(filtered)
-                            return@Hooker chain.proceed(na)
-                        }
-                    }
-                } catch (_: Exception) {}
-                chain.proceed()
+    try {
+        val c = Class.forName("com.bytedance.ies.uikit.statusbar.StatusBarUtils", false, classLoader)
+        module.hook(c.getDeclaredMethod("getStatusBarHeight", Context::class.java))
+            .setId("uikitStatusHeight")
+            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+            .intercept(Hooker { chain ->
+                if (shouldHideStatusBar(chain.args.firstOrNull { it is Activity } as? Activity)) 0 else chain.proceed()
             })
-            LogUtil.info("  ✓ OLED 亮度拦截（默认关闭）")
-        } catch (e: Exception) { LogUtil.warn("  ${gNames.oledBright} OLED 未找到: $e") }
+        LogUtil.info("  ✓ UIKit StatusBarUtils")
+    } catch (e: Exception) { LogUtil.warn("  UIKit StatusBarUtils 未找到: $e") }
 
-        try { val c = Class.forName(gNames.pauseAdEntryClass, false, classLoader)
-            ham(c, gNames.pauseAdEntryMethod, "pauseAdEntry") { chain -> if (gMasterOn && gAdOn) null else chain.proceed() }
-            LogUtil.info("  ✓ 暂停广告入口 ${gNames.pauseAdEntryClass}.${gNames.pauseAdEntryMethod}")
-        } catch (e: Exception) {
-            LogUtil.warn("  暂停广告入口 ${gNames.pauseAdEntryClass}.${gNames.pauseAdEntryMethod} 未找到: $e")
+    try {
+        val isOversea = gPkg == TargetNames.OVERSEA_PACKAGE
+        val percentPlayerClassName = gNames.speedPlayer.ifBlank { throw ClassNotFoundException("speedPlayer not resolved") }
+        val controllerClassName = gNames.speedController
+        val controllerSetMethod = gNames.speedControllerSetMethod
+        val controllerCacheMethod = gNames.speedControllerCacheMethod
+
+        val playerClass = Class.forName(percentPlayerClassName, false, classLoader)
+        hac(playerClass, "defaultSpeedPlayerCtor") { chain ->
+            val result = chain.proceed()
+            try {
+                gKnownPercentSpeedPlayers[chain.thisObject] = true
+                if (defaultSpeedEnabledNow()) {
+                    val player = chain.thisObject
+                    mainHandler.postDelayed({ applySpeedToPercentPlayer(player, "player-ctor") }, 120L)
+                }
+            } catch (_: Throwable) {}
+            result
+        }
+        val setPlaySpeed = playerClass.getDeclaredMethod("setPlaySpeed", Integer.TYPE)
+        module.hook(setPlaySpeed).setId("defaultSpeedPercentPlayer")
+            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+            .intercept(Hooker { chain ->
+                try { gKnownPercentSpeedPlayers[chain.thisObject] = true } catch (_: Throwable) {}
+                if (!defaultSpeedEnabledNow()) return@Hooker chain.proceed()
+                val wanted = defaultSpeedPercent()
+                val requested = try { chain.getArg(0) as? Int } catch (_: Throwable) { null }
+                if (requested == wanted) return@Hooker chain.proceed()
+                val args = chain.args.toTypedArray()
+                args[0] = wanted
+                LogUtil.incr("defaultSpeedPercentForce")
+                chain.proceed(args)
+            })
+
+        listOf("onPrepared", "onRenderStart", "resume").forEach { methodName ->
+            ham(playerClass, methodName, "defaultSpeedPlayerLifecycle_$methodName") { chain ->
+                val result = chain.proceed()
+                try {
+                    gKnownPercentSpeedPlayers[chain.thisObject] = true
+                    if (defaultSpeedEnabledNow()) {
+                        applySpeedToPercentPlayer(chain.thisObject, "player-$methodName")
+                    }
+                } catch (_: Throwable) {}
+                result
+            }
         }
 
-        try { val c = Class.forName("com.dragon.read.ad.onestop.seriespause.impl.SeriesPauseAdImpl", false, classLoader)
-            ham(c, "canShowPauseAd", "spCan") { chain -> if (gMasterOn && gAdOn) false else chain.proceed() }
-            ham(c, "enablePauseAd", "spEnable") { chain -> if (gMasterOn && gAdOn) false else chain.proceed() }
-            ham(c, "requestAd", "spReq") { chain -> if (gMasterOn && gAdOn) null else chain.proceed() }
-            ham(c, "onPauseAdShow", "spShow") { chain -> if (gMasterOn && gAdOn) null else chain.proceed() }
-            ham(c, "enableCoinBox", "spCoin") { chain -> if (gMasterOn && gAdOn) false else chain.proceed() }
-            LogUtil.info("  ✓ SeriesPauseAdImpl 拦截") } catch (e: Exception) { LogUtil.warn("  SeriesPauseAdImpl 未找到: $e") }
+    
 
-        try { val c = Class.forName("com.dragon.read.pages.video.layers.advideoendlayer.AdVideoEndLayer", false, classLoader)
-            ham(c, "handleVideoEvent", "veAd") { chain -> if (gMasterOn && gAdOn) { try { val ev = chain.getArg(0); val m = ev?.javaClass?.getMethod("getType"); if (m != null && (m.invoke(ev) as? Int) == 102) return@ham false } catch (_: Exception) {} }; chain.proceed() }
-            ham(c, gNames.adVideoEndShowMethod, "veAdI") { chain -> if (gMasterOn && gAdOn) null else chain.proceed() }
-            LogUtil.info("  ✓ 片尾广告层") } catch (e: Exception) { LogUtil.warn("  AdVideoEndLayer 未找到: $e") }
-
-        try { val c = Class.forName("com.dragon.read.pages.video.layers.adiconlayer.AdIconLayer", false, classLoader)
-            ham(c, "handleVideoEvent", "aiAd") { chain -> if (gMasterOn && gAdOn) false else chain.proceed() }
-            LogUtil.info("  ✓ 广告图标层") } catch (e: Exception) { LogUtil.warn("  AdIconLayer 未找到: $e") }
-
-        try { val c = Class.forName("com.dragon.read.component.biz.impl.privilege.PrivilegeManager", false, classLoader)
-            ham(c, "isVip", "vipIsVip") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
-            ham(c, "isAnyVip", "vipAny") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
-            ham(c, "canReadShortStory", "vipRead") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
-            ham(c, "hasVipShortSeriesPrivilege", "vipSeries") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
-            ham(c, "b", "vipSubType") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
-            ham(c, "hasNoAdFollAllScene", "vipNoAd") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
-            ham(c, "hasNoAdForShortSeries", "vipNoAdS") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
-
+        val controllerClass = Class.forName(controllerClassName, false, classLoader)
+        val sourceClass = Class.forName("com.dragon.read.component.shortvideo.api.controller.PlaybackSpeedChangeSource", false, classLoader)
+        val scopeName = gNames.speedControllerScopeMethod
+        val commitName = gNames.speedControllerCommitMethod
+        val sourceHooks = controllerClass.declaredMethods.filter {
+            (it.name == scopeName && it.parameterCount == 2 && it.parameterTypes[0] == sourceClass) ||
+                (it.name == commitName && it.parameterCount == 2 && it.parameterTypes[1] == sourceClass)
+        }
+        for (method in sourceHooks) {
+            module.hook(method).setId("manualSpeedSource_${method.name}")
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .intercept(Hooker { chain ->
+                    val source = chain.args.firstOrNull { sourceClass.isInstance(it) } as? Enum<*>
+                    withSpeedSource(chain.thisObject, source?.name.orEmpty()) { chain.proceed() }
+                })
+        }
+        LogUtil.info("  ✓ 原生长按倍速来源跟踪 | $pkg | hooks=${sourceHooks.size}")
+        hac(controllerClass, "defaultSpeedControllerCtor") { chain ->
+            val result = chain.proceed()
             try {
-                val vim = Class.forName("com.dragon.read.user.model.VipInfoModel", false, classLoader)
-                val vct = Class.forName("com.dragon.read.rpc.model.VipCommonSubType", false, classLoader)
-                val vc = vim.getDeclaredConstructor(String::class.java, String::class.java, String::class.java, Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, vct)
-                vc.isAccessible = true
-                val de = vct.getEnumConstants()[0]
-                val fakeModel = { vc.newInstance("2099-12-31 23:59:59", "1", "99999999", true, false, 0, true, de) }
-                c.declaredMethods.filter { it.name == "getVipInfo" }.forEachIndexed { i, m -> try { module.hook(m).setId("vipGetInfo_$i").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> if (gMasterOn && gVipOn) fakeModel() else chain.proceed() }) } catch (_: Exception) {} }
-                module.hook(c.getDeclaredMethod("getAllVipInfo")).setId("vipGetAll").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> if (gMasterOn && gVipOn) java.util.Collections.singletonList(fakeModel()) else chain.proceed() })
-                LogUtil.info("  ✓ getVipInfo 模型")
-            } catch (e2: Exception) { LogUtil.warn("  getVipInfo 模型 hook 失败: $e2") }
-            LogUtil.info("  ✓ VIP 解锁 (PrivilegeManager)") } catch (e: Exception) { LogUtil.warn("  PrivilegeManager 未找到: $e") }
-        try { val c = Class.forName("com.dragon.read.component.NsUserInfoDependImpl", false, classLoader)
-            ham(c, "isVip", "nsVip") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
+                val controller = chain.thisObject
+                gKnownSpeedControllers[controller] = true
+                if (defaultSpeedEnabledNow()) {
+                    mainHandler.post { applySpeedToController(controller, "controller-ctor/0") }
+                    mainHandler.postDelayed({ applySpeedToController(controller, "controller-ctor/180") }, 180L)
+                }
+            } catch (_: Throwable) {}
+            result
+        }
+        val controllerSetter = controllerClass.getDeclaredMethod(
+            controllerSetMethod,
+            Boolean::class.javaPrimitiveType,
+            java.lang.Float.TYPE,
+            Boolean::class.javaPrimitiveType,
+        )
+        module.hook(controllerSetter).setId("defaultSpeedControllerSet")
+            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+            .intercept(Hooker { chain ->
+                val source = findFieldValue(chain.thisObject, gNames.speedControllerSourceField) as? Enum<*>
+                val native = gManualSpeedPriority && source?.name in setOf("LONG_PRESS", "LONG_PRESS_RELEASE", "HORIZONTAL_DRAG", "SPEED_LOCK", "PLAYER_RESTORE")
+                if (native || !defaultSpeedEnabledNow()) return@Hooker chain.proceed()
+                val args = chain.args.toTypedArray()
+                args[1] = gDefaultSpeed
+                LogUtil.incr("defaultSpeedControllerForce")
+                chain.proceed(args)
+            })
+        val cacheGetter = controllerClass.getDeclaredMethod(controllerCacheMethod, String::class.java)
+        module.hook(cacheGetter).setId("defaultSpeedCacheGetter")
+            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+            .intercept(Hooker { chain ->
+                if (gMasterOn && gDefaultSpeedOn) gDefaultSpeed else chain.proceed()
+            })
+        val currentGetter = controllerClass.getDeclaredMethod("getCurrentPlaySpeed")
+        module.hook(currentGetter).setId("defaultSpeedCurrentGetter")
+            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+            .intercept(Hooker { chain ->
+                if (defaultSpeedEnabledNow()) defaultSpeedPercent() else chain.proceed()
+            })
+
+    
+
+        val autoplayClass = Class.forName("com.dragon.read.component.shortvideo.impl.autoplay.o", false, classLoader)
+        hac(autoplayClass, "defaultSpeedAutoplayCtor") { chain ->
+            val result = chain.proceed()
             try {
-                val vim = Class.forName("com.dragon.read.user.model.VipInfoModel", false, classLoader)
-                val vct = Class.forName("com.dragon.read.rpc.model.VipCommonSubType", false, classLoader)
-                val vc = vim.getDeclaredConstructor(String::class.java, String::class.java, String::class.java, Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, vct)
-                vc.isAccessible = true
-                val de = vct.getEnumConstants()[0]
-                module.hook(c.getDeclaredMethod("getVipInfoModel")).setId("vipGetModel").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> if (gMasterOn && gVipOn) vc.newInstance("2099-12-31 23:59:59", "1", "99999999", true, false, 0, true, de) else chain.proceed() })
-                LogUtil.info("  ✓ getVipInfoModel")
-            } catch (e2: Exception) { LogUtil.warn("  getVipInfoModel hook 失败: $e2") }
-            LogUtil.info("  ✓ NsUserInfoDependImpl.isVip") } catch (e: Exception) { LogUtil.warn("  NsUserInfoDependImpl 未找到: $e") }
-        try { val c = Class.forName("com.dragon.read.component.NsComicAdDependImpl", false, classLoader)
-            ham(c, "isVipUser", "comicVip") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
-            LogUtil.info("  ✓ NsComicAdDependImpl.isVipUser") } catch (e: Exception) { LogUtil.warn("  NsComicAdDependImpl 未找到: $e") }
+                gKnownFloatSpeedPlayers[chain.thisObject] = true
+                if (defaultSpeedEnabledNow()) {
+                    val player = chain.thisObject
+                    mainHandler.postDelayed({ applySpeedToFloatPlayer(player, "autoplay-ctor") }, 120L)
+                }
+            } catch (_: Throwable) {}
+            result
+        }
+        val autoSetSpeed = autoplayClass.getDeclaredMethod("setSpeed", java.lang.Float.TYPE)
+        module.hook(autoSetSpeed).setId("defaultSpeedFloatPlayer")
+            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+            .intercept(Hooker { chain ->
+                try { gKnownFloatSpeedPlayers[chain.thisObject] = true } catch (_: Throwable) {}
+                if (!defaultSpeedEnabledNow()) return@Hooker chain.proceed()
+                val requested = try { chain.getArg(0) as? Float } catch (_: Throwable) { null }
+                if (requested != null && kotlin.math.abs(requested - gDefaultSpeed) < 0.001f) return@Hooker chain.proceed()
+                val args = chain.args.toTypedArray()
+                args[0] = gDefaultSpeed
+                LogUtil.incr("defaultSpeedFloatForce")
+                chain.proceed(args)
+            })
+
+        LogUtil.info("  ✓ 默认倍速 | profile=${gNames.profileId} | player=$percentPlayerClassName.setPlaySpeed | controller=$controllerClassName.$controllerSetMethod/$controllerCacheMethod | autoplay=setSpeed")
+    } catch (e: Throwable) {
+        LogUtil.warn("  默认倍速 Hook 失败 | profile=${gNames.profileId}: $e")
+    }
+
+    try {
+        val speedLayoutClass = Class.forName(
+            "com.dragon.read.component.seriessdk.ui.titlebar.VideoSpeedLayout",
+            false,
+            classLoader,
+        )
+        hac(speedLayoutClass, "defaultSpeedLayoutCtor") { chain ->
+            val result = chain.proceed()
+            try {
+                val layout = chain.thisObject
+                gKnownSpeedLayouts[layout] = true
+                if (defaultSpeedEnabledNow()) mainHandler.post { applySpeedToLayout(layout, "layout-ctor") }
+            } catch (_: Throwable) {}
+            result
+        }
 
         try {
-            val eCls = Class.forName(gNames.kmpVipModel, false, classLoader)
-            val eCtor = eCls.getDeclaredConstructor(String::class.java, String::class.java, String::class.java, java.lang.Boolean::class.java, java.lang.Boolean::class.java, Integer::class.java, java.lang.Boolean::class.java, Integer::class.java, java.lang.Boolean::class.java, Integer::class.java, java.lang.Boolean::class.java)
-            eCtor.isAccessible = true
-            var kmpHooked = 0
-            for (svc in gNames.kmpAcctService) {
-                try {
-                    val c = Class.forName(svc, false, classLoader)
-                    module.hook(c.getDeclaredMethod("getVipInfo")).setId("kmpVipInfo_$svc").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain ->
-                        if (gMasterOn && gVipOn) { try { eCtor.newInstance("1", "2099-12-31 23:59:59", "99999999", true, true, 0, true, 0, true, 0, true) } catch (_: Exception) { chain.proceed() } } else chain.proceed()
-                    })
-                    kmpHooked++
-                } catch (_: Exception) {}
+            val initLayout = speedLayoutClass.declaredMethods.singleOrNull { it.name == "initView" && it.parameterCount == 0 }
+            if (initLayout != null) module.hook(initLayout).setId("defaultSpeedLayoutInit")
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .intercept(Hooker { chain ->
+                    val result = chain.proceed()
+                    try {
+                        val layout = chain.thisObject
+                        gKnownSpeedLayouts[layout] = true
+                        if (defaultSpeedEnabledNow()) mainHandler.post { applySpeedToLayout(layout, "layout-init") }
+                    } catch (_: Throwable) {}
+                    result
+                })
+        } catch (e: Throwable) {
+            LogUtil.warn("  默认倍速标题初始化 Hook 未命中: $e")
+        }
+
+        val updateText = speedLayoutClass.getDeclaredMethod(gNames.speedLayoutTextMethod, java.lang.Float.TYPE)
+        module.hook(updateText).setId("defaultSpeedLayoutText")
+            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+            .intercept(Hooker { chain ->
+                try { gKnownSpeedLayouts[chain.thisObject] = true } catch (_: Throwable) {}
+                if (!defaultSpeedEnabledNow()) return@Hooker chain.proceed()
+                val requested = try { chain.getArg(0) as? Float } catch (_: Throwable) { null }
+                if (requested != null && kotlin.math.abs(requested - gDefaultSpeed) < 0.001f) {
+                    return@Hooker chain.proceed()
+                }
+                val args = chain.args.toTypedArray()
+                args[0] = gDefaultSpeed
+                LogUtil.incr("defaultSpeedLayoutTextForce")
+                chain.proceed(args)
+            })
+        LogUtil.info("  ✓ 默认倍速标题显示同步")
+    } catch (e: Throwable) {
+        LogUtil.warn("  默认倍速标题显示 Hook 未命中: $e")
+    }
+}
+
+object TargetNames {
+
+    const val CN_PACKAGE = "com.phoenix.read"
+    const val OVERSEA_PACKAGE = "com.phoenix.read.oversea.gp"
+    val SUPPORTED_CN_VERSIONS = listOf("7.4.7.67")
+    val SUPPORTED_OVERSEA_VERSIONS = listOf("7.4.3.32")
+
+    data class Names(
+        val profileId: String,
+        val packageName: String,
+        val versionName: String,
+
+        val structuralFullscreenWatch: Boolean = false,
+
+        val seriesToolbarProfile: String = "none",
+
+        val shortHolder: String,
+        val holderBaseS1: String,
+        val shortStateMethod: String,
+        val shortMaskMethod: String,
+        val shortControlsMethod: String,
+        val shortConfigMethod: String,
+        val shortLayoutResetMethod: String,
+        val shortLandscapeMethod: String,
+        val shortMultiSpeedMethod: String = "",
+        val shortMaskField: String,
+        val shortNativeClearField: String,
+        val shortCleanManagerField: String,
+        val shortMultiSpeedFlagField: String = "",
+        val shortPlayerClass: String = "",
+
+        val homeFragmentMaskMethod: String,
+        val homeFragmentMaskField: String,
+        val seriesFragmentRefreshMethod: String,
+        val seriesPagerGetter: String,
+        val seriesHolderGetter: String,
+        val seriesLayoutFields: List<String>,
+        val fixedToolbarShowMethod: String,
+        val customizeToolbarShowMethod: String,
+        val customizeToolbarApplyMethod: String,
+        val toolbarBase: String,
+
+        val progressBar: String,
+
+        val progressBarAlt: String = "",
+        val hideView1: String,
+        val hideView2: String,
+
+        val oledBright: String,
+
+        val topZoneTouch: String,
+        val playbackState: String,
+        val adVideoEndShowMethod: String,
+
+        val pauseAdEntryClass: String,
+        val pauseAdEntryMethod: String,
+
+        val resolutionController: String,
+        val resolutionModelMethods: List<String>,
+        val resolutionEngineField: String,
+
+        val resolutionApplyMethod: String = "",
+
+        val doubleTapHandlers: List<String>,
+        val rightViewAgency: String,
+        val rightViewAgencyEventMethod: String,
+        val rightContainerField: String = "",
+
+        val feedTabLayoutMethod: String = "",
+        val feedTabMaskClass: String = "",
+        val feedTabMaskMethod: String = "",
+
+        val qualityCapsule: String = "",
+        val qualityCapsuleFinishMethod: String = "",
+        val qualityToast: String = "",
+        val qualityNoticeClass: String = "",
+        val qualityNoticeViewField: String = "",
+        val qualityNoticeResolutionMethod: String = "",
+        val qualityNoticeEventMethod: String = "",
+        val playTipView: String = "",
+
+        val speedPlayer: String = "",
+        val speedController: String = "",
+        val speedControllerSetMethod: String = "",
+        val speedControllerCacheMethod: String = "",
+        val speedControllerUiMethod: String = "",
+        val speedControllerMediaKeyMethod: String = "",
+        val speedControllerSourceField: String = "",
+        val speedControllerScopeMethod: String = "",
+        val speedControllerCommitMethod: String = "",
+        val speedLayoutTextMethod: String = "",
+
+        val downloadConfigClass: String = "",
+
+        val kmpAcctService: List<String>,
+        val kmpVipModel: String,
+
+        val hideIdNames: List<String>,
+        val rightContainerIdNames: List<String> = emptyList(),
+        val progressIdNames: List<String>,
+
+        val staticHideIds: List<Int> = emptyList(),
+        val staticRightContainerIds: List<Int> = emptyList(),
+        val staticProgressIds: List<Int> = emptyList(),
+        val staticPlayerToolbarIds: List<Int> = emptyList(),
+
+        val pauseRestoreIds: List<Int> = emptyList(),
+
+        val doubleTapLikeView: String = "",
+
+        val doubleTapHolderLikeMethod: String = "",
+    )
+
+    internal val CN = Names(
+        profileId = "CN-7.4.7.67",
+        packageName = CN_PACKAGE,
+        versionName = "7.4.7.67",
+        structuralFullscreenWatch = true,
+        seriesToolbarProfile = "cn73732",
+        shortHolder = "com.dragon.read.component.shortvideo.impl.v2.view.holder.SingleVideoHolder",
+        holderBaseS1 = "",
+        shortStateMethod = "",
+        shortMaskMethod = "",
+        shortControlsMethod = "",
+        shortConfigMethod = "",
+        shortLayoutResetMethod = "",
+        shortLandscapeMethod = "",
+        shortMultiSpeedMethod = "",
+        shortMaskField = "",
+        shortNativeClearField = "",
+        shortCleanManagerField = "",
+        shortMultiSpeedFlagField = "",
+        shortPlayerClass = "",
+        homeFragmentMaskMethod = "",
+        homeFragmentMaskField = "",
+        seriesFragmentRefreshMethod = "",
+        seriesPagerGetter = "",
+        seriesHolderGetter = "",
+        seriesLayoutFields = emptyList(),
+        fixedToolbarShowMethod = "",
+        customizeToolbarShowMethod = "",
+        customizeToolbarApplyMethod = "",
+        toolbarBase = "",
+        progressBar = "com.dragon.read.component.seriessdk.ui.progressbarlayer.SSSeekBarFixed",
+        progressBarAlt = "",
+        hideView1 = "",
+        hideView2 = "",
+        oledBright = "",
+        topZoneTouch = "",
+        playbackState = "com.ss.android.videoshop.mediaview.LayerHostMediaLayout",
+        adVideoEndShowMethod = "",
+        pauseAdEntryClass = "",
+        pauseAdEntryMethod = "",
+        resolutionController = "",
+        resolutionModelMethods = emptyList(),
+        resolutionEngineField = "",
+        resolutionApplyMethod = "",
+        doubleTapHandlers = emptyList(),
+        rightViewAgency = "",
+        rightViewAgencyEventMethod = "",
+        rightContainerField = "",
+        feedTabLayoutMethod = "",
+        feedTabMaskClass = "",
+        feedTabMaskMethod = "",
+        qualityCapsule = "",
+        qualityCapsuleFinishMethod = "",
+        qualityToast = "",
+        qualityNoticeClass = "",
+        qualityNoticeViewField = "",
+        qualityNoticeResolutionMethod = "",
+        qualityNoticeEventMethod = "",
+        playTipView = "",
+        speedPlayer = "",
+        speedController = "com.dragon.read.component.shortvideo.impl.v2.view.adapter.a",
+        speedControllerSetMethod = "",
+        speedControllerCacheMethod = "",
+        speedControllerUiMethod = "",
+        speedControllerMediaKeyMethod = "",
+        speedControllerSourceField = "",
+        speedControllerScopeMethod = "",
+        speedControllerCommitMethod = "",
+        speedLayoutTextMethod = "",
+        downloadConfigClass = "",
+        kmpAcctService = emptyList(),
+        kmpVipModel = "",
+        hideIdNames = listOf("book_container"),
+        rightContainerIdNames = listOf("hen", "hlg"),
+        progressIdNames = listOf("hli", "hsi"),
+        doubleTapLikeView = "",
+        doubleTapHolderLikeMethod = "",
+    )
+
+    internal val OVERSEA = Names(
+        profileId = "OVERSEA-7.4.3.32",
+        packageName = OVERSEA_PACKAGE,
+        versionName = "7.4.3.32",
+        structuralFullscreenWatch = true,
+        seriesToolbarProfile = "oversea73732",
+        shortHolder = "com.dragon.read.component.shortvideo.impl.v2.view.holder.SingleVideoHolder",
+        holderBaseS1 = "",
+        shortStateMethod = "",
+        shortMaskMethod = "",
+        shortControlsMethod = "",
+        shortConfigMethod = "",
+        shortLayoutResetMethod = "",
+        shortLandscapeMethod = "",
+        shortMultiSpeedMethod = "",
+        shortMaskField = "",
+        shortNativeClearField = "",
+        shortCleanManagerField = "",
+        shortMultiSpeedFlagField = "",
+        shortPlayerClass = "",
+        homeFragmentMaskMethod = "",
+        homeFragmentMaskField = "",
+        seriesFragmentRefreshMethod = "",
+        seriesPagerGetter = "",
+        seriesHolderGetter = "",
+        seriesLayoutFields = emptyList(),
+        fixedToolbarShowMethod = "",
+        customizeToolbarShowMethod = "",
+        customizeToolbarApplyMethod = "",
+        toolbarBase = "",
+        progressBar = "",
+        progressBarAlt = "",
+        hideView1 = "",
+        hideView2 = "",
+        oledBright = "",
+        topZoneTouch = "",
+        playbackState = "com.ss.android.videoshop.mediaview.LayerHostMediaLayout",
+        adVideoEndShowMethod = "",
+        pauseAdEntryClass = "",
+        pauseAdEntryMethod = "",
+        resolutionController = "",
+        resolutionModelMethods = emptyList(),
+        resolutionEngineField = "",
+        resolutionApplyMethod = "",
+        doubleTapHandlers = emptyList(),
+        rightViewAgency = "",
+        rightViewAgencyEventMethod = "",
+        rightContainerField = "",
+        feedTabLayoutMethod = "",
+        feedTabMaskClass = "",
+        feedTabMaskMethod = "",
+        qualityCapsule = "",
+        qualityCapsuleFinishMethod = "",
+        qualityToast = "",
+        qualityNoticeClass = "",
+        qualityNoticeViewField = "",
+        qualityNoticeResolutionMethod = "",
+        qualityNoticeEventMethod = "",
+        playTipView = "",
+        speedPlayer = "",
+        speedController = "com.dragon.read.component.shortvideo.impl.v2.view.adapter.a",
+        speedControllerSetMethod = "",
+        speedControllerCacheMethod = "",
+        speedControllerUiMethod = "",
+        speedControllerMediaKeyMethod = "",
+        speedControllerSourceField = "",
+        speedControllerScopeMethod = "",
+        speedControllerCommitMethod = "",
+        speedLayoutTextMethod = "",
+        downloadConfigClass = "",
+        kmpAcctService = emptyList(),
+        kmpVipModel = "",
+        hideIdNames = emptyList(),
+        rightContainerIdNames = emptyList(),
+        progressIdNames = emptyList(),
+        doubleTapLikeView = "",
+        doubleTapHolderLikeMethod = "",
+    )
+
+    internal fun applyOverride(base: Names, o: TargetOverride, detectedVersion: String): Names {
+        fun pick(v: String?, fallback: String): String = v?.takeIf { it.isNotBlank() } ?: fallback
+        fun pickMiss(key: String, v: String?, fallback: String): String =
+            if (!v.isNullOrBlank()) v else if (key in o.missed) "" else fallback
+        return base.copy(
+            profileId = "AUTO-${if (base.packageName == CN_PACKAGE) "CN" else "OVERSEA"}-$detectedVersion",
+            versionName = detectedVersion,
+            shortHolder = pick(o.shortHolder, base.shortHolder),
+            holderBaseS1 = pickMiss("holderBaseS1", o.holderBaseS1, base.holderBaseS1),
+            shortControlsMethod = pickMiss("shortControlsMethod", o.shortControlsMethod, base.shortControlsMethod),
+            shortMaskMethod = pickMiss("shortMaskMethod", o.shortMaskMethod, base.shortMaskMethod),
+            shortStateMethod = pickMiss("shortStateMethod", o.shortStateMethod, base.shortStateMethod),
+            shortConfigMethod = pickMiss("shortConfigMethod", o.shortConfigMethod, base.shortConfigMethod),
+            shortLayoutResetMethod = pickMiss("shortLayoutResetMethod", o.shortLayoutResetMethod, base.shortLayoutResetMethod),
+            shortLandscapeMethod = pickMiss("shortLandscapeMethod", o.shortLandscapeMethod, base.shortLandscapeMethod),
+            shortMultiSpeedMethod = pickMiss("shortMultiSpeedMethod", o.shortMultiSpeedMethod, base.shortMultiSpeedMethod),
+            shortMaskField = pickMiss("shortMaskField", o.shortMaskField, base.shortMaskField),
+            shortMultiSpeedFlagField = pickMiss("shortMultiSpeedFlagField", o.shortMultiSpeedFlagField, base.shortMultiSpeedFlagField),
+            shortPlayerClass = pickMiss("shortPlayerClass", o.shortPlayerClass, base.shortPlayerClass),
+            homeFragmentMaskMethod = pickMiss("homeFragmentMaskMethod", o.homeFragmentMaskMethod, base.homeFragmentMaskMethod),
+            homeFragmentMaskField = pickMiss("homeFragmentMaskField", o.homeFragmentMaskField, base.homeFragmentMaskField),
+            resolutionController = pickMiss("resolutionController", o.resolutionController, base.resolutionController),
+            resolutionEngineField = pickMiss("resolutionEngineField", o.resolutionEngineField, base.resolutionEngineField),
+            resolutionModelMethods = o.resolutionModelMethods ?: base.resolutionModelMethods,
+            resolutionApplyMethod = pickMiss("resolutionApplyMethod", o.resolutionApplyMethod, base.resolutionApplyMethod),
+            doubleTapHandlers = o.doubleTapHandlers ?: base.doubleTapHandlers,
+            doubleTapLikeView = pickMiss("doubleTapLikeView", o.doubleTapLikeView, base.doubleTapLikeView),
+            kmpVipModel = pickMiss("kmpVipModel", o.kmpVipModel, base.kmpVipModel),
+            kmpAcctService = o.kmpAcctService ?: base.kmpAcctService,
+            pauseAdEntryClass = pickMiss("pauseAdEntryClass", o.pauseAdEntryClass, base.pauseAdEntryClass),
+            pauseAdEntryMethod = pickMiss("pauseAdEntryMethod", o.pauseAdEntryMethod, base.pauseAdEntryMethod),
+            rightViewAgencyEventMethod = pickMiss("rightViewAgencyEventMethod", o.rightViewAgencyEventMethod, base.rightViewAgencyEventMethod),
+            shortCleanManagerField = pickMiss("shortCleanManagerField", o.shortCleanManagerField, base.shortCleanManagerField),
+            toolbarBase = pickMiss("toolbarBase", o.toolbarBase, base.toolbarBase),
+            fixedToolbarShowMethod = pickMiss("fixedToolbarShowMethod", o.fixedToolbarShowMethod, base.fixedToolbarShowMethod),
+            customizeToolbarShowMethod = pickMiss("customizeToolbarShowMethod", o.customizeToolbarShowMethod, base.customizeToolbarShowMethod),
+            customizeToolbarApplyMethod = pickMiss("customizeToolbarApplyMethod", o.customizeToolbarApplyMethod, base.customizeToolbarApplyMethod),
+            topZoneTouch = pickMiss("topZoneTouch", o.topZoneTouch, base.topZoneTouch),
+            playbackState = pickMiss("playbackState", o.playbackState, base.playbackState),
+            rightViewAgency = pickMiss("rightViewAgency", o.rightViewAgency, base.rightViewAgency),
+            rightContainerField = pickMiss("rightContainerField", o.rightContainerField, base.rightContainerField),
+            feedTabLayoutMethod = pickMiss("feedTabLayoutMethod", o.feedTabLayoutMethod, base.feedTabLayoutMethod),
+            feedTabMaskClass = pickMiss("feedTabMaskClass", o.feedTabMaskClass, base.feedTabMaskClass),
+            feedTabMaskMethod = pickMiss("feedTabMaskMethod", o.feedTabMaskMethod, base.feedTabMaskMethod),
+            seriesFragmentRefreshMethod = pickMiss("seriesFragmentRefreshMethod", o.seriesFragmentRefreshMethod, base.seriesFragmentRefreshMethod),
+            seriesPagerGetter = pickMiss("seriesPagerGetter", o.seriesPagerGetter, base.seriesPagerGetter),
+            seriesHolderGetter = pickMiss("seriesHolderGetter", o.seriesHolderGetter, base.seriesHolderGetter),
+            seriesLayoutFields = o.seriesLayoutFields ?: base.seriesLayoutFields,
+            progressBarAlt = pickMiss("progressBarAlt", o.progressBarAlt, base.progressBarAlt),
+            oledBright = pickMiss("oledBright", o.oledBright, base.oledBright),
+            adVideoEndShowMethod = pickMiss("adVideoEndShowMethod", o.adVideoEndShowMethod, base.adVideoEndShowMethod),
+            qualityCapsule = pickMiss("qualityCapsule", o.qualityCapsule, base.qualityCapsule),
+            qualityCapsuleFinishMethod = pickMiss("qualityCapsuleFinishMethod", o.qualityCapsuleFinishMethod, base.qualityCapsuleFinishMethod),
+            qualityToast = pickMiss("qualityToast", o.qualityToast, base.qualityToast),
+            qualityNoticeClass = pickMiss("qualityNoticeClass", o.qualityNoticeClass, base.qualityNoticeClass),
+            qualityNoticeViewField = pickMiss("qualityNoticeViewField", o.qualityNoticeViewField, base.qualityNoticeViewField),
+            qualityNoticeResolutionMethod = pickMiss("qualityNoticeResolutionMethod", o.qualityNoticeResolutionMethod, base.qualityNoticeResolutionMethod),
+            qualityNoticeEventMethod = pickMiss("qualityNoticeEventMethod", o.qualityNoticeEventMethod, base.qualityNoticeEventMethod),
+            playTipView = pickMiss("playTipView", o.playTipView, base.playTipView),
+            speedPlayer = pickMiss("speedPlayer", o.speedPlayer, base.speedPlayer),
+            speedController = pickMiss("speedController", o.speedController, base.speedController),
+            speedControllerSetMethod = pickMiss("speedControllerSetMethod", o.speedControllerSetMethod, base.speedControllerSetMethod),
+            speedControllerCacheMethod = pickMiss("speedControllerCacheMethod", o.speedControllerCacheMethod, base.speedControllerCacheMethod),
+            speedControllerUiMethod = pickMiss("speedControllerUiMethod", o.speedControllerUiMethod, base.speedControllerUiMethod),
+            speedControllerMediaKeyMethod = pickMiss("speedControllerMediaKeyMethod", o.speedControllerMediaKeyMethod, base.speedControllerMediaKeyMethod),
+            speedControllerSourceField = pickMiss("speedControllerSourceField", o.speedControllerSourceField, base.speedControllerSourceField),
+            speedControllerScopeMethod = pickMiss("speedControllerScopeMethod", o.speedControllerScopeMethod, base.speedControllerScopeMethod),
+            speedControllerCommitMethod = pickMiss("speedControllerCommitMethod", o.speedControllerCommitMethod, base.speedControllerCommitMethod),
+            speedLayoutTextMethod = pickMiss("speedLayoutTextMethod", o.speedLayoutTextMethod, base.speedLayoutTextMethod),
+            downloadConfigClass = pickMiss("downloadConfigClass", o.downloadConfigClass, base.downloadConfigClass),
+        )
+    }
+
+    fun namesFor(pkg: String, versionName: String?, classLoader: ClassLoader? = null): Names {
+        val profile = when (pkg) {
+            CN_PACKAGE -> CN
+            OVERSEA_PACKAGE -> OVERSEA
+            else -> throw IllegalArgumentException("Unsupported package: $pkg")
+        }
+        val version = versionName?.trim()?.substringBefore(' ')
+        if (!version.isNullOrEmpty() && version != profile.versionName) {
+            LogUtil.warn("当前仅维护 ${profile.profileId}，检测到 $version；非目标版本功能未验证")
+        }
+        return profile
+    }
+
+    fun isSupported(pkg: String, versionName: String?): Boolean {
+        val v = versionName?.trim()?.substringBefore(' ') ?: return false
+        return when (pkg) {
+            CN_PACKAGE -> v in SUPPORTED_CN_VERSIONS
+            OVERSEA_PACKAGE -> v in SUPPORTED_OVERSEA_VERSIONS
+            else -> false
+        }
+    }
+}
+
+internal fun Hooks.installWindowBusinessHooks(module: MainHook, classLoader: ClassLoader, pkg: String) {
+    fun ham(clazz: Class<*>, methodName: String, hookId: String, block: (XposedInterface.Chain) -> Any?) {
+        clazz.declaredMethods.filter { it.name == methodName }.forEachIndexed { i, m ->
+            try {
+                module.hook(m).setId("${hookId}_$i").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> block(chain) })
+            } catch (_: Exception) {}
+        }
+    }
+    fun hac(clazz: Class<*>, hookId: String, block: (XposedInterface.Chain) -> Any?) {
+        clazz.declaredConstructors.forEachIndexed { i, c ->
+            try {
+                module.hook(c).setId("${hookId}_$i").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> block(chain) })
+            } catch (_: Exception) {}
+        }
+    }
+
+    try {
+        val c = Class.forName("android.app.Activity", false, classLoader)
+        module.hook(c.getDeclaredMethod("onWindowFocusChanged", Boolean::class.java))
+            .setId("wf")
+            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+            .intercept(Hooker { chain ->
+                val focused = chain.getArg(0) as? Boolean == true
+                val result = chain.proceed()
+                if (focused) {
+                    val a = chain.thisObject as? Activity
+                    try {
+                        if (a != null && cnQualityPanelOwner?.get() === a) restoreCnQualityTitle(a)
+                        if (a != null && !gMasterOn && gMasterRestorePending) restoreMasterDisabledUi(a, "window-focus")
+                        applyStatusBarPolicy(a)
+                        if (gMasterOn && gNavBarOff) applyNavBar(a) else showNavBar(a)
+                    } catch (_: Exception) {}
+                }
+                result
+            })
+        LogUtil.info("  ✓ winFocus")
+    } catch (e: Exception) { LogUtil.error("wf", e) }
+
+    try {
+        val c = Class.forName("android.app.Activity", false, classLoader)
+        ham(c, "onMultiWindowModeChanged", "multiWindow") { chain ->
+            val result = chain.proceed()
+            reapplyAfterWindowModeChange(chain.thisObject as? Activity, "multi-window")
+            result
+        }
+        ham(c, "onPictureInPictureModeChanged", "pictureInPicture") { chain ->
+            val result = chain.proceed()
+            reapplyAfterWindowModeChange(chain.thisObject as? Activity, "picture-in-picture")
+            result
+        }
+        ham(c, "onConfigurationChanged", "windowConfiguration") { chain ->
+            val result = chain.proceed()
+            reapplyAfterWindowModeChange(chain.thisObject as? Activity, "configuration")
+            result
+        }
+        LogUtil.info("  ✓ window mode callbacks")
+    } catch (e: Throwable) { LogUtil.warn("  window mode callbacks missing: $e") }
+
+    val seriesActivityClasses = listOf(
+        "com.dragon.read.component.shortvideo.impl.ShortSeriesActivity",
+        "com.dragon.read.component.shortvideo.impl.seriesdetail.ShortSeriesDetailActivity",
+        "com.dragon.read.component.shortvideo.impl.albumdetail.VideoAlbumDetailActivity",
+    )
+    for ((classIndex, className) in seriesActivityClasses.withIndex()) {
+        try {
+            val c = Class.forName(className, false, classLoader)
+            for (methodName in listOf(
+                "onCreate",
+                "onResume",
+                "onConfigurationChanged",
+                "onMultiWindowModeChanged",
+                "onPictureInPictureModeChanged",
+                "onWindowFocusChanged",
+            )) {
+                ham(c, methodName, "seriesWindow_${classIndex}_$methodName") { chain ->
+                    val result = chain.proceed()
+
+                    val shouldRefreshLayout = methodName == "onConfigurationChanged" ||
+                        methodName == "onMultiWindowModeChanged" ||
+                        methodName == "onPictureInPictureModeChanged"
+                    reapplySeriesPageState(
+                        chain.thisObject,
+                        "$className#$methodName",
+                        refreshLayout = shouldRefreshLayout,
+                    )
+                    result
+                }
             }
-            LogUtil.info("  ✓ KMP getVipInfo hooked=$kmpHooked ($gNames.kmpVipModel)") } catch (e: Exception) { LogUtil.warn("  KMP vip 模型 ${gNames.kmpVipModel} 未找到: $e") }
-        try { val c = Class.forName("com.dragon.read.component.biz.impl.NsVipImpl", false, classLoader)
-            ham(c, "isVip", "nvVip") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
-            ham(c, "isSpecificVipOrHigher", "nvSpec") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
-            ham(c, "canShowVipCenter", "nvCenter") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
-            LogUtil.info("  ✓ NsVipImpl") } catch (e: Exception) { LogUtil.warn("  NsVipImpl 未找到: $e") }
-
-        LogUtil.info("installBusinessHooks done"); LogUtil.diagDump(true)
+            LogUtil.info("  ✓ series window tracker: $className")
+        } catch (e: Throwable) {
+            LogUtil.warn("  series window tracker missing: $className: $e")
+        }
     }
 
-    fun installDemoHooks(module: MainHook, classLoader: ClassLoader) {
-        LogUtil.info("demo")
-        try { val c = Class.forName("xyz.kejiyu.hongguo.MainActivity", false, classLoader); module.hook(c.getMethod("onCreate", android.os.Bundle::class.java)).setPriority(XposedInterface.PRIORITY_DEFAULT).setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).setId("dm").intercept(Hooker { chain -> chain.proceed() }); LogUtil.info("demo ok") } catch (e: Exception) { LogUtil.error("demo", e) }
+    try {
+        val className =
+            "com.dragon.read.component.shortvideo.impl.v2.ShortSeriesSingleFragment"
+        val c = Class.forName(className, false, classLoader)
+        hac(c, "seriesFragmentCtor") { chain ->
+            val result = chain.proceed()
+            registerShortSeriesFragment(chain.thisObject)
+            result
+        }
+        for (methodName in listOf(
+            "onCreateContent",
+            "onResume",
+            "onConfigurationChanged",
+            gNames.seriesFragmentRefreshMethod,
+        )) {
+            ham(c, methodName, "seriesFragment_$methodName") { chain ->
+                val result = chain.proceed()
+                registerShortSeriesFragment(chain.thisObject)
+                reapplySeriesPageState(
+                    chain.thisObject,
+                    "$className#$methodName",
+                    refreshLayout = methodName != gNames.seriesFragmentRefreshMethod,
+                )
+                result
+            }
+        }
+        LogUtil.info("  ✓ series fragment window tracker")
+    } catch (e: Throwable) {
+        LogUtil.warn("  series fragment window tracker missing: $e")
     }
+
+    try {
+        val c = Class.forName("com.dragon.read.base.ui.util.StatusBarUtil", false, classLoader)
+        ham(c, "clearFullScreenFlag", "sbC") { chain ->
+            val result = chain.proceed()
+            if (shouldHideStatusBar(chain.getArg(0) as? Activity)) {
+                val a = chain.getArg(0) as? Activity
+                mainHandler.post { applyCleanTop(a) }
+            }
+            result
+        }
+        ham(c, "hideStatusBar", "sbH") { chain ->
+            val activity = chain.args.firstOrNull { it is Activity } as? Activity
+            if (!shouldHideStatusBar(activity)) {
+                chain.proceed()
+            } else try {
+                if (chain.args.size >= 2 && chain.getArg(1) is Boolean && !(chain.getArg(1) as Boolean)) {
+                    val args = (chain.args as Array<Any?>).copyOf()
+                    args[1] = true
+                    chain.proceed(args)
+                } else chain.proceed()
+            } catch (_: Exception) { chain.proceed() }
+        }
+
+        ham(c, "getStatusHeight", "sbHeight") { chain ->
+            if (shouldHideStatusBar()) 0 else chain.proceed()
+        }
+        LogUtil.info("  ✓ StatusBarUtil")
+    } catch (e: Exception) { LogUtil.warn("  StatusBarUtil 未找到") }
 }

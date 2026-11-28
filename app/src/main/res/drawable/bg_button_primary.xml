@@ -1,15 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:state_pressed="true">
-        <shape android:shape="rectangle">
-            <solid android:color="@color/accent_pressed" />
-            <corners android:radius="16dp" />
-        </shape>
-    </item>
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="#40FFFFFF">
     <item>
         <shape android:shape="rectangle">
-            <solid android:color="@color/accent" />
             <corners android:radius="16dp" />
+            <gradient
+                android:angle="315"
+                android:startColor="#FFEBC078"
+                android:centerColor="#FFE6B566"
+                android:endColor="#FFD8A24E" />
         </shape>
     </item>
-</selector>
+</ripple>

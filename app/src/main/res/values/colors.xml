@@ -1,15 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="app_bg">#F6F7F9</color>
-    <color name="surface">#FFFFFFFF</color>
-    <color name="surface_muted">#FFF0F2F5</color>
-    <color name="text_primary">#FF17191C</color>
-    <color name="text_secondary">#FF737983</color>
-    <color name="accent">#FFFF5A3C</color>
-    <color name="accent_pressed">#FFE94A2D</color>
-    <color name="accent_soft">#FFFFECE7</color>
-    <color name="success">#FF22A06B</color>
-    <color name="divider">#14000000</color>
-    <color name="button_secondary">#FFEDEFF3</color>
-    <color name="border">#1A000000</color>
+    <color name="app_bg">#FF090B0E</color>
+    <color name="surface">#FF13161B</color>
+    <color name="surface_muted">#FF1B2027</color>
+    <color name="text_primary">#FFF4F6F8</color>
+    <color name="text_secondary">#FF96A0AC</color>
+    <color name="text_tertiary">#FF65707D</color>
+    <color name="accent">#FFE6B566</color>
+    <color name="accent_deep">#FFD8A24E</color>
+    <color name="accent_pressed">#FFC9964E</color>
+    <color name="accent_soft">#FF2B2418</color>
+    <color name="success">#FF8BD5A3</color>
+    <color name="divider">#FF232931</color>
+    <color name="border">#FF232932</color>
+    <color name="border_strong">#FF333B46</color>
+    <color name="button_secondary">#FF222831</color>
+    <color name="icon_github">#FFF4F6F8</color>
+    <color name="icon_telegram">#FF57AAE4</color>
+    <color name="icon_qq">#FFE6B566</color>
 </resources>

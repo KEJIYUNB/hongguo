@@ -1,11 +1,10 @@
 package xyz.kejiyu.hongguo
 
 import android.util.Log
+import android.os.SystemClock
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
 import xyz.kejiyu.hongguo.hooks.Hooks
-import io.github.libxposed.api.XposedInterface
-import java.lang.reflect.Method
 
 class MainHook : XposedModule() {
 
@@ -21,88 +20,88 @@ class MainHook : XposedModule() {
     }
 
     override fun onModuleLoaded(param: XposedModuleInterface.ModuleLoadedParam) {
+        val startedAt = SystemClock.elapsedRealtime()
         currentProcessName = param.processName ?: ""
         LogUtil.init(param.processName)
-        LogUtil.info("══════════ 模块加载 ══════════")
-        LogUtil.info("进程=${param.processName} | systemServer=${param.isSystemServer}")
-        LogUtil.info("框架=${frameworkName} v${frameworkVersion} | API=${apiVersion}")
-        LogUtil.info("日志文件=${LogUtil.getFilePath()}")
-        LogUtil.info("══════════════════════════════")
+        LogUtil.info("════════════════ 模块加载 ════════════════")
+        LogUtil.info("阶段=onModuleLoaded | process=${param.processName ?: "(null)"} | systemServer=${param.isSystemServer}")
+        LogUtil.info("框架=$frameworkName | frameworkVersion=$frameworkVersion | apiVersion=$apiVersion")
+        LogUtil.info("模块版本=${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE}) | targetPackages=${TARGET_PACKAGES.joinToString()}")
+        LogUtil.info("日志路径=${LogUtil.getFilePath()}")
+        LogUtil.info("模块加载回调耗时=${SystemClock.elapsedRealtime() - startedAt}ms")
+        LogUtil.info("════════════════ 模块就绪 ════════════════")
         log(Log.INFO, TAG, "模块已加载 | 进程=${param.processName} | API=${apiVersion}")
 
-        try {
-            val ver = BuildConfig.VERSION_NAME.substringBefore(' ').substringBefore('(')
-            LogUtil.info("更新检查启动 | 当前版本=$ver")
-            UpdateChecker.checkUpdate(ver) { latest ->
-                if (latest != null) {
-                    LogUtil.info("发现新版本 $latest（当前 $ver）")
-                    Hooks.showUpdateDialogIfAvailable()
-                } else if (UpdateChecker.lastError != null) {
-                    LogUtil.warn("更新检查失败: ${UpdateChecker.lastError}")
-                }
-            }
-        } catch (e: Exception) {
-            LogUtil.error("更新检查启动失败", e)
-        }
     }
 
     override fun onPackageLoaded(param: XposedModuleInterface.PackageLoadedParam) {
+        val startedAt = SystemClock.elapsedRealtime()
         val pkg = param.packageName
         if (pkg !in TARGET_PACKAGES && pkg != DEMO_PACKAGE) return
 
-        LogUtil.info("onPackageLoaded: $pkg | first=${param.isFirstPackage}")
+        LogUtil.info("════════════════ 包加载事件 ════════════════")
+        LogUtil.info("阶段=onPackageLoaded | package=$pkg | process=$currentProcessName | firstPackage=${param.isFirstPackage}")
         val cl = param.defaultClassLoader
-        if (cl == null) { LogUtil.warn("defaultClassLoader=null"); return }
+        if (cl == null) {
+            LogUtil.warn("包加载中止 | package=$pkg | 原因=defaultClassLoader为空")
+            return
+        }
+        LogUtil.info("默认ClassLoader=${cl.javaClass.name} | identity=${System.identityHashCode(cl)}")
 
         if (pkg == DEMO_PACKAGE) {
-            LogUtil.info("  → 安装演示 Hook")
-            try { Hooks.installDemoHooks(this, cl); LogUtil.info("  ✓ 完成") }
+            LogUtil.info("开始安装模块自身演示Hook")
+            try { Hooks.installDemoHooks(this, cl); LogUtil.info("模块自身演示Hook安装完成") }
             catch (e: Exception) { LogUtil.error("演示 Hook 失败", e) }
         }
         if (pkg in TARGET_PACKAGES) {
-            LogUtil.info("  → 目标包，等待 onPackageReady")
+            LogUtil.info("目标包已识别 | package=$pkg | 下一阶段=onPackageReady")
         }
+        LogUtil.info("包加载事件处理耗时=${SystemClock.elapsedRealtime() - startedAt}ms")
     }
 
     override fun onPackageReady(param: XposedModuleInterface.PackageReadyParam) {
+        val startedAt = SystemClock.elapsedRealtime()
         val pkg = param.packageName
         if (pkg !in TARGET_PACKAGES && pkg != DEMO_PACKAGE) return
 
-        LogUtil.info("onPackageReady: $pkg")
-        LogUtil.info("  classLoader=${param.classLoader}")
-        LogUtil.info("  appComponentFactory=${param.appComponentFactory}")
+        LogUtil.info("════════════════ 包就绪事件 ════════════════")
+        LogUtil.info("阶段=onPackageReady | package=$pkg | process=$currentProcessName | mainProcess=${currentProcessName == pkg}")
+        LogUtil.info("ClassLoader=${param.classLoader.javaClass.name} | identity=${System.identityHashCode(param.classLoader)}")
+        LogUtil.info("AppComponentFactory=${param.appComponentFactory?.javaClass?.name ?: "(null)"}")
 
         if (pkg in TARGET_PACKAGES) {
-
             val proc = currentProcessName
             val isWebViewSandbox = proc.contains(":sandboxed_process") ||
                 proc.contains(":privileged_process") ||
                 proc.contains(":renderer")
             if (isWebViewSandbox) {
-                LogUtil.info("  → WebView 沙箱/渲染进程，跳过 UI 业务 Hook | process=$proc")
+                LogUtil.info("业务Hook已跳过 | 原因=WebView沙箱或渲染进程 | process=$proc")
                 return
             }
-            LogUtil.info("  → 安装业务 Hook | process=$proc | main=${proc == pkg}")
+            LogUtil.info("业务Hook开始安装 | package=$pkg | process=$proc | mainProcess=${proc == pkg}")
             try {
                 Hooks.installBusinessHooks(this, param.classLoader, pkg)
-                LogUtil.info("  ✓ 业务 Hook 安装完成")
-            } catch (e: Exception) {
+                LogUtil.info("业务Hook安装已提交 | package=$pkg | 等待DEX后台解析/缓存校验 | duration=${SystemClock.elapsedRealtime() - startedAt}ms")
+                LogUtil.diagDump(true)
+            } catch (e: Throwable) {
                 LogUtil.error("业务 Hook 安装失败", e)
             }
         }
+        LogUtil.info("包就绪事件处理完成 | package=$pkg | totalDuration=${SystemClock.elapsedRealtime() - startedAt}ms")
     }
 
     override fun onSystemServerStarting(param: XposedModuleInterface.SystemServerStartingParam) {
-        LogUtil.info("system_server 启动")
+        LogUtil.info("system_server启动事件 | process=$currentProcessName | param=${param.javaClass.name}")
     }
 
     override fun onHotReloading(param: XposedModuleInterface.HotReloadingParam): Boolean {
-        LogUtil.info("热重载中...")
+        LogUtil.info("热重载开始 | process=$currentProcessName | param=${param.javaClass.name}")
+        LogUtil.diagDump(true)
         return true
     }
 
     override fun onHotReloaded(param: XposedModuleInterface.HotReloadedParam) {
-        LogUtil.info("热重载完成, 旧 hook=${param.oldHookHandles.size}")
+        LogUtil.info("热重载完成 | process=$currentProcessName | oldHookHandles=${param.oldHookHandles.size}")
         LogUtil.diagDump(true)
     }
 }

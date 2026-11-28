@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- QQ 企鹅：头圆 + 身圆 + 双翅 + 双脚 -->
+    <path
+        android:fillColor="@color/icon_qq"
+        android:pathData="M8.15,6.35a3.85,3.85 0,1 0,7.7 0a3.85,3.85 0,1 0,-7.7 0Z M6.4,13.4a5.6,5.6 0,1 0,11.2 0a5.6,5.6 0,1 0,-11.2 0Z M5.1,13.6a1.5,3.3 0,1 0,3 0a1.5,3.3 0,1 0,-3 0Z M15.9,13.6a1.5,3.3 0,1 0,3 0a1.5,3.3 0,1 0,-3 0Z M7.8,19a1.8,1 0,1 0,3.6 0a1.8,1 0,1 0,-3.6 0Z M12.6,19a1.8,1 0,1 0,3.6 0a1.8,1 0,1 0,-3.6 0Z" />
+    <!-- 白肚（挖空，透出 tile 底色） -->
+    <path
+        android:fillColor="#FF1A1F27"
+        android:pathData="M8.7,13.8a3.3,4.3 0,1 0,6.6 0a3.3,4.3 0,1 0,-6.6 0Z" />
+    <!-- 眼睛 -->
+    <path
+        android:fillColor="#FF1A1F27"
+        android:pathData="M10.4,6.3m-0.85,0a0.85,0.85 0,1 0,1.7 0a0.85,0.85 0,1 0,-1.7 0Z" />
+    <path
+        android:fillColor="#FF1A1F27"
+        android:pathData="M13.6,6.3m-0.85,0a0.85,0.85 0,1 0,1.7 0a0.85,0.85 0,1 0,-1.7 0Z" />
+</vector>

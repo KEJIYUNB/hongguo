@@ -8,8 +8,14 @@
         android:name="android.permission.INTERNET" />
 
     <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
         <package android:name="com.phoenix.read" />
         <package android:name="com.phoenix.read.oversea.gp" />
+        <package android:name="xyz.kejiyu.hongguo" />
     </queries>
 
     <application
@@ -20,28 +26,43 @@
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
 
-        <meta-data
-            android:name="xposedmodule"
-            android:value="true" />
-        <meta-data
-            android:name="xposeddescription"
-            android:value="综合模块 (LSPosed API 102)" />
-        <meta-data
-            android:name="xposedminversion"
-            android:value="102" />
-
-        <meta-data
-            android:name="xposedscope"
-            android:value="com.phoenix.read,com.phoenix.read.oversea.gp,xyz.kejiyu.hongguo" />
-
         <activity
             android:name=".MainActivity"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="de.robv.android.xposed.category.MODULE_SETTINGS" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".TributeActivity"
+            android:exported="false"
+            android:label="@string/tribute_title" />
+
+        <activity
+            android:name=".DexRestartActivity"
+            android:process=":dex_restart"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity="xyz.kejiyu.hongguo.dexrestart" />
+
+        <activity-alias
+            android:name=".LauncherAlias"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
     </application>
 
 </manifest>
