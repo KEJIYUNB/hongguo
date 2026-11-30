@@ -16,5 +16,6 @@ internal object FullscreenStatusPolicy {
         windowed: Boolean,
         playbackActivity: Boolean,
         landscapeVideo: Boolean,
-    ): Boolean = !windowed && (playbackActivity || master && manualHide || landscapeVideo)
+        domestic: Boolean = false,
+    ): Boolean = !windowed && (playbackActivity && !domestic || master && manualHide || landscapeVideo)
 }

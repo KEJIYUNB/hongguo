@@ -514,7 +514,28 @@ internal fun Hooks.installContentHooks(module: MainHook, classLoader: ClassLoade
         LogUtil.info("  ✓ 视频滑动/附着事件")
     } catch (e: Throwable) { LogUtil.warn("视频滑动事件 Hook 失败: $e") }
 
-    try { val c = Class.forName("androidx.swiperefreshlayout.widget.SwipeRefreshLayout", false, classLoader); module.hook(c.getDeclaredMethod("onInterceptTouchEvent", android.view.MotionEvent::class.java)).setId("sw").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> if (gMasterOn && gRefreshOff) false else chain.proceed() }); LogUtil.info("  ✓ swipe") } catch (e: Exception) { LogUtil.warn("  SwipeRefreshLayout 未找到") }
+    val refreshLayouts = linkedMapOf("androidx.swiperefreshlayout.widget.SwipeRefreshLayout" to (pkg == TargetNames.CN_PACKAGE))
+    if (pkg == TargetNames.CN_PACKAGE) {
+        refreshLayouts["com.dragon.read.component.shortvideo.impl.feedtab.PullToRefreshDetectLayout"] = false
+    }
+    for ((className, nested) in refreshLayouts) {
+        try {
+            val type = Class.forName(className, false, classLoader)
+            val methods = PullRefreshPolicy.methods(type, includeTouch = pkg == TargetNames.CN_PACKAGE, includeNested = nested)
+            for (method in methods) {
+                module.hook(method).setId("pullRefresh_${className}_${method.name}")
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain ->
+                        if (PullRefreshPolicy.blocks(gMasterOn, gRefreshOff)) {
+                            LogUtil.incr("pullRefreshBlocked_${type.simpleName}_${method.name}")
+                            false
+                        } else chain.proceed()
+                    })
+            }
+            LogUtil.info("  ✓ 下拉刷新入口 $className | methods=${methods.joinToString { it.name }}")
+        } catch (error: Exception) {
+            LogUtil.warn("  下拉刷新入口未安装 $className: ${error.javaClass.simpleName}: ${error.message}")
+        }
+    }
 
     if (gNames.topZoneTouch.isNotBlank()) try { val c = Class.forName(gNames.topZoneTouch, false, classLoader); module.hook(c.getDeclaredMethod("onTouchEvent", android.view.MotionEvent::class.java)).setId("tz1").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> if (gMasterOn && gTopZoneOn && handleTopZoneEvent(chain.getArg(0) as? android.view.MotionEvent)) true else chain.proceed() }); LogUtil.info("  ✓ ${gNames.topZoneTouch}") } catch (e: Exception) { LogUtil.warn("  ${gNames.topZoneTouch} 未找到") }
     try { val c = Class.forName("android.app.Activity", false, classLoader); module.hook(c.getDeclaredMethod("dispatchTouchEvent", android.view.MotionEvent::class.java)).setId("tz2").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> if (gMasterOn && gTopZoneOn && handleTopZoneEvent(chain.getArg(0) as? android.view.MotionEvent)) true else chain.proceed() }); LogUtil.info("  ✓ dispatchTouch") } catch (e: Exception) { LogUtil.error("tz2", e) }
@@ -6036,16 +6057,17 @@ object Hooks {
         return false
     }
 
-    internal fun isFullscreenPlaybackActivity(act: Activity?): Boolean {
+    internal fun isFullscreenPlaybackActivity(act: Activity?, landscapeOnly: Boolean = false): Boolean {
         if (act == null || act.packageName != gPkg || isWindowedMode(act)) return false
-        if (FullscreenStatusPolicy.knownPlaybackActivity(act.javaClass.name)) return true
+        val knownPlayback = FullscreenStatusPolicy.knownPlaybackActivity(act.javaClass.name)
+        if (knownPlayback && !landscapeOnly) return true
         val decor = runCatching { act.window.decorView }.getOrNull() ?: return false
         val bounds = android.graphics.Rect()
         val visible = decor.getGlobalVisibleRect(bounds)
         val landscape = act.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE ||
             decor.width > 0 && decor.height > 0 && decor.width > decor.height
         if (!visible || !landscape) return false
-        return shortVideoHolderSnapshot().any { (holder, _) ->
+        return knownPlayback || shortVideoHolderSnapshot().any { (holder, _) ->
             isShortVideoHolderVisible(holder) && isInsideCurrentActivityDecor(shortVideoHolderRoot(holder))
         } || gNames.structuralFullscreenWatch && findFeedViewport(decor) != null
     }
@@ -6053,12 +6075,14 @@ object Hooks {
     internal fun shouldHideStatusBar(act: Activity? = gCurrentActivity): Boolean {
         if (!gMasterOn || NativeStatusBarState.creating) return false
         val fullscreen = isFullscreenPlaybackActivity(act)
+        val domestic = isCnProfile()
         return FullscreenStatusPolicy.shouldHide(
             gMasterOn,
             gStatusOn,
             isWindowedMode(act),
             fullscreen,
-            fullscreen,
+            fullscreen && (!domestic || isFullscreenPlaybackActivity(act, landscapeOnly = true)),
+            domestic,
         )
     }
 
@@ -7380,7 +7404,10 @@ object Hooks {
             }, "master_on", true)
 
             content.addView(sectionTitle(act, "界面精简", p))
-            addSwitch("隐藏状态栏", "视频页面沉浸显示", { gStatusOn }, { gStatusOn = it }, "status_bar")
+            addSwitch("隐藏状态栏", "视频页面沉浸显示", { gStatusOn }, { hidden ->
+                gStatusOn = hidden
+                if (isCnProfile()) applyStatusBarPolicy(act)
+            }, "status_bar")
             addHideSwitch("隐藏基础控件", "隐藏顶部/底部导航和作品信息，右侧互动由下方开关单独控制", { gControlOn }, {
                 gControlOn = it
             }, "control_hide", OpacityControl.BASIC, onDisabled = {
