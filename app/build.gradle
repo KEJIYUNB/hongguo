@@ -17,9 +17,6 @@ android {
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
 
         resConfigs("zh", "en")
-
-        def qqGroupUrl = (project.findProperty('qqGroupUrl') ?: System.getenv('QQ_GROUP_URL') ?: '').toString()
-        buildConfigField "String", "QQ_GROUP_URL", '"' + qqGroupUrl.replace('\\', '\\\\').replace('"', '\\"') + '"'
     }
 
     buildFeatures {

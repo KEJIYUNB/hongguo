@@ -32,9 +32,11 @@ internal object DexCacheStore {
         }
     }
 
-    private const val SCHEMA = "s4"
+    private const val SCHEMA = "s9"
+    private const val CN_SCHEMA = "s10"
 
-    fun tag(pkg: String, versionCode: Long): String = "hongguo:$pkg:$versionCode:$SCHEMA"
+    fun tag(pkg: String, versionCode: Long): String =
+        "hongguo:$pkg:$versionCode:${if (pkg == TargetNames.CN_PACKAGE) CN_SCHEMA else SCHEMA}"
 
     private class Impl(context: Context) : DexKitCacheBridge.Cache {
         private val text = context.getSharedPreferences(PREFS_TEXT, Context.MODE_PRIVATE)
@@ -48,7 +50,7 @@ internal object DexCacheStore {
 
         override fun getStringList(key: String, default: List<String>?): List<String>? {
             val raw = list.getString(key, null) ?: return default
-            return raw.split('\u001F')
+            return if (raw.isEmpty()) emptyList() else raw.split('\u001F').filter { it.isNotBlank() }
         }
 
         override fun putStringList(key: String, value: List<String>) {
@@ -70,13 +72,15 @@ internal object DexCacheStore {
 }
 
 internal object DexTargetStore {
-    private const val PREFS = "kejiyu_dex_target_v8"
+    private const val PREFS = "kejiyu_dex_target_v14"
+    private fun prefs(pkg: String) = if (pkg == TargetNames.CN_PACKAGE) "kejiyu_dex_target_cn_v16" else PREFS
     private const val SEP = "\u001F"
 
     fun load(context: Context, pkg: String, versionCode: Long): TargetOverride? {
-        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val p = context.getSharedPreferences(prefs(pkg), Context.MODE_PRIVATE)
         if (p.getLong("version=$pkg", -1L) != versionCode) return null
         if (!p.getBoolean("complete", false)) return null
+        if (p.getString("sourceIdentity", null) != DexSourceIdentity.key(context.applicationInfo)) return null
         fun s(k: String): String? = p.getString(k, null)?.takeIf { it.isNotBlank() }
         fun l(k: String): List<String>? = p.getString(k, null)?.takeIf { it.isNotBlank() }?.split(SEP)
         return runCatching {
@@ -145,21 +149,41 @@ internal object DexTargetStore {
             speedControllerCommitMethod = s("speedControllerCommitMethod"),
             speedLayoutTextMethod = s("speedLayoutTextMethod"),
             downloadConfigClass = s("downloadConfigClass"),
+            danmakuEntranceClass = s("danmakuEntranceClass"),
+            videoInfoHeaderClass = s("videoInfoHeaderClass"),
+            fullscreenEnterMethod = s("fullscreenEnterMethod"),
+            fullscreenDataField = s("fullscreenDataField"),
+            fullscreenWatchClass = s("fullscreenWatchClass"),
+            progressBar = s("progressBar"),
+            toolbarShowMethod = s("toolbarShowMethod"),
+            oledApplyMethod = s("oledApplyMethod"),
+            downloadLimitFields = l("downloadLimitFields"),
+            qualityHelperClass = s("qualityHelperClass"),
+            qualityToastField = s("qualityToastField"),
+            qualitySpinnerField = s("qualitySpinnerField"),
+            qualityTextField = s("qualityTextField"),
+            playTipTextField = s("playTipTextField"),
+            playTipShowMethod = s("playTipShowMethod"),
+            playTipHideMethod = s("playTipHideMethod"),
+            shortCleanManagerMethod = s("shortCleanManagerMethod"),
+            autoplayPlayer = s("autoplayPlayer"),
+            rightBindingMethods = l("rightBindingMethods"),
             missed = l("missed").orEmpty().toSet(),
             )
         }.getOrNull()
     }
 
     fun clear(context: Context, pkg: String) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences(prefs(pkg), Context.MODE_PRIVATE).edit().clear().commit()
         runCatching { DexKitCacheBridge.clearAllCache() }
             .onFailure { LogUtil.warn("DexKit 缓存清空失败 ${it.javaClass.simpleName}: ${it.message}") }
         LogUtil.info("适配表已清空 | pkg=$pkg")
     }
 
     fun save(context: Context, pkg: String, versionCode: Long, o: TargetOverride) {
-        val e = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear()
+        val e = context.getSharedPreferences(prefs(pkg), Context.MODE_PRIVATE).edit().clear()
         e.putLong("version=$pkg", versionCode)
+        e.putString("sourceIdentity", DexSourceIdentity.key(context.applicationInfo))
         fun put(k: String, v: String?) { if (!v.isNullOrBlank()) e.putString(k, v) }
         fun putList(k: String, v: List<String>?) {
             val items = v.orEmpty().filter { it.isNotBlank() }
@@ -229,6 +253,25 @@ internal object DexTargetStore {
         put("speedControllerCommitMethod", o.speedControllerCommitMethod)
         put("speedLayoutTextMethod", o.speedLayoutTextMethod)
         put("downloadConfigClass", o.downloadConfigClass)
+        put("danmakuEntranceClass", o.danmakuEntranceClass)
+        put("videoInfoHeaderClass", o.videoInfoHeaderClass)
+        put("fullscreenEnterMethod", o.fullscreenEnterMethod)
+        put("fullscreenDataField", o.fullscreenDataField)
+        put("fullscreenWatchClass", o.fullscreenWatchClass)
+        put("progressBar", o.progressBar)
+        put("toolbarShowMethod", o.toolbarShowMethod)
+        put("oledApplyMethod", o.oledApplyMethod)
+        putList("downloadLimitFields", o.downloadLimitFields)
+        put("qualityHelperClass", o.qualityHelperClass)
+        put("qualityToastField", o.qualityToastField)
+        put("qualitySpinnerField", o.qualitySpinnerField)
+        put("qualityTextField", o.qualityTextField)
+        put("playTipTextField", o.playTipTextField)
+        put("playTipShowMethod", o.playTipShowMethod)
+        put("playTipHideMethod", o.playTipHideMethod)
+        put("shortCleanManagerMethod", o.shortCleanManagerMethod)
+        put("autoplayPlayer", o.autoplayPlayer)
+        putList("rightBindingMethods", o.rightBindingMethods)
         putList("missed", o.missed.toList())
         e.putBoolean("complete", true)
         check(e.commit()) { "DEX适配表提交失败" }
@@ -240,7 +283,7 @@ internal object DexTargetStore {
                 "mask=${back?.shortMaskMethod} | state=${back?.shortStateMethod} | toolbar=${back?.toolbarBase} | " +
                 "toolbarShow=${back?.fixedToolbarShowMethod} | capsule=${back?.qualityCapsule} | toast=${back?.qualityToast} | " +
                 "playTip=${back?.playTipView} | likeView=${back?.doubleTapLikeView} | player=${back?.speedPlayer} | " +
-                "download=${back?.downloadConfigClass}",
+                "download=${back?.downloadConfigClass} | danmaku=${back?.danmakuEntranceClass} | fullscreen=${back?.fullscreenEnterMethod}/${back?.fullscreenDataField}",
         )
     }
 }

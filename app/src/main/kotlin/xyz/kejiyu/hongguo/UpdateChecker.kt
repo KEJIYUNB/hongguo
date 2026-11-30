@@ -14,7 +14,8 @@ object UpdateChecker {
     const val REPO_URL = "https://github.com/KEJIYUNB/hongguo"
     const val RELEASES_URL = "$REPO_URL/releases/latest"
     const val TG_CHANNEL_URL = "https://t.me/Kmodify"
-    val QQ_GROUP_URL: String = BuildConfig.QQ_GROUP_URL.ifBlank { TG_CHANNEL_URL }
+    const val QQ_GROUP_URL =
+        "https://qun.qq.com/universal-share/share?ac=1&authKey=g%2BJqD2osPqwXORaLt6fzBJOYFHLorr1sDe2hfzDiOv6rFP0t%2FMHbOP64S7%2B7TJTZ&busi_data=eyJncm91cENvZGUiOiI0Njg1NTc4NjUiLCJ0b2tlbiI6ImwrbUdGRnZqRVRHRlB0WlV2dmJOdGdMdi9mNmw0eVR1RmhZOFM1ZU9Ob3VmZW9KZDBuQ0RIWk55d0VwUDNZb1QiLCJ1aW4iOiIyNTYxNDg4MzkyIn0%3D&data=AV67GZIZNTPGjY8b3NlazX-rAkYaFI9pqaucIXOMvFOrgPbjDLOEthv74guC_kQZ4wiD5nO1cB2N6Y9GBET0Ag&svctype=4&tempid=h5_group_info"
 
     @Volatile var currentVersion: String = ""
         private set

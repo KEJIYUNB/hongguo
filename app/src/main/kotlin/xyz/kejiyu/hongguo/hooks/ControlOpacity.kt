@@ -14,6 +14,8 @@ internal enum class OpacityControl(val key: String, val label: String) {
     HOME_MENU("home_menu", "首页左侧菜单"),
     HOME_SEARCH("home_search", "首页搜索"),
     VIDEO_INFO("video_info", "作品介绍"),
+    DANMAKU("danmaku", "弹幕按钮"),
+    FULLSCREEN_WATCH("fullscreen_watch", "全屏观看入口"),
     PLAYER("player", "选集相关控件"),
     PROGRESS("progress", "视频进度条"),
 }

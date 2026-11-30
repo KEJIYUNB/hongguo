@@ -31,16 +31,17 @@ internal object DexStructuralResolver {
         classLoader: ClassLoader,
         holderName: String?,
         baseName: String?,
+        namespace: String,
     ): StructuralSlots {
         if (holderName.isNullOrBlank()) return StructuralSlots(notes = "holder 名为空")
         val holder = load(classLoader, holderName)
         if (holder == null) return StructuralSlots(notes = "holder 不可加载")
         val notes = ArrayList<String>()
 
-        val controls = pickControls(bridge, classLoader, holder.name)
+        val controls = pickControls(bridge, classLoader, holder.name, namespace)
         notes += if (controls == null) "controls 未定位" else "controls=$controls"
 
-        val mask = pickMask(bridge, baseName) ?: pickMask(bridge, holder.name)
+        val mask = pickMask(bridge, baseName, namespace) ?: pickMask(bridge, holder.name, namespace)
         notes += if (mask == null) "mask 未定位" else "mask=$mask"
 
         val state = pickState(chainOf(holder, 6))
@@ -58,11 +59,12 @@ internal object DexStructuralResolver {
         bridge: DexKitCacheBridge.RecyclableBridge?,
         classLoader: ClassLoader,
         holderName: String,
+        namespace: String,
     ): String? {
         if (bridge == null) return null
         val viewHolder = load(classLoader, VIEW_HOLDER)
         val anchored = runCatching {
-            bridge.getMethodsOrEmpty("structural:controls") {
+            bridge.getMethodsOrEmpty("$namespace:structural:controls:$holderName") {
                 searchPackages(PKG)
                 matcher {
                     declaredClass(holderName, StringMatchType.Equals, false)
@@ -81,7 +83,7 @@ internal object DexStructuralResolver {
         uniqueName(anchored, "controls")?.let { return it }
 
         val plain = runCatching {
-            bridge.getMethodsOrEmpty("structural:controls:fallback") {
+            bridge.getMethodsOrEmpty("$namespace:structural:controls:fallback:$holderName") {
                 searchPackages(PKG)
                 matcher {
                     declaredClass(holderName, StringMatchType.Equals, false)
@@ -93,10 +95,10 @@ internal object DexStructuralResolver {
         return uniqueName(plain, "controls:fallback")
     }
 
-    private fun pickMask(bridge: DexKitCacheBridge.RecyclableBridge?, ownerName: String?): String? {
+    private fun pickMask(bridge: DexKitCacheBridge.RecyclableBridge?, ownerName: String?, namespace: String): String? {
         if (bridge == null || ownerName.isNullOrBlank()) return null
         val hits = runCatching {
-            bridge.getMethodsOrEmpty("structural:mask") {
+            bridge.getMethodsOrEmpty("$namespace:structural:mask:$ownerName") {
                 searchPackages(PKG)
                 matcher {
                     declaredClass(ownerName, StringMatchType.Equals, false)

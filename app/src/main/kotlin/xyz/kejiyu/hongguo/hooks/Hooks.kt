@@ -148,8 +148,10 @@ internal fun Hooks.installBusinessHooksInternal(module: MainHook, classLoader: C
     installQualityBusinessHooks(module, classLoader, pkg)
     installWindowBusinessHooks(module, classLoader, pkg)
     installSpeedHooks(module, classLoader, pkg)
+    installAutoFullscreenHooks(module, classLoader)
     installPlaybackHooks(module, classLoader, pkg)
     installContentHooks(module, classLoader, pkg)
+    installCnSeriesBottomReserveHooks(module)
     installLifecycleSettingsHooks(module, classLoader, pkg)
     installAdVipHooks(module, classLoader, pkg)
     LogUtil.info("installBusinessHooks done")
@@ -266,7 +268,7 @@ internal fun Hooks.installContentHooks(module: MainHook, classLoader: ClassLoade
         }
     }
 
-    if (pkg == TargetNames.CN_PACKAGE && gNames.progressBarAlt.isNotBlank()) {
+    if (gNames.progressBarAlt.isNotBlank()) {
         try {
             val progressRootClass = Class.forName(gNames.progressBarAlt, false, classLoader)
             hac(progressRootClass, "progressCompositeCtor") { chain ->
@@ -282,46 +284,6 @@ internal fun Hooks.installContentHooks(module: MainHook, classLoader: ClassLoade
         } catch (e: Throwable) {
             LogUtil.warn("复合进度条 Hook 未安装: $e")
         }
-    }
-
-    try {
-        val textViewClass = Class.forName("android.widget.TextView", false, classLoader)
-        val setTextMethods = textViewClass.declaredMethods.filter {
-            it.name == "setText" && it.parameterCount == 1 &&
-            (it.parameterTypes[0] == CharSequence::class.java || it.parameterTypes[0] == String::class.java)
-        }
-        var setTextHookCount = 0
-        for (m in setTextMethods) {
-            try {
-                module.hook(m)
-                    .setId("qualityNoticeGlobalSetText_$setTextHookCount")
-                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                    .intercept(Hooker { chain ->
-                        val text = try { chain.getArg(0)?.toString() } catch (_: Throwable) { null }
-                        if (text != null && text.contains("清晰度")) {
-                            val caller = try { chain.thisObject?.javaClass?.name } catch (_: Throwable) { "?" }
-                            val stack = try {
-                                Thread.currentThread().stackTrace.take(10).joinToString(" <- ") { it.toString() }
-                            } catch (_: Throwable) { "?" }
-                            LogUtil.info("全局TextView拦截 | setText | text=$text | caller=$caller | stack=$stack")
-                            if (qualityNoticeBlockingEnabled()) {
-                                LogUtil.incr("qualityNoticeGlobalSetTextBlocked")
-                                LogUtil.info("全局TextView已拦截 | setText | text=$text")
-                                return@Hooker null
-                            }
-                        }
-                        chain.proceed()
-                    })
-                setTextHookCount++
-            } catch (e: Exception) {
-                LogUtil.warn("  TextView.setText hook[$setTextHookCount] 失败: $e")
-            }
-        }
-        if (setTextHookCount > 0) {
-            LogUtil.info("  ✓ 全局TextView.setText拦截 | hooks=$setTextHookCount")
-        }
-    } catch (e: Throwable) {
-        LogUtil.warn("  全局TextView.setText Hook 失败: $e")
     }
 
     try {
@@ -366,17 +328,19 @@ internal fun Hooks.installContentHooks(module: MainHook, classLoader: ClassLoade
             val result = chain.proceed()
             if (downloadUnlimitEnabledNow() && overwriteDownloadLimitObject(chain.thisObject)) {
                 LogUtil.incr("downloadLimitObjectOverride")
-                LogUtil.info("download limit override: $downloadConfigClass ctor a/b/c=${currentDownloadLimitValues()}")
+                LogUtil.info("download limit override: $downloadConfigClass fields=${gNames.downloadLimitFields} values=${currentDownloadLimitValues()}")
             }
             result
         }
         try {
-            val serializerClass = Class.forName(downloadConfigClass + "\$a", false, classLoader)
+            val serializerClass = configClass.declaredClasses.single { type ->
+                type.methods.any { it.name == "deserialize" && it.parameterTypes.singleOrNull()?.name == "kotlinx.serialization.encoding.Decoder" }
+            }
             ham(serializerClass, "deserialize", "downloadLimitDeserialize") { chain ->
                 val result = chain.proceed()
                 if (downloadUnlimitEnabledNow() && overwriteDownloadLimitObject(result)) {
                     LogUtil.incr("downloadLimitDeserializeOverride")
-                    LogUtil.info("download limit override: ${downloadConfigClass}.deserialize a/b/c=${currentDownloadLimitValues()}")
+                    LogUtil.info("download limit override: ${downloadConfigClass}.deserialize fields=${gNames.downloadLimitFields} values=${currentDownloadLimitValues()}")
                 }
                 result
             }
@@ -389,7 +353,7 @@ internal fun Hooks.installContentHooks(module: MainHook, classLoader: ClassLoade
 
     try { var rc: Class<*>? = null; try { rc = Class.forName("com.dragon.read.component.biz.impl.bookmall.holder.video.VideoRedPacketHolder", false, classLoader) } catch (_: Exception) {}; if (rc != null) { hac(rc, "rp") { chain -> if (!gMasterOn || !gAdOn) chain.proceed() else { val r = chain.proceed(); try { val iv = chain.thisObject.javaClass.getField("itemView").get(chain.thisObject) as? View; iv?.visibility = View.GONE; iv?.layoutParams = ViewGroup.LayoutParams(0, 0) } catch (_: Exception) {}; r } }; LogUtil.info("  ✓ redPack") } } catch (e: Exception) { LogUtil.warn("redPack: $e") }
 
-    try { val c = Class.forName(gNames.shortHolder, false, classLoader); module.hook(Class.forName(if (gPkg == TargetNames.CN_PACKAGE) gNames.holderBaseS1 else gNames.shortHolder, false, classLoader).getDeclaredMethod(gNames.shortLandscapeMethod, Boolean::class.java)).setId("fb").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> if (!gMasterOn || !gControlOn || (gRestoreControlsOnPause && gVideoPaused)) chain.proceed() else try { if (chain.getArg(0) as? Boolean == true) { val na = (chain.args as Array<Any?>).copyOf(); na[0] = false; chain.proceed(na) } else chain.proceed() } catch (_: Exception) { chain.proceed() } }); LogUtil.info("  ✓ ${gNames.shortHolder}.${gNames.shortLandscapeMethod}") } catch (e: Exception) { LogUtil.warn("  ${gNames.shortHolder} 未找到") }
+    try { val c = Class.forName(gNames.shortHolder, false, classLoader); module.hook(Class.forName(gNames.holderBaseS1, false, classLoader).getDeclaredMethod(gNames.shortLandscapeMethod, Boolean::class.java)).setId("fb").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> if (!gMasterOn || !gControlOn || gAutoFullscreenOn || (gRestoreControlsOnPause && gVideoPaused)) chain.proceed() else try { if (chain.getArg(0) as? Boolean == true) { val na = (chain.args as Array<Any?>).copyOf(); na[0] = false; chain.proceed(na) } else chain.proceed() } catch (_: Exception) { chain.proceed() } }); LogUtil.info("  ✓ ${gNames.shortHolder}.${gNames.shortLandscapeMethod}") } catch (e: Exception) { LogUtil.warn("  ${gNames.shortHolder} 未找到") }
 
     try {
         val c = Class.forName("android.view.LayoutInflater", false, classLoader)
@@ -424,6 +388,13 @@ internal fun Hooks.installContentHooks(module: MainHook, classLoader: ClassLoade
                     LogUtil.incr("uiOpacityVisibilityIntercept")
                     result
                 } else {
+                    if (requested != View.VISIBLE && keepPauseRestored(view)) {
+                        val args = chain.args.toTypedArray()
+                        args[0] = View.VISIBLE
+                        val result = chain.proceed(args)
+                        syncCnHomeVisibility(view)
+                        return@Hooker result
+                    }
                     synchronized(gSavedViewStates) { gSavedViewStates[view]?.visibility = requested }
                     if (requested != View.VISIBLE && shouldShowPausedSeriesAction(view)) {
                         val args = chain.args.toTypedArray()
@@ -454,7 +425,16 @@ internal fun Hooks.installContentHooks(module: MainHook, classLoader: ClassLoade
                 if (gInternalViewMutation.get() == true || !gMasterOn) return@Hooker chain.proceed()
                 val view = chain.thisObject as? View ?: return@Hooker chain.proceed()
                 val control = opacityControlForView(view) ?: return@Hooker chain.proceed()
-                if (!opacityEnabled(control)) return@Hooker chain.proceed()
+                if (!opacityEnabled(control)) {
+                    if (!keepPauseRestored(view)) return@Hooker chain.proceed()
+                    val nativeAlpha = gSavedViewStates[view]?.alpha ?: gPauseForcedStates[view]?.nativeAlpha
+                        ?: return@Hooker chain.proceed()
+                    val requested = chain.getArg(0) as? Float ?: return@Hooker chain.proceed()
+                    if (requested >= nativeAlpha) return@Hooker chain.proceed()
+                    val args = chain.args.toTypedArray()
+                    args[0] = nativeAlpha
+                    return@Hooker chain.proceed(args)
+                }
                 val args = chain.args.toTypedArray()
                 args[0] = opacityValue(control)
                 LogUtil.incr("uiOpacityAlphaIntercept")
@@ -724,14 +704,18 @@ internal fun Hooks.installFeedHooks(module: MainHook, classLoader: ClassLoader, 
             )
             val layoutMethod = gNames.feedTabLayoutMethod
             if (layoutMethod.isBlank()) throw NoSuchMethodException("feedTabLayoutMethod not resolved")
-            ham(feedClazz, layoutMethod, "feedViewportBottomMargin_${pkg.hashCode()}") { chain ->
+            val nativeLayout = feedClazz.declaredMethods.single {
+                it.name == layoutMethod && DexMethodContracts.matches("feedTabLayoutMethod", it)
+            }
+            module.hook(nativeLayout).setId("feedViewportBottomMargin_${pkg.hashCode()}")
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain ->
                 val root = try { chain.getArg(0) as? View } catch (_: Throwable) { null }
                 val result = chain.proceed()
                 if (gMasterOn && gControlOn && !(gRestoreControlsOnPause && gVideoPaused)) {
                     mainHandler.post { reclaimFeedViewportBottomMargin(root) }
                 }
                 result
-            }
+            })
 
             ham(feedClazz, "onConfigurationChanged", "feedViewportConfig_${pkg.hashCode()}") { chain ->
                 val result = chain.proceed()
@@ -827,6 +811,9 @@ object Hooks {
     internal var gHomeMenuOn = false
     internal var gHomeSearchOn = false
     internal var gVideoInfoOn = false
+    internal var gDanmakuOn = false
+    internal var gFullscreenWatchHideOn = false
+    internal var gAutoFullscreenOn = false
     internal var gPlayerOn = false
     internal var gAdOn = false
     internal var gRefreshOff = false
@@ -866,6 +853,9 @@ object Hooks {
     internal const val HOME_MENU_PREF = "home_menu_hide"
     internal const val HOME_SEARCH_PREF = "home_search_hide"
     internal const val VIDEO_INFO_PREF = "video_info_hide"
+    internal const val DANMAKU_PREF = "danmaku_button_hide"
+    internal const val FULLSCREEN_WATCH_PREF = "fullscreen_watch_hide"
+    internal const val AUTO_FULLSCREEN_PREF = "auto_landscape_fullscreen"
 
     internal var gOledProtectOn = false
 
@@ -1024,6 +1014,12 @@ object Hooks {
     internal val gKnownVideoInfoViews = java.util.Collections.synchronizedMap(
         java.util.WeakHashMap<View, Boolean>()
     )
+    internal val gKnownDanmakuViews = java.util.Collections.synchronizedMap(
+        java.util.WeakHashMap<View, Boolean>()
+    )
+    internal val gKnownFullscreenWatchViews = java.util.Collections.synchronizedMap(
+        java.util.WeakHashMap<View, Boolean>()
+    )
 
     internal val gKnownMainBottomNavViews = java.util.Collections.synchronizedMap(
         java.util.WeakHashMap<View, Boolean>()
@@ -1120,9 +1116,12 @@ object Hooks {
     internal fun scheduleStartupUiApply(activity: Activity) {
         if (activity.packageName != gPkg || activity.isFinishing || activity.isDestroyed) return
         initPrefs(activity.applicationContext)
+        if (gCurrentActivity !== activity) stopPeriodicScan()
         gCurrentActivity = activity
         startPeriodicScan()
+        refreshVideoPauseState("lifecycle-ready")
         requestUiRefresh()
+        if (isCnPlayerLayout() && gMasterOn && gPlayerOn) guardUiFirstDraw(activity.window.decorView)
     }
 
     @Synchronized
@@ -1156,6 +1155,12 @@ object Hooks {
             gHomeMenuOn = gPrefs!!.getBoolean(HOME_MENU_PREF, false)
             gHomeSearchOn = gPrefs!!.getBoolean(HOME_SEARCH_PREF, false)
             gVideoInfoOn = gPrefs!!.getBoolean(VIDEO_INFO_PREF, false)
+            if (!gPrefs!!.contains(DANMAKU_PREF)) {
+                gPrefs!!.edit().putBoolean(DANMAKU_PREF, gVideoInfoOn).apply()
+            }
+            gDanmakuOn = gPrefs!!.getBoolean(DANMAKU_PREF, false)
+            gFullscreenWatchHideOn = gPrefs!!.getBoolean(FULLSCREEN_WATCH_PREF, false)
+            gAutoFullscreenOn = gPrefs!!.getBoolean(AUTO_FULLSCREEN_PREF, false)
             LogUtil.info("prefs dump | master=$gMasterOn control=$gControlOn tabs=$gHomeTabsOn menu=$gHomeMenuOn search=$gHomeSearchOn videoInfo=$gVideoInfoOn status=$gStatusOn player=$gPlayerOn ad=$gAdOn refresh=$gRefreshOff topZone=$gTopZoneOn")
             gPlayerOn = gPrefs!!.getBoolean("player_bar", false)
             gAdOn = gPrefs!!.getBoolean("ad_block", false)
@@ -1192,6 +1197,8 @@ object Hooks {
         OpacityControl.HOME_MENU -> gHomeMenuOn
         OpacityControl.HOME_SEARCH -> gHomeSearchOn
         OpacityControl.VIDEO_INFO -> gVideoInfoOn
+        OpacityControl.DANMAKU -> gDanmakuOn
+        OpacityControl.FULLSCREEN_WATCH -> gFullscreenWatchHideOn
         OpacityControl.PLAYER -> gPlayerOn
         OpacityControl.PROGRESS -> gProgressOff
     }
@@ -1220,14 +1227,17 @@ object Hooks {
         if (synchronized(gKnownHomeMenuViews) { gKnownHomeMenuViews.containsKey(view) }) return OpacityControl.HOME_MENU
         if (synchronized(gKnownHomeSearchViews) { gKnownHomeSearchViews.containsKey(view) }) return OpacityControl.HOME_SEARCH
         if (synchronized(gKnownVideoInfoViews) { gKnownVideoInfoViews.containsKey(view) }) return OpacityControl.VIDEO_INFO
+        if (synchronized(gKnownDanmakuViews) { gKnownDanmakuViews.containsKey(view) }) return OpacityControl.DANMAKU
+        if (synchronized(gKnownFullscreenWatchViews) { gKnownFullscreenWatchViews.containsKey(view) }) return OpacityControl.FULLSCREEN_WATCH
         if (synchronized(gUiProgressTargets) { gUiProgressTargets.containsKey(view) }) return OpacityControl.PROGRESS
+        if (gPlayerOn && isCnSeriesTitleContainer(view)) rememberSeriesToolbar(view, 1)
         if (synchronized(gKnownSeriesToolbars) { gKnownSeriesToolbars.containsKey(view) } || isKnownSeriesBarAny(view)) return OpacityControl.PLAYER
         if (synchronized(gSavedViewStates) { gSavedViewStates.containsKey(view) } || gUiHiddenTargets.containsKey(view)) return OpacityControl.BASIC
         return null
     }
 
     internal fun preserveOverseaHostVisibility(control: OpacityControl, view: View): Boolean = isOversea74332() && when (control) {
-        OpacityControl.HOME_TABS, OpacityControl.HOME_MENU, OpacityControl.HOME_SEARCH, OpacityControl.VIDEO_INFO -> true
+        OpacityControl.HOME_TABS, OpacityControl.HOME_MENU, OpacityControl.HOME_SEARCH, OpacityControl.VIDEO_INFO, OpacityControl.DANMAKU, OpacityControl.FULLSCREEN_WATCH -> true
         OpacityControl.PLAYER -> gKnownSeriesToolbars[view] == OVERSEA_EPISODE_STRIP || gKnownFeedSeriesEntryViews.containsKey(view)
         else -> false
     }
@@ -1241,7 +1251,6 @@ object Hooks {
             view.visibility = visibility
             view.alpha = opacityValue(control)
         }
-        view.requestLayout()
         return true
     }
 
@@ -1460,12 +1469,40 @@ object Hooks {
         if (Looper.myLooper() == Looper.getMainLooper()) run.run() else mainHandler.post(run)
     }
 
+    private var defaultSpeedApplyTask: Runnable? = null
+
+    private fun cancelDefaultSpeedApply() {
+        defaultSpeedApplyTask?.let { mainHandler.removeCallbacks(it) }
+        defaultSpeedApplyTask = null
+    }
+
     internal fun scheduleDefaultSpeedApply(reason: String) {
         if (!defaultSpeedEnabledNow()) return
-        mainHandler.post { applyDefaultSpeedNow("$reason/0") }
-        mainHandler.postDelayed({ applyDefaultSpeedNow("$reason/120") }, 120L)
-        mainHandler.postDelayed({ applyDefaultSpeedNow("$reason/420") }, 420L)
-        mainHandler.postDelayed({ applyDefaultSpeedNow("$reason/900") }, 900L)
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { scheduleDefaultSpeedApply(reason) }
+            return
+        }
+        if (defaultSpeedApplyTask != null) {
+            LogUtil.incr("defaultSpeedApplyCoalesced")
+            return
+        }
+        val owner = java.lang.ref.WeakReference(gCurrentActivity)
+        val delays = longArrayOf(120L, 300L, 480L)
+        var attempt = 0
+        val task = object : Runnable {
+            override fun run() {
+                if (defaultSpeedApplyTask !== this) return
+                if (!defaultSpeedEnabledNow() || owner.get() !== gCurrentActivity) {
+                    defaultSpeedApplyTask = null
+                    return
+                }
+                applyDefaultSpeedNow("$reason/$attempt")
+                if (attempt < delays.size) mainHandler.postDelayed(this, delays[attempt++])
+                else defaultSpeedApplyTask = null
+            }
+        }
+        defaultSpeedApplyTask = task
+        mainHandler.post(task)
     }
 
     internal fun saveDownloadLimitValues(episode: Int, series: Int, total: Int) {
@@ -1551,7 +1588,9 @@ object Hooks {
     internal fun overwriteDownloadLimitObject(obj: Any?): Boolean {
         if (obj == null) return false
         val (episode, series, total) = currentDownloadLimitValues()
-        val values = mapOf("a" to episode, "b" to series, "c" to total)
+        val fields = gNames.downloadLimitFields
+        if (fields.size != 3 || fields.distinct().size != 3) return false
+        val values = fields.zip(listOf(episode, series, total))
         return try {
             var changed = false
             for ((name, value) in values) {
@@ -1620,7 +1659,6 @@ object Hooks {
         LogUtil.incr("matchCall")
         try { val id = v.id; if (id > 0 && gTargetIdSet.contains(id)) { LogUtil.incr("matchHit"); return true } } catch (_: Exception) {}
         try { if (v.javaClass.name in hideClasses) { LogUtil.incr("matchHit"); return true } } catch (_: Exception) {}
-        if (isFullscreenWatchControl(v)) { LogUtil.incr("matchHit"); return true }
         if ((isKnownFullSeriesEntry(v) || isHomeFullSeriesEntry(v)) && !inCnHomeFeed(v)) { LogUtil.incr("matchHit"); return true }
         if (isKnownBottomBackdrop(v) || isHomeBottomBackdropMarker(v)) { LogUtil.incr("matchHit"); return true }
         return false
@@ -1663,26 +1701,17 @@ object Hooks {
     }
 
     internal fun isFullscreenWatchControl(v: View?): Boolean {
-        if (v is LinearLayout && isCnPlayerLayout() && viewEntryName(v.parent as? View) == "jte" &&
+        if (v == null) return false
+        if (isCnPlayerLayout() && v is LinearLayout && viewEntryName(v.parent as? View) == "jte" &&
             (0 until v.childCount).any { (v.getChildAt(it) as? TextView)?.let { label ->
                 viewEntryName(label) == "cz3" && label.text.toString() == "全屏观看"
             } == true }) return true
-        if (!gNames.structuralFullscreenWatch || v !is LinearLayout) return false
-        try { if (v.id > 0) return false } catch (_: Throwable) {}
-        val density = try { v.resources.displayMetrics.density.coerceAtLeast(0.1f) } catch (_: Throwable) { 1f }
-        val width = if (v.width > 0) v.width else v.measuredWidth
-        val height = if (v.height > 0) v.height else v.measuredHeight
-        if (width <= 0 || height <= 0) return false
-        val widthDp = width / density
-        val heightDp = height / density
-        val leftDp = v.paddingLeft / density
-        val topDp = v.paddingTop / density
-        val rightDp = v.paddingRight / density
-        val bottomDp = v.paddingBottom / density
-        val bgOk = try { v.background?.javaClass?.name == "android.graphics.drawable.GradientDrawable" } catch (_: Throwable) { false }
-        return bgOk && widthDp in 84f..94f && heightDp in 25f..32f &&
-            leftDp in 8f..12f && rightDp in 8f..12f &&
-            topDp in 4f..8f && bottomDp in 4f..8f
+        val targetClass = gNames.fullscreenWatchClass
+        if (targetClass.isBlank() || v.javaClass.name != targetClass || v !is ViewGroup) return false
+        val labelId = try { v.resources.getIdentifier("desc_text", "id", gPkg) } catch (_: Throwable) { 0 }
+        val iconId = try { v.resources.getIdentifier("left_icon", "id", gPkg) } catch (_: Throwable) { 0 }
+        return labelId > 0 && iconId > 0 && v.findViewById<TextView>(labelId) != null &&
+            v.findViewById<View>(iconId) != null
     }
 
     internal fun isInsideCurrentActivityDecor(v: View?): Boolean {
@@ -1843,11 +1872,37 @@ object Hooks {
             }
         }
         if (!isCnProfile() || view == null) return false
-        return view is FrameLayout && (viewEntryName(view) == "ach" ||
-            (isCnPlayerLayout() && viewEntryName(view) == "i4n" && (0 until view.childCount).any {
-                val child = view.getChildAt(it)
-                child is LinearLayout && viewEntryName(child) == "i4o"
-            }))
+        if (view is FrameLayout && viewEntryName(view) == "ach") return true
+        val parent = view.parent as? ViewGroup ?: return false
+        if (isCnInfoRow(parent)) return !containsViewClass(view, gNames.danmakuEntranceClass, 2)
+        val row = parent.parent as? ViewGroup ?: return false
+        return isCnInfoRow(row) && containsViewClass(parent, gNames.danmakuEntranceClass, 2) && !isDanmakuEntrance(view)
+    }
+
+    internal fun containsViewClass(view: View?, className: String, depth: Int): Boolean {
+        if (view == null || className.isBlank()) return false
+        if (view.javaClass.name == className) return true
+        if (depth <= 0 || view !is ViewGroup) return false
+        for (index in 0 until view.childCount) {
+            if (containsViewClass(view.getChildAt(index), className, depth - 1)) return true
+        }
+        return false
+    }
+
+    internal fun isCnInfoRow(view: ViewGroup): Boolean {
+        if (view !is LinearLayout || view.parent !is FrameLayout) return false
+        return containsViewClass(view, gNames.danmakuEntranceClass, 2) &&
+            containsViewClass(view, gNames.videoInfoHeaderClass, 2)
+    }
+
+    internal fun isDanmakuEntrance(view: View?): Boolean {
+        if (view !is ViewGroup) return false
+        val name = view.javaClass.name
+        if (name.isBlank() || name != gNames.danmakuEntranceClass) return false
+        if (isCnProfile()) return true
+        return isOversea74332() && viewEntryName(view) == "publish_danmaku_view" &&
+            (hasParentPath(view, "damaku_line_container", "series_info_panel_container", "series_info_panel") ||
+                hasParentPath(view, "damaku_line_container", "book_info_panel"))
     }
 
     internal fun applyOptionalHide(
@@ -1872,6 +1927,8 @@ object Hooks {
             tracked === gKnownHomeMenuViews -> OpacityControl.HOME_MENU
             tracked === gKnownHomeSearchViews -> OpacityControl.HOME_SEARCH
             tracked === gKnownVideoInfoViews -> OpacityControl.VIDEO_INFO
+            tracked === gKnownDanmakuViews -> OpacityControl.DANMAKU
+            tracked === gKnownFullscreenWatchViews -> OpacityControl.FULLSCREEN_WATCH
             else -> null
         }
         if (control != null && applyOpacity(view, control)) return
@@ -1906,9 +1963,17 @@ object Hooks {
             applyOptionalHide(view, gHomeSearchOn, gKnownHomeSearchViews, "homeSearchHide")
             return
         }
+        if (isDanmakuEntrance(view)) {
+            applyOptionalHide(view, gDanmakuOn, gKnownDanmakuViews, "danmakuHide")
+            return
+        }
+        if (isFullscreenWatchControl(view)) {
+            applyOptionalHide(view, gFullscreenWatchHideOn, gKnownFullscreenWatchViews, "fullscreenWatchHide")
+            return
+        }
         if (isVideoInfoBlock(view)) {
             applyOptionalHide(view, gVideoInfoOn, gKnownVideoInfoViews, "videoInfoHide")
-            return
+            if (gVideoInfoOn) return
         }
         if (view is ViewGroup) {
             for (i in 0 until view.childCount) scanTreeHomeCompact(view.getChildAt(i))
@@ -3276,6 +3341,7 @@ object Hooks {
     }
 
     internal fun restoreWatchPlayerForComment() {
+        internalViewMutation { CnSeriesBottomReserve.restore() }
         val ratios = synchronized(gWatchPlayerRatioReserves) {
             gWatchPlayerRatioReserves.entries.map { it.key to it.value }
         }
@@ -3459,6 +3525,7 @@ object Hooks {
     }
 
     internal fun restoreBottomLayoutReclaim() {
+        internalViewMutation { CnSeriesBottomReserve.restore() }
         val entries = synchronized(gSavedBottomLayoutStates) {
             val copy = gSavedBottomLayoutStates.entries.map { it.key to it.value }
             gSavedBottomLayoutStates.clear()
@@ -3526,7 +3593,23 @@ object Hooks {
         return isMainBottomNavContainer(v)
     }
 
+    internal fun isCnSeriesTitleContainer(view: View?): Boolean {
+        if (!isCnPlayerLayout() || view !is FrameLayout || viewEntryName(view) != "j4t" ||
+            viewEntryName(view.parent as? View) != "root_view") return false
+        return (0 until view.childCount).any { index ->
+            var type: Class<*>? = view.getChildAt(index).javaClass
+            while (type != null && type != View::class.java) {
+                if (type.name == "com.dragon.read.component.seriessdk.ui.titlebar.CommonTitleBar") return@any true
+                type = type.superclass
+            }
+            false
+        }
+    }
+
     internal fun seriesToolbarKind(v: View?): Int {
+        if (v == null) return 0
+        synchronized(gKnownSeriesToolbars) { gKnownSeriesToolbars[v] }?.let { return it }
+        if (isCnSeriesTitleContainer(v)) return 1
         if (isOverseaEpisodeStrip(v)) return OVERSEA_EPISODE_STRIP
         if (isOversea74332() && v is ViewGroup && v.id <= 0 && inOverseaHomeFeed(v)) return 0
         if (isSeriesCornerSlot(v)) return SERIES_CORNER
@@ -3628,6 +3711,7 @@ object Hooks {
     private val CN_EPISODE_TITLE_REGEX = Regex("""第\d+集""")
 
     internal fun resolveSeriesToolbarTarget(v: View, kind: Int): View {
+        if (isCnSeriesTitleContainer(v) || synchronized(gKnownSeriesToolbars) { gKnownSeriesToolbars.containsKey(v) }) return v
         if (kind == OVERSEA_EPISODE_STRIP || kind == SERIES_CORNER || gNames.seriesToolbarProfile != "cn73732" || kind == 0) return v
         val dm = try { v.resources.displayMetrics } catch (_: Throwable) { return v }
         val screenH = dm.heightPixels
@@ -3686,6 +3770,18 @@ object Hooks {
         } catch (_: Throwable) {}
     }
 
+    internal fun cnSeriesBottomReserveActive(): Boolean = isCnPlayerLayout() && gMasterOn && (gPlayerOn || gControlOn) &&
+        !(gRestoreControlsOnPause && gVideoPaused) &&
+        !opacityEnabled(if (gPlayerOn) OpacityControl.PLAYER else OpacityControl.BASIC) && !isCommentLayoutFrozen()
+
+    internal fun syncCnSeriesBottomReserve(view: View?) {
+        if (view !is ViewGroup || !CnSeriesBottomReserve.isRoot(view) || !isCnPlayerLayout() ||
+            Looper.myLooper() != Looper.getMainLooper()) return
+        internalViewMutation {
+            CnSeriesBottomReserve.sync(view, cnSeriesBottomReserveActive(), ::syncCnSeriesBottomReserve)
+        }
+    }
+
     internal fun scanTreePlayer(v: View?) {
         if (v == null || !gMasterOn || !gPlayerOn || (gRestoreControlsOnPause && gVideoPaused)) return
         if (isWatchBottomReserveView(v)) { collapseWatchBottomReserve(v); return }
@@ -3696,10 +3792,14 @@ object Hooks {
         }
         if (seriesToolbarKind(v) != 0) { hideSeriesToolbarView(v); return }
         if (v is ViewGroup) for (i in 0 until v.childCount) scanTreePlayer(v.getChildAt(i))
+        syncCnSeriesBottomReserve(v)
     }
 
     internal fun scanTreePlayerRestore(v: View?) {
         if (v == null) return
+        if (v is ViewGroup && CnSeriesBottomReserve.isRoot(v) && !cnSeriesBottomReserveActive()) {
+            internalViewMutation { CnSeriesBottomReserve.restore(v) }
+        }
         val knownKind = synchronized(gKnownSeriesToolbars) { gKnownSeriesToolbars[v] ?: 0 }
         val kind = if (knownKind != 0) knownKind else seriesToolbarKind(v)
         if (kind != 0) {
@@ -3709,6 +3809,7 @@ object Hooks {
             return
         }
         if (v is ViewGroup) for (i in 0 until v.childCount) scanTreePlayerRestore(v.getChildAt(i))
+        syncCnSeriesBottomReserve(v)
     }
     internal inline fun <T> internalViewMutation(block: () -> T): T {
         val old = gInternalViewMutation.get() == true
@@ -3735,17 +3836,15 @@ object Hooks {
 
     internal fun installRightBindingFix(module: MainHook, loader: ClassLoader) {
         if (!isCnProfile()) return
-        val widgets = mapOf(
-            "qg5.n" to RightControlKind.COMMENT,
-            "pi5.i" to RightControlKind.SHARE,
-            "com.dragon.read.component.shortvideo.ssbiz.like.ui.b" to RightControlKind.LIKE,
-            "com.dragon.read.component.shortvideo.ssbiz.collect.ui.b" to RightControlKind.FAVORITE,
-        )
-        for ((name, kind) in widgets) runCatching {
+        for (encoded in gNames.rightBindingMethods) runCatching {
+            val parts = encoded.split('|')
+            require(parts.size == 4)
+            val kind = RightControlKind.valueOf(parts[0])
+            val name = parts[1]
             val type = Class.forName(name, false, loader)
-            val method = type.declaredMethods.single { it.name == "f" && it.returnType == Void.TYPE &&
-                it.parameterTypes.singleOrNull()?.name == "tg5.g" }
-            module.hook(method).setId("rightCaptionBind_${kind.name}")
+            val method = type.declaredMethods.single { it.name == parts[2] && it.returnType == Void.TYPE &&
+                it.parameterTypes.singleOrNull()?.name == parts[3] }
+            module.hook(method).setId("rightCaptionBind_${kind.name}_${name.hashCode()}")
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                 .intercept(XposedInterface.Hooker { chain ->
                     val view = chain.thisObject as? View ?: return@Hooker chain.proceed()
@@ -3773,7 +3872,7 @@ object Hooks {
                         } else restoreView(view)
                     }
                 })
-        }.onFailure { LogUtil.warn("右侧文字绑定未安装 | $name | ${it.javaClass.simpleName}") }
+        }.onFailure { LogUtil.warn("右侧文字绑定未安装 | $encoded | ${it.javaClass.simpleName}") }
     }
 
     private val gUiHiddenTargets = java.util.Collections.synchronizedMap(java.util.WeakHashMap<View, Int>())
@@ -3788,10 +3887,14 @@ object Hooks {
         if (gKnownHomeMenuViews.containsKey(view)) return if (gHomeMenuOn) View.GONE else null
         if (gKnownHomeSearchViews.containsKey(view)) return if (gHomeSearchOn) View.GONE else null
         if (gKnownVideoInfoViews.containsKey(view)) return if (gVideoInfoOn) View.GONE else null
+        if (gKnownDanmakuViews.containsKey(view)) return if (gDanmakuOn) View.GONE else null
+        if (gKnownFullscreenWatchViews.containsKey(view)) return if (gFullscreenWatchHideOn) View.GONE else null
         if (gKnownRefreshAccessoryViews.containsKey(view)) return if (gRefreshOff) View.GONE else null
         if (gUiProgressTargets.containsKey(view)) return if (gProgressOff) View.GONE else null
+        if (gPlayerOn && isCnSeriesTitleContainer(view)) rememberSeriesToolbar(view, 1)
         if (gKnownSeriesToolbars.containsKey(view) || isKnownSeriesBarAny(view)) {
-            return if (gPlayerOn) gUiHiddenTargets[view] ?: View.GONE else null
+            val hidden = if (gKnownSeriesToolbars[view] == 1) View.INVISIBLE else View.GONE
+            return if (gPlayerOn) gUiHiddenTargets[view] ?: hidden else null
         }
         return if (gControlOn) gUiHiddenTargets[view] else null
     }
@@ -3811,15 +3914,15 @@ object Hooks {
     internal fun blindView(v: View?) {
         if (v == null || !gMasterOn || !gControlOn || (gRestoreControlsOnPause && gVideoPaused) || isVideoRenderNode(v)) return
         try {
-            if (!isOversea74332() && isFullscreenWatchControl(v)) synchronized(gKnownFullSeriesEntryViews) { gKnownFullSeriesEntryViews[v] = true }
             val collapse = shouldCollapseControl(v)
             val desired = if (collapse) View.GONE else View.INVISIBLE
             if (applyOpacity(v, OpacityControl.BASIC)) return
             clearOpacity(v, OpacityControl.BASIC)
             gUiHiddenTargets[v] = desired
             rememberViewState(v)
-            if (v.visibility != desired) setModuleVisibility(v, desired)
-            if (collapse) {
+            val changed = v.visibility != desired
+            if (changed) setModuleVisibility(v, desired)
+            if (collapse && changed) {
                 v.requestLayout()
                 (v.parent as? View)?.requestLayout()
                 LogUtil.incr("collapseControl")
@@ -3862,9 +3965,31 @@ object Hooks {
         }
     }
 
+    internal fun keepPauseRestored(view: View): Boolean {
+        if (!gUiActive || !gMasterOn || !gRestoreControlsOnPause || !gVideoPaused ||
+            Looper.myLooper() != Looper.getMainLooper() || !isInsideCurrentActivityDecor(view)) return false
+        if (qualityNoticeBlockingEnabled() && isKnownQualityNoticeView(view)) return false
+        val control = opacityControlForView(view) ?: return false
+        if (!opacityHideEnabled(control) || preserveOverseaHostVisibility(control, view)) return false
+        val visibility = gSavedViewStates[view]?.visibility ?: gPauseForcedStates[view]?.nativeVisibility
+        if (visibility != View.VISIBLE) return false
+        if (gKnownRightControlViews.containsKey(view)) return shouldShowPausedSeriesAction(view)
+        var page: View? = view
+        while (page != null) {
+            val parent = page.parent as? View ?: break
+            if ((parent.parent as? View)?.javaClass?.name == "androidx.viewpager2.widget.ViewPager2") {
+                val rect = Rect()
+                return page.getGlobalVisibleRect(rect) && rect.width().toLong() * rect.height() * 2L >
+                    page.width.toLong() * page.height
+            }
+            page = parent
+        }
+        return true
+    }
+
     internal fun restoreView(v: View?) {
         if (v == null) return
-        if (shouldShowPausedSeriesAction(v)) {
+        if (keepPauseRestored(v) || shouldShowPausedSeriesAction(v)) {
             forceOnePauseRestoreView(v)
             return
         }
@@ -3886,6 +4011,7 @@ object Hooks {
 
     internal fun restoreAllSavedViewsForPause() {
         val views = synchronized(gSavedViewStates) { gSavedViewStates.keys.toList() }
+            .filter { it.isAttachedToWindow && isInsideCurrentActivityDecor(it) }
         for (view in views) forceOnePauseRestoreView(view)
         if (views.isNotEmpty()) LogUtil.info("暂停按记录恢复模块控件: ${views.size}")
     }
@@ -3906,6 +4032,13 @@ object Hooks {
                 continue
             }
 
+            if (gMasterOn && gFullscreenWatchHideOn &&
+                synchronized(gKnownFullscreenWatchViews) { gKnownFullscreenWatchViews.containsKey(v) } &&
+                !(gRestoreControlsOnPause && gVideoPaused)) {
+                rememberViewState(v, state.visibility)
+                if (!applyOpacity(v, OpacityControl.FULLSCREEN_WATCH)) setModuleVisibility(v, View.GONE)
+                continue
+            }
             if (gMasterOn && gPlayerOn && !(gRestoreControlsOnPause && gVideoPaused) &&
                 !opacityEnabled(OpacityControl.PLAYER) && isKnownSeriesBarAny(v)) {
                 rememberViewState(v, state.visibility)
@@ -4075,7 +4208,9 @@ object Hooks {
         if (!gMasterOn || !gRestoreControlsOnPause || !gVideoPaused || !gVideoInfoOn) return
         fun walk(view: View) {
             if (isVideoInfoBlock(view)) {
-                restorePausedVideoInfoView(view)
+                val tracked = synchronized(gKnownVideoInfoViews) { gKnownVideoInfoViews.containsKey(view) } ||
+                    synchronized(gSavedViewStates) { gSavedViewStates.containsKey(view) }
+                if (tracked) restorePausedVideoInfoView(view)
                 return
             }
             if (view is ViewGroup) for (index in 0 until view.childCount) walk(view.getChildAt(index))
@@ -4170,7 +4305,6 @@ object Hooks {
     }
     internal fun scanTreeQuick(v: View?) {
         if (v == null || !gMasterOn || !gControlOn || (gRestoreControlsOnPause && gVideoPaused)) return
-        if (blockQualityNoticeFrameLayout(v)) return
         LogUtil.incr("scanTree")
         if (isAdaptedHomePager(v)) syncHomeTabReserve(v) else syncHomeControlLayer(v)
 
@@ -4185,6 +4319,7 @@ object Hooks {
         if (isMainBottomNavContainer(v)) { blindView(v); return }
         if (quickMatch(v)) { blindView(v); return }
         if (v is ViewGroup) for (i in 0 until v.childCount) scanTreeQuick(v.getChildAt(i))
+        syncCnSeriesBottomReserve(v)
     }
     internal fun forceShowAllWindowViews() {
         val targets = LinkedHashSet<View>()
@@ -4223,8 +4358,13 @@ object Hooks {
         }
     }
 
-    internal fun registerShortVideoHolder(holder: Any?, playbackState: Int? = null) {
+    internal val holderPlayers = java.util.Collections.synchronizedMap(java.util.WeakHashMap<Any, java.lang.ref.WeakReference<Any>>())
+
+    internal fun registerShortVideoHolder(holder: Any?, playbackState: Int? = null, player: Any? = null) {
         if (holder == null) return
+        if (player != null && player !is Number && player !is Boolean && player !is String) {
+            holderPlayers[holder] = java.lang.ref.WeakReference(player)
+        }
         val now = android.os.SystemClock.uptimeMillis()
         synchronized(gShortVideoHolders) {
             gShortVideoHolders.removeAll { it.ref.get() == null }
@@ -4539,7 +4679,7 @@ object Hooks {
         fun walk(view: View, inRight: Boolean, depth: Int): Boolean {
             if (depth > 32 || !hit(view)) return false
             val inside = inRight || isRightContainer(view)
-            if (inside && rightKindForView(view) != null) return true
+            if (isSeriesCornerSlot(view) || inside && rightKindForView(view) != null) return true
             if (view is ViewGroup) {
                 for (index in view.childCount - 1 downTo 0) {
                     if (walk(view.getChildAt(index), inside, depth + 1)) return true
@@ -4549,6 +4689,28 @@ object Hooks {
         }
         return walk(activity.window.decorView, false, 0)
     }
+
+    private var gPlaybackControlTouchOwner: java.lang.ref.WeakReference<Activity>? = null
+    private val gPlaybackControlTouches = LinkedHashSet<Long>()
+
+    internal fun playbackControlGuardEnabled(): Boolean =
+        gMasterOn && isCnPlayerLayout() && (gControlOn || gPlayerOn || anyRightControlEnabled() || gDoubleTapCommentOn)
+
+    internal fun recordPlaybackControlTouch(activity: Activity, event: MotionEvent) {
+        if (!playbackControlGuardEnabled() || event.actionMasked != MotionEvent.ACTION_DOWN) return
+        if (gPlaybackControlTouchOwner?.get() !== activity) {
+            gPlaybackControlTouchOwner = java.lang.ref.WeakReference(activity)
+            gPlaybackControlTouches.clear()
+        }
+        if (!isRightControlTouch(event)) return
+        gPlaybackControlTouches.add(event.downTime)
+        while (gPlaybackControlTouches.size > 12) gPlaybackControlTouches.remove(gPlaybackControlTouches.first())
+        LogUtil.incr("playbackControlTouchTracked")
+    }
+
+    internal fun isPlaybackControlGesture(event: MotionEvent): Boolean =
+        playbackControlGuardEnabled() && gPlaybackControlTouchOwner?.get() === gCurrentActivity &&
+            event.downTime in gPlaybackControlTouches
 
     internal fun isCommentDialogCloseGraceActive(): Boolean {
         val closedAt = gCommentDialogClosedAt
@@ -4760,7 +4922,7 @@ object Hooks {
 
     internal fun shortVideoHolderRoot(holder: Any): View? {
         try {
-            val root = holder.javaClass.getMethod("getRootView").invoke(holder) as? View
+            val root = playbackValue(holder, "getRootView") as? View
             if (root != null) return root
         } catch (_: Throwable) {}
         return findFieldValue(holder, "itemView") as? View
@@ -4778,18 +4940,90 @@ object Hooks {
         } catch (_: Throwable) { false }
     }
 
-    internal fun detectPausedFromShortVideoHolders(): Boolean? {
-        val current = shortVideoHolderSnapshot().filter { (holder, _) ->
-            val view = shortVideoHolderRoot(holder)
-            view != null && isInsideCurrentActivityDecor(view) && isShortVideoHolderVisible(holder)
-        }.maxByOrNull { (holder, _) ->
-            val rect = Rect()
-            if (shortVideoHolderRoot(holder)?.getGlobalVisibleRect(rect) == true) rect.width().toLong() * rect.height() else 0L
+    private val playbackMethods = java.util.concurrent.ConcurrentHashMap<Class<*>, MutableMap<String, java.lang.reflect.Method?>>()
+
+    private fun playbackValue(target: Any, name: String): Any? {
+        val methods = playbackMethods.getOrPut(target.javaClass) { java.util.HashMap() }
+        val method = synchronized(methods) {
+            if (!methods.containsKey(name)) methods[name] = runCatching {
+                target.javaClass.getMethod(name).apply { isAccessible = true }
+            }.getOrNull()
+            methods[name]
         } ?: return null
-        try {
-            if (current.first.javaClass.getMethod("isVideoPlaying").invoke(current.first) == true) return false
-        } catch (_: Throwable) {}
-        return when (current.second) { 1 -> false; 2 -> true; else -> null }
+        return runCatching { method.invoke(target) }.getOrNull()
+    }
+
+    internal fun currentShortVideoHolder(): Pair<Any, Int>? {
+        var best: Pair<Any, Int>? = null
+        var bestArea = 0L
+        val rect = Rect()
+        for (entry in shortVideoHolderSnapshot()) {
+            val view = shortVideoHolderRoot(entry.first) ?: continue
+            if (!isInsideCurrentActivityDecor(view) || !view.isShown || view.width <= 0 || view.height <= 0 ||
+                !view.getGlobalVisibleRect(rect)) continue
+            val area = rect.width().toLong() * rect.height()
+            if (area * 4L < view.width.toLong() * view.height || area < bestArea) continue
+            bestArea = area
+            best = entry
+        }
+        return best
+    }
+
+    private fun liveHolderPaused(holder: Any): Boolean? {
+        val player = holderPlayers[holder]?.get()
+        if (player != null) {
+            val engine = playbackValue(player, "getTTVideoEngine")
+            val state = engine?.let { playbackValue(it, "getPlaybackState") as? Int }
+            if (state == 1) return false
+            if (state == 2) return true
+        }
+        return when {
+            playbackValue(holder, "isVideoPlaying") == true -> false
+            playbackValue(holder, "isVideoPaused") == true || playbackValue(holder, "isPaused") == true -> true
+            else -> null
+        }
+    }
+
+    internal fun detectPausedFromShortVideoHolders(): Boolean? {
+        val current = currentShortVideoHolder() ?: return null
+        return liveHolderPaused(current.first) ?: when (current.second) { 1 -> false; 2 -> true; else -> null }
+    }
+
+    internal fun onPlaybackSignal(source: Any?, paused: Boolean, reason: String, holder: Boolean = false) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            val owner = java.lang.ref.WeakReference(gCurrentActivity)
+            val ref = java.lang.ref.WeakReference(source)
+            val session = pauseRecovery.session
+            mainHandler.post {
+                val target = ref.get()
+                if (owner.get() === gCurrentActivity && session == pauseRecovery.session && target != null) {
+                    onPlaybackSignal(target, paused, reason, holder)
+                }
+            }
+            return
+        }
+        val root = when {
+            source == null -> null
+            holder -> shortVideoHolderRoot(source)
+            source is View -> source
+            source.javaClass.name == gNames.rightViewAgency -> rightViewAgencyRoot(source)
+            else -> playbackValue(source, "getRootView") as? View
+        }
+        if (root != null && (!isInsideCurrentActivityDecor(root) || !root.isShown)) return
+        val current = currentShortVideoHolder()
+        if (root == null && source != null) {
+            val owners = synchronized(holderPlayers) {
+                holderPlayers.entries.filter { it.value.get() === source }.map { it.key }
+            }
+            if (owners.isNotEmpty() && owners.none { it === current?.first }) return
+        }
+        if (holder && current?.first !== source) return
+        if (root != null && current != null) {
+            val currentRoot = shortVideoHolderRoot(current.first)
+            if (currentRoot != null && !isDescendantOf(root, currentRoot) && !isDescendantOf(currentRoot, root)) return
+        }
+        if (root != null) setVideoPaused(paused, reason)
+        refreshVideoPauseState(reason, if (root != null || current == null) paused else null)
     }
 
     internal fun shouldForceShortVideoCleanMask(): Boolean {
@@ -4914,7 +5148,7 @@ object Hooks {
                 val cleanScreenManager = findFieldValue(holder, gNames.shortCleanManagerField)
                 if (cleanScreenManager != null && cleanScreenManager.javaClass != java.lang.Integer::class.java) {
                     val method = cleanScreenManager.javaClass.declaredMethods.firstOrNull {
-                        it.name == "b" && it.parameterCount == 1 && it.parameterTypes[0] == java.lang.Boolean.TYPE
+                        it.name == gNames.shortCleanManagerMethod && it.parameterCount == 1 && it.parameterTypes[0] == java.lang.Boolean.TYPE
                     }
                     if (method != null) {
                         method.isAccessible = true
@@ -4960,8 +5194,9 @@ object Hooks {
     }
 
     internal fun restoreShortVideoNativeControls() {
-        val holders = shortVideoHolderSnapshot().asReversed()
+        val holders = listOfNotNull(currentShortVideoHolder())
         for ((holder, _) in holders) {
+            if (!isShortVideoHolderVisible(holder) || !isInsideCurrentActivityDecor(shortVideoHolderRoot(holder))) continue
             setOneShortVideoControlsVisible(holder, true)
             restoreForcedShortVideoMask(holder)
             shortVideoHolderRoot(holder)?.requestLayout()
@@ -5023,7 +5258,7 @@ object Hooks {
                 var type: Class<*>? = layer.javaClass
                 var method: java.lang.reflect.Method? = null
                 while (type != null && method == null) {
-                    method = try { type.getDeclaredMethod("a", Boolean::class.java) } catch (_: Throwable) { null }
+                    method = try { type.getDeclaredMethod(gNames.toolbarShowMethod, Boolean::class.java) } catch (_: Throwable) { null }
                     type = type.superclass
                 }
                 method?.apply { isAccessible = true }?.invoke(layer, visible)
@@ -5066,52 +5301,78 @@ object Hooks {
     }
 
     internal fun detectPausedFromVideoLayers(): Boolean? {
-
+        val current = currentShortVideoHolder()?.first?.let { shortVideoHolderRoot(it) }
         for (layer in videoToolbarLayerSnapshot().asReversed()) {
-            try {
-                val inquirer = layer.javaClass.getMethod("getVideoStateInquirer").invoke(layer) ?: continue
-                val paused = inquirer.javaClass.getMethod("isPaused").invoke(inquirer) as? Boolean ?: false
-                if (paused) return true
-                val playing = inquirer.javaClass.getMethod("isPlaying").invoke(inquirer) as? Boolean ?: false
-                if (playing) return false
-            } catch (_: Throwable) {}
+            val root = playbackValue(layer, "getRootView") as? View ?: continue
+            if (!isInsideCurrentActivityDecor(root) || !root.isShown) continue
+            if (current != null && !isDescendantOf(root, current) && !isDescendantOf(current, root)) continue
+            val inquirer = playbackValue(layer, "getVideoStateInquirer") ?: continue
+            if (playbackValue(inquirer, "isPlaying") == true) return false
+            if (playbackValue(inquirer, "isPaused") == true) return true
         }
         return null
     }
     internal fun updateVideoPausedFromInquirer(inquirer: Any?, reason: String, fallback: Boolean? = null): Boolean {
-        if (inquirer != null) {
-            try {
-                val paused = inquirer.javaClass.getMethod("isPaused").invoke(inquirer) as? Boolean
-                val playing = inquirer.javaClass.getMethod("isPlaying").invoke(inquirer) as? Boolean
-                if (paused == true) {
-                    setVideoPaused(true, "$reason/isPaused")
-                    return true
-                }
-                if (playing == true) {
-                    setVideoPaused(false, "$reason/isPlaying")
-                    return true
-                }
-            } catch (_: Throwable) {}
+        val paused = if (inquirer == null) null else when {
+            playbackValue(inquirer, "isPlaying") == true -> false
+            playbackValue(inquirer, "isPaused") == true -> true
+            else -> null
         }
-        if (fallback != null) setVideoPaused(fallback, "$reason/fallback=$fallback")
-        return fallback != null
+        refreshVideoPauseState(reason, paused ?: fallback)
+        return paused != null || fallback != null
+    }
+
+    private val pauseRecovery = PlaybackRecoveryState()
+    private var videoStateRefresh: Runnable? = null
+    private var videoStateFallback: Boolean? = null
+    private var pauseUiRetry: Runnable? = null
+
+    private fun cancelVideoStateRefresh() {
+        videoStateRefresh?.let { mainHandler.removeCallbacks(it) }
+        videoStateRefresh = null
+        videoStateFallback = null
     }
 
     internal fun refreshVideoPauseState(reason: String, fallback: Boolean? = null) {
-        mainHandler.postDelayed({
-            val shortVideoState = detectPausedFromShortVideoHolders()
-            val detected = shortVideoState ?: detectPausedFromVideoLayers() ?: fallback
-            if (detected != null) {
-                val source = if (shortVideoState != null) "short-holder" else "layer"
-                setVideoPaused(detected, "$reason/$source")
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            val owner = java.lang.ref.WeakReference(gCurrentActivity)
+            val session = pauseRecovery.session
+            mainHandler.post {
+                if (owner.get() === gCurrentActivity && session == pauseRecovery.session) refreshVideoPauseState(reason, fallback)
             }
-            else LogUtil.warn("video state undetermined: $reason")
-        }, 60L)
+            return
+        }
+        if (!gUiActive) {
+            if (fallback != null) setVideoPaused(fallback, "$reason/inactive")
+            return
+        }
+        videoStateFallback = fallback
+        videoStateRefresh?.let { mainHandler.removeCallbacks(it) }
+        val owner = java.lang.ref.WeakReference(gCurrentActivity)
+        var attempt = 0
+        val task = object : Runnable {
+            override fun run() {
+                if (videoStateRefresh !== this || !gUiActive || owner.get() !== gCurrentActivity) return
+                val current = currentShortVideoHolder()
+                val live = current?.let { liveHolderPaused(it.first) } ?: detectPausedFromVideoLayers()
+                val detected = live ?: videoStateFallback ?:
+                    current?.second?.let { when (it) { 1 -> false; 2 -> true; else -> null } }
+                setVideoPaused(detected ?: gVideoPaused, "$reason/reconcile-$attempt")
+                if (videoStateRefresh !== this) return
+                if (++attempt < 3) mainHandler.postDelayed(this, if (attempt == 1) 160L else 320L)
+                else {
+                    videoStateRefresh = null
+                    videoStateFallback = null
+                }
+            }
+        }
+        videoStateRefresh = task
+        mainHandler.postDelayed(task, 60L)
     }
 
     internal fun restoreNativeSeriesProgressLayout() {
         if (gMasterOn && !gVideoPaused) return
-        for ((holder, _) in shortVideoHolderSnapshot().asReversed()) {
+        for ((holder, _) in listOfNotNull(currentShortVideoHolder())) {
             try {
                 val root = shortVideoHolderRoot(holder) ?: continue
                 scanTreeProgressRestore(root)
@@ -5131,7 +5392,11 @@ object Hooks {
 
     internal fun setVideoPaused(paused: Boolean, reason: String = "callback") {
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            mainHandler.post { setVideoPaused(paused, reason) }
+            val owner = java.lang.ref.WeakReference(gCurrentActivity)
+            val session = pauseRecovery.session
+            mainHandler.post {
+                if (owner.get() === gCurrentActivity && session == pauseRecovery.session) setVideoPaused(paused, reason)
+            }
             return
         }
         if (!paused) {
@@ -5139,9 +5404,13 @@ object Hooks {
             commitVideoPaused(false, reason)
             return
         }
-        if (gVideoPaused) return
         if (!gUiActive) {
-            gVideoPaused = paused
+            cancelPendingPause()
+            commitVideoPaused(true, reason)
+            return
+        }
+        if (gVideoPaused) {
+            commitVideoPaused(true, reason)
             return
         }
         val scrolling = gVideoScrolling.keys.any { it.isAttachedToWindow }
@@ -5163,11 +5432,11 @@ object Hooks {
             gPauseCandidate = null
             if (revision != gPauseRevision || !gUiActive || owner.get() !== gCurrentActivity) return@Runnable
             if (gVideoScrolling.keys.any { it.isAttachedToWindow }) return@Runnable
-            val actual = detectPausedFromShortVideoHolders() ?: detectPausedFromVideoLayers()
-            if (actual == true) commitVideoPaused(true, "$reason/settled")
+            val actual = currentShortVideoHolder()?.let { liveHolderPaused(it.first) } ?: detectPausedFromVideoLayers()
+            setVideoPaused(actual ?: true, "$reason/settled")
         }
         gPauseCandidate = task
-        mainHandler.postDelayed(task, remaining.coerceIn(16L, 240L))
+        mainHandler.postDelayed(task, remaining.coerceAtLeast(16L))
     }
 
     private fun commitVideoPaused(paused: Boolean, reason: String) {
@@ -5175,70 +5444,47 @@ object Hooks {
         gVideoPaused = paused
         gLastVideoStateAt = android.os.SystemClock.uptimeMillis()
         gLastVideoStateReason = reason
-        if (!changed) return
-        LogUtil.info("视频状态切换 | paused=$paused | master=$gMasterOn | restoreOnPause=$gRestoreControlsOnPause | reason=$reason")
-
+        if (!gUiActive || !gMasterOn || !gRestoreControlsOnPause) {
+            pauseRecovery.invalidate()
+            return
+        }
+        if (!pauseRecovery.needsApply(paused)) return
+        pauseUiRetry?.let { mainHandler.removeCallbacks(it) }
+        pauseUiRetry = null
+        pauseRecovery.markApplied(paused)
+        LogUtil.info("视频界面同步 | paused=$paused | changed=$changed | reason=$reason")
         if (isCnPlayerLayout() && homeTabReserves.isNotEmpty()) updateHomeTabReserves(findNativeMainBottomFrame(gCurrentActivity))
-        if (!gMasterOn || !gRestoreControlsOnPause) return
-        val owner = gCurrentActivity
-        val pauseRevision = gPauseRevision
-        fun stillPaused(): Boolean = gUiActive && gCurrentActivity === owner &&
-            gMasterOn && gRestoreControlsOnPause && gVideoPaused && gPauseRevision == pauseRevision
         if (paused) {
-            if (changed) {
-                restoreAllSavedViewsForPause()
-                forceShowAllWindowViews()
-                restoreKnownSeriesBarsForPause()
-                restoreNativeBottomWindowColor(gCurrentActivity)
-                setVideoToolbarsVisible(true)
-                forcePauseRestoreControls()
-                forceRestoreBottomChrome("pause-restore")
-                forceRestoreBottomNavTree()
-                restoreAllControls(force = true)
-
-                restoreKnownSeriesBarsForPause()
-
-                restoreFoldedBottomReserve()
-                restoreNativeSeriesProgressLayout()
-
-                for (root in collectAllWindows()) scanTreeProgressRestore(root)
-                mainHandler.postDelayed({
-                    if (stillPaused()) {
-                        restoreAllControls(force = true)
-                        setVideoToolbarsVisible(true)
-                        forcePauseRestoreControls()
-                        forceRestoreBottomChrome("pause-restore-delayed")
-                        forceRestoreBottomNavTree()
-                        restoreKnownSeriesBarsForPause()
-                        restoreFoldedBottomReserve()
-                        restoreNativeSeriesProgressLayout()
-                        for (root in collectAllWindows()) scanTreeProgressRestore(root)
-                        mainHandler.postDelayed({
-                            if (stillPaused()) {
-                                restoreNativeSeriesProgressLayout()
-                                for (root in collectAllWindows()) scanTreeProgressRestore(root)
-                            }
-                        }, 120L)
-                            }
-                }, 80L)
-
-                mainHandler.postDelayed({ if (stillPaused()) nudgePauseProgressLine() }, 120L)
-                mainHandler.postDelayed({ if (stillPaused()) nudgePauseProgressLine() }, 240L)
-
-                LogUtil.info("video paused: restore controls, reason=$reason")
+            restoreAllSavedViewsForPause()
+            restoreShortVideoNativeControls()
+            setVideoToolbarsVisible(true)
+            restoreKnownSeriesBarsForPause()
+            forcePauseRestoreControls()
+            restoreNativeBottomWindowColor(gCurrentActivity)
+            forceRestoreBottomChrome("pause-restore")
+            restoreFoldedBottomReserve()
+            requestUiRefresh()
+            val revision = pauseRecovery.revision
+            val owner = java.lang.ref.WeakReference(gCurrentActivity)
+            val task = Runnable {
+                pauseUiRetry = null
+                if (pauseRecovery.isCurrent(revision, true) && gUiActive && gMasterOn &&
+                    gRestoreControlsOnPause && gVideoPaused && owner.get() === gCurrentActivity) {
+                    restoreAllSavedViewsForPause()
+                    restoreKnownSeriesBarsForPause()
+                    forcePauseRestoreControls()
+                    restoreFoldedBottomReserve()
+                    nudgePauseProgressLine()
+                }
             }
+            pauseUiRetry = task
+            mainHandler.postDelayed(task, 180L)
         } else {
-            if (changed) {
-                restorePauseForcedViews()
-                if (gPlayerOn) setVideoToolbarsVisible(false)
-
-                refoldBottomReserve()
-                rehideKnownSeriesBars()
-                mainHandler.post { scanAllWindows() }
-
-                mainHandler.postDelayed({ if (gMasterOn && !gVideoPaused) scanAllWindows() }, 120L)
-                LogUtil.info("video resumed: hide controls, reason=$reason")
-            }
+            restorePauseForcedViews()
+            if (gPlayerOn) setVideoToolbarsVisible(false)
+            refoldBottomReserve()
+            rehideKnownSeriesBars()
+            requestUiRefresh()
         }
     }
     internal fun scanTreeRestore(v: View?) {
@@ -5408,7 +5654,7 @@ object Hooks {
                 if (gMasterOn && gControlOn && !(gRestoreControlsOnPause && gVideoPaused)) scanTreeQuick(root)
                 else scanTreeRestore(root)
 
-                if (gMasterOn && (gHomeTabsOn || gHomeMenuOn || gHomeSearchOn || gVideoInfoOn) &&
+                if (gMasterOn && (gHomeTabsOn || gHomeMenuOn || gHomeSearchOn || gVideoInfoOn || gDanmakuOn || gFullscreenWatchHideOn) &&
                     !(gRestoreControlsOnPause && gVideoPaused)) {
                     scanTreeHomeCompact(root)
                 }
@@ -5452,6 +5698,8 @@ object Hooks {
     private var gUiActive = false
     private var gUiFrameRoot: java.lang.ref.WeakReference<View>? = null
     private var gUiOwner: java.lang.ref.WeakReference<Activity>? = null
+    private var gUiFocusObserver: android.view.ViewTreeObserver? = null
+    private var gUiFocusListener: android.view.ViewTreeObserver.OnWindowFocusChangeListener? = null
     private val gVideoScrolling = java.util.WeakHashMap<View, Boolean>()
     private var gVideoTransitionUntil = 0L
     private var gPauseCandidate: Runnable? = null
@@ -5469,7 +5717,7 @@ object Hooks {
 
     internal fun uiFeaturesEnabled(): Boolean = gMasterOn && (
         gControlOn || gPlayerOn || gProgressOff || gHomeTabsOn || gHomeMenuOn ||
-            gHomeSearchOn || gVideoInfoOn || gRefreshOff || anyRightControlEnabled() ||
+            gHomeSearchOn || gVideoInfoOn || gDanmakuOn || gFullscreenWatchHideOn || gRefreshOff || anyRightControlEnabled() ||
             qualityNoticeBlockingEnabled() || OpacityControl.entries.any(::opacityEnabled)
         )
 
@@ -5497,8 +5745,7 @@ object Hooks {
     }
 
     internal fun enqueueUiRoot(view: View?) {
-        if (view == null || !uiFeaturesEnabled() || gUiApplying.get() == true ||
-            gInternalViewMutation.get() == true) return
+        if (view == null || !uiFeaturesEnabled() || gInternalViewMutation.get() == true) return
         if (Looper.myLooper() != Looper.getMainLooper()) {
             val weak = java.lang.ref.WeakReference(view)
             mainHandler.post { enqueueUiRoot(weak.get()) }
@@ -5576,7 +5823,7 @@ object Hooks {
             val restoring = gRestoreControlsOnPause && gVideoPaused
             if (!restoring) {
                 if (gControlOn) scanTreeQuick(root)
-                if (gHomeTabsOn || gHomeMenuOn || gHomeSearchOn || gVideoInfoOn) scanTreeHomeCompact(root)
+                if (gHomeTabsOn || gHomeMenuOn || gHomeSearchOn || gVideoInfoOn || gDanmakuOn || gFullscreenWatchHideOn) scanTreeHomeCompact(root)
                 if (gPlayerOn) {
                     scanTreePlayer(root)
                     scanTreeFeedSeriesEntryBar(root)
@@ -5615,7 +5862,12 @@ object Hooks {
                 cleanup?.let { mainHandler.removeCallbacks(it) }
                 if (target != null) {
                     gUiDrawGuards.remove(target)
-                    if (apply && gUiActive && target.isAttachedToWindow && isInsideCurrentActivityDecor(target)) applyUiSubtree(target)
+                    if (apply && gUiActive && target.isAttachedToWindow && isInsideCurrentActivityDecor(target)) {
+                        val covered = gUiPendingRoots.keys.filter { isDescendantOf(it, target) }
+                        for (root in covered) gUiPendingRoots.remove(root)
+                        applyUiSubtree(target)
+                        if (gUiPendingRoots.isNotEmpty()) scheduleUiFrame()
+                    }
                 }
             }
             override fun onPreDraw(): Boolean {
@@ -5663,7 +5915,7 @@ object Hooks {
             gVideoTransitionUntil = android.os.SystemClock.uptimeMillis() + 240L
             enqueueUiRoot(view.parent as? View ?: view)
             guardUiFirstDraw(view)
-            setVideoPaused(detectPausedFromShortVideoHolders() ?: detectPausedFromVideoLayers() ?: false, "video-scroll-idle")
+            refreshVideoPauseState("video-scroll-idle")
         }
     }
 
@@ -5676,6 +5928,24 @@ object Hooks {
             gUiOwner = java.lang.ref.WeakReference(activity)
         }
         gUiActive = true
+        pauseRecovery.start()
+        val decor = activity.window?.decorView
+        val owner = java.lang.ref.WeakReference(activity)
+        if (decor != null) {
+            val observer = decor.viewTreeObserver
+            val listener = android.view.ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+                if (focused && gUiActive && gCurrentActivity === owner.get()) {
+                    pauseRecovery.invalidate()
+                    refreshVideoPauseState("window-focus")
+                }
+            }
+            gUiFocusObserver = observer
+            gUiFocusListener = listener
+            observer.addOnWindowFocusChangeListener(listener)
+        }
+        val observed = currentShortVideoHolder()?.let { liveHolderPaused(it.first) } ?: detectPausedFromVideoLayers()
+        commitVideoPaused(observed ?: gVideoPaused, "ui-session-start")
+        refreshVideoPauseState("ui-session-start")
         requestUiRefresh()
         if (changed) {
             val owner = java.lang.ref.WeakReference(activity)
@@ -5691,7 +5961,16 @@ object Hooks {
         if (isCnPlayerLayout()) for (pager in homeTabReserves.keys.toList()) pager.removeOnAttachStateChangeListener(homePagerDetach)
         homeTabReserves.clear()
         resetManualSpeed()
+        val observer = gUiFocusObserver?.takeIf { it.isAlive } ?: gUiOwner?.get()?.window?.decorView?.viewTreeObserver
+        gUiFocusListener?.let { if (observer?.isAlive == true) observer.removeOnWindowFocusChangeListener(it) }
+        gUiFocusObserver = null
+        gUiFocusListener = null
         gUiActive = false
+        pauseRecovery.stop()
+        cancelDefaultSpeedApply()
+        cancelVideoStateRefresh()
+        pauseUiRetry?.let { mainHandler.removeCallbacks(it) }
+        pauseUiRetry = null
         gUiFrameRoot?.get()?.removeCallbacks(gUiFrameTask)
         mainHandler.removeCallbacks(gUiFrameTask)
         gUiFrameRoot = null
@@ -5713,6 +5992,8 @@ object Hooks {
         applyViews(OpacityControl.HOME_MENU, synchronized(gKnownHomeMenuViews) { gKnownHomeMenuViews.keys.toList() })
         applyViews(OpacityControl.HOME_SEARCH, synchronized(gKnownHomeSearchViews) { gKnownHomeSearchViews.keys.toList() })
         applyViews(OpacityControl.VIDEO_INFO, synchronized(gKnownVideoInfoViews) { gKnownVideoInfoViews.keys.toList() })
+        applyViews(OpacityControl.DANMAKU, synchronized(gKnownDanmakuViews) { gKnownDanmakuViews.keys.toList() })
+        applyViews(OpacityControl.FULLSCREEN_WATCH, synchronized(gKnownFullscreenWatchViews) { gKnownFullscreenWatchViews.keys.toList() })
         applyViews(OpacityControl.PROGRESS, synchronized(gUiProgressTargets) { gUiProgressTargets.keys.toList() })
         val series = mutableSetOf<View>()
         synchronized(gKnownFeedSeriesEntryViews) { series.addAll(gKnownFeedSeriesEntryViews.keys) }
@@ -5731,6 +6012,7 @@ object Hooks {
     }
 
     internal fun applyToCurrent() {
+        AutoFullscreen.refresh()
         reapplyOpacityTargets()
         requestUiRefresh()
     }
@@ -6048,48 +6330,10 @@ object Hooks {
             synchronized(gQualityNoticeInlineViews) { gQualityNoticeInlineViews.containsKey(view) }
     }
 
-    internal fun isQualityNoticeFrameLayout(view: View?): Boolean {
-        if (view !is FrameLayout) return false
-        if (isKnownQualityNoticeView(view)) return true
-        if (!qualityNoticeBlockingEnabled()) return false
-        return try {
-            if (view.id != View.NO_ID && view.id > 0) return false
-            val density = view.resources.displayMetrics.density.coerceAtLeast(0.1f)
-            val widthDp = (if (view.width > 0) view.width else view.measuredWidth) / density
-            val heightDp = (if (view.height > 0) view.height else view.measuredHeight) / density
-            val leftDp = view.paddingLeft / density
-            val topDp = view.paddingTop / density
-            val rightDp = view.paddingRight / density
-            val bottomDp = view.paddingBottom / density
-            val backgroundName = view.background?.javaClass?.name.orEmpty()
-            widthDp in 112f..128f &&
-                heightDp in 40f..49f &&
-                leftDp in 14f..18f &&
-                rightDp in 14f..18f &&
-                topDp in 10f..14f &&
-                bottomDp in 10f..14f &&
-                backgroundName == GradientDrawable::class.java.name
-        } catch (_: Throwable) {
-            false
-        }
-    }
-
-    internal fun blockQualityNoticeFrameLayout(view: View?): Boolean {
-        val frame = view as? FrameLayout ?: return false
-        if (!isQualityNoticeFrameLayout(frame)) return false
-        synchronized(gKnownQualityNoticeViews) { gKnownQualityNoticeViews[frame] = true }
-        rememberViewState(frame, View.VISIBLE)
-        try { frame.animate().cancel() } catch (_: Throwable) {}
-        internalViewMutation { frame.visibility = View.GONE }
-        LogUtil.incr("qualityNoticeGenericFrameBlocked")
-        LogUtil.info("画质提示通用FrameLayout已拦截 | width=${frame.width} | height=${frame.height} | class=${frame.javaClass.name}")
-        return true
-    }
-
     internal fun stopQualityNoticeView(view: View?, textField: java.lang.reflect.Field? = null) {
         if (view == null) return
         try {
-            view.javaClass.declaredFields.filter { it.name == "a" || it.name == "b" }.forEach { field ->
+            view.javaClass.declaredFields.filter { android.animation.Animator::class.java.isAssignableFrom(it.type) }.forEach { field ->
                 try {
                     field.isAccessible = true
                     (field.get(view) as? android.animation.Animator)?.cancel()
@@ -6470,6 +6714,7 @@ object Hooks {
             return
         }
         gMasterOn = enabled
+        AutoFullscreen.refresh()
         savePref("master_on", enabled)
         val revision = ++gMasterSwitchRevision
         gMasterRestorePending = !enabled
@@ -6486,7 +6731,7 @@ object Hooks {
             }, delay)
         } else if (enabled) {
             val paused = detectPausedFromShortVideoHolders() ?: detectPausedFromVideoLayers()
-            if (paused != null) gVideoPaused = paused
+            if (paused != null) setVideoPaused(paused, "master-enabled")
             if (gRestoreControlsOnPause && gVideoPaused) restoreAllControls(force = true)
             activity?.let {
                 applyStatusBarPolicy(it)
@@ -7158,7 +7403,9 @@ object Hooks {
             addHideSwitch("隐藏首页频道", "隐藏首页顶部频道及选中横杠，保留原布局位置", { gHomeTabsOn }, { gHomeTabsOn = it }, HOME_TABS_PREF, OpacityControl.HOME_TABS, onDisabled = { restoreOptionalViews(gKnownHomeTabViews) })
             addHideSwitch("隐藏首页左侧菜单", "隐藏首页左上角三横杠菜单入口", { gHomeMenuOn }, { gHomeMenuOn = it }, HOME_MENU_PREF, OpacityControl.HOME_MENU, onDisabled = { restoreOptionalViews(gKnownHomeMenuViews) })
             addHideSwitch("隐藏首页搜索", "隐藏首页右上角搜索入口和搜索栏", { gHomeSearchOn }, { gHomeSearchOn = it }, HOME_SEARCH_PREF, OpacityControl.HOME_SEARCH, onDisabled = { restoreOptionalViews(gKnownHomeSearchViews) })
-            addHideSwitch("隐藏作品介绍", "隐藏整个作品信息区，包括标题、标签、简介、热评和作者声明", { gVideoInfoOn }, { gVideoInfoOn = it }, VIDEO_INFO_PREF, OpacityControl.VIDEO_INFO, onDisabled = { restoreOptionalViews(gKnownVideoInfoViews) })
+            addHideSwitch("隐藏作品介绍", "隐藏标题、标签、简介、热评和作者声明，弹幕按钮单独控制", { gVideoInfoOn }, { gVideoInfoOn = it }, VIDEO_INFO_PREF, OpacityControl.VIDEO_INFO, onDisabled = { restoreOptionalViews(gKnownVideoInfoViews) })
+            addHideSwitch("隐藏弹幕按钮", "单独隐藏作品介绍旁的发弹幕入口", { gDanmakuOn }, { gDanmakuOn = it }, DANMAKU_PREF, OpacityControl.DANMAKU, onDisabled = { restoreOptionalViews(gKnownDanmakuViews) })
+            addHideSwitch("隐藏全屏观看入口", "单独隐藏视频页的全屏观看按钮，不受基础控件和选集开关影响", { gFullscreenWatchHideOn }, { gFullscreenWatchHideOn = it }, FULLSCREEN_WATCH_PREF, OpacityControl.FULLSCREEN_WATCH, onDisabled = { restoreOptionalViews(gKnownFullscreenWatchViews) })
             addHideSwitch("选集相关功能", if (isOversea74332()) "隐藏首页观看完整短剧入口，以及连续播放页底部选集和操作栏" else "隐藏选集栏及国版视频右下角的清屏入口", { gPlayerOn }, { gPlayerOn = it }, "player_bar", OpacityControl.PLAYER,
                 onDisabled = { setVideoToolbarsVisible(true); restoreFeedSeriesEntryBars(gControlOn) },
                 onChanged = { enabled ->
@@ -7175,6 +7422,7 @@ object Hooks {
             }, "restore_controls_pause")
 
             content.addView(sectionTitle(act, "播放与手势", p))
+            addSwitch("横屏自动全屏", "遵循系统自动旋转：横放进入原生全屏，竖起退出；仅支持可横屏视频", { gAutoFullscreenOn }, { gAutoFullscreenOn = it }, AUTO_FULLSCREEN_PREF)
             if (gNames.resolutionController.isNotBlank() && gNames.resolutionModelMethods.isNotEmpty()) {
                 addSwitch("默认最高画质", "播放时自动选择当前视频支持的最高画质", { gMaxQualityOn }, {
                     gMaxQualityOn = it
@@ -8024,6 +8272,33 @@ internal fun Hooks.installInteractionHooks(module: MainHook, classLoader: ClassL
 
     val doubleTapHookCount = intArrayOf(0)
     val doubleTapHookedMethods = mutableSetOf<String>()
+    val controlGestureTypes = if (pkg == TargetNames.CN_PACKAGE) runCatching {
+        val adapter = Class.forName(gNames.speedController, false, classLoader)
+        val listeners = ProfileInspector.fields(adapter).map { it.type }.filter { type ->
+            android.view.GestureDetector.SimpleOnGestureListener::class.java.isAssignableFrom(type) &&
+                type.declaredMethods.any { it.name == "onDoubleTap" } &&
+                type.declaredMethods.any { it.name == "onSingleTapConfirmed" }
+        }
+        (listeners + gNames.doubleTapHandlers.mapNotNull { ProfileInspector.load(it, classLoader) }).distinct()
+    }.onFailure { LogUtil.warn("按钮视频手势隔离定位失败: $it") }.getOrDefault(emptyList()) else emptyList()
+    for ((typeIndex, type) in controlGestureTypes.withIndex()) {
+        for ((methodIndex, method) in ProfileInspector.allMethods(type).filter {
+            it.declaringClass.name.startsWith("android.").not() &&
+                it.name in setOf("onSingleTapConfirmed", "onDoubleTap", "onLongPress") &&
+                it.parameterTypes.contentEquals(arrayOf(MotionEvent::class.java)) &&
+                it.returnType in setOf(Void.TYPE, Boolean::class.javaPrimitiveType)
+        }.withIndex()) runCatching {
+            module.hook(method).setId("playbackControlGesture_${typeIndex}_$methodIndex")
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain ->
+                    val event = chain.getArg(0) as? MotionEvent
+                    if (event != null && isPlaybackControlGesture(event)) {
+                        LogUtil.incr("playbackControlCallbackBlocked")
+                        if (method.returnType == Void.TYPE) null else true
+                    } else chain.proceed()
+                })
+        }.onFailure { LogUtil.warn("按钮视频手势隔离未安装 | ${type.name}.${method.name}: $it") }
+    }
+    if (controlGestureTypes.isNotEmpty()) LogUtil.info("按钮视频手势隔离已安装 | listeners=${controlGestureTypes.joinToString { it.name }}")
 
     if (pkg == TargetNames.OVERSEA_PACKAGE) {
         try {
@@ -8229,10 +8504,28 @@ internal fun Hooks.installInteractionHooks(module: MainHook, classLoader: ClassL
             module.hook(detectorTouch).setId("commentFirstTapDetector")
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                 .intercept(Hooker { chain ->
-                    if (Looper.myLooper() == Looper.getMainLooper() && collectingDown >= 0L) {
+                    if (Looper.myLooper() == Looper.getMainLooper()) {
                         val ev = chain.getArg(0) as? MotionEvent
                         val detector = chain.thisObject as? android.view.GestureDetector
-                        if (detector != null && ev?.actionMasked == MotionEvent.ACTION_UP && ev.downTime == collectingDown) detectors.add(detector)
+                        if (detector != null && ev != null && isPlaybackControlGesture(ev)) {
+                            val listener = findFieldValue(detector, "mListener")
+                            val doubleTapListener = findFieldValue(detector, "mDoubleTapListener")
+                            if (controlGestureTypes.any { it.isInstance(listener) || it.isInstance(doubleTapListener) }) {
+                                if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+                                    val cancel = MotionEvent.obtain(ev)
+                                    try {
+                                        cancel.action = MotionEvent.ACTION_CANCEL
+                                        val args = chain.args.toTypedArray()
+                                        args[0] = cancel
+                                        chain.proceed(args)
+                                    } finally { cancel.recycle() }
+                                }
+                                LogUtil.incr("playbackControlDetectorBlocked")
+                                return@Hooker false
+                            }
+                        }
+                        if (collectingDown >= 0L && detector != null && ev?.actionMasked == MotionEvent.ACTION_UP &&
+                            ev.downTime == collectingDown) detectors.add(detector)
                     }
                     chain.proceed()
                 })
@@ -8243,9 +8536,11 @@ internal fun Hooks.installInteractionHooks(module: MainHook, classLoader: ClassL
             .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
             .intercept(Hooker { chain ->
                 val event = chain.getArg(0) as? MotionEvent ?: return@Hooker chain.proceed()
-                if (!gMasterOn || !gDoubleTapCommentOn) return@Hooker chain.proceed()
+                if (!gMasterOn || !gDoubleTapCommentOn && !playbackControlGuardEnabled()) return@Hooker chain.proceed()
                 val activity = chain.thisObject as? Activity ?: return@Hooker chain.proceed()
                 if (activity !== gCurrentActivity || activity.packageName != gPkg || !activity.hasWindowFocus()) return@Hooker chain.proceed()
+                recordPlaybackControlTouch(activity, event)
+                if (!gDoubleTapCommentOn) return@Hooker chain.proceed()
                 val config = android.view.ViewConfiguration.get(activity)
                 refreshCommentDialogState()
                 if (tapOwner?.get() !== activity) {
@@ -8488,6 +8783,24 @@ internal fun Hooks.installDoubleTapLikeEffectBlock(module: MainHook, classLoader
     }
 }
 
+internal fun Hooks.installCnSeriesBottomReserveHooks(module: MainHook) {
+    if (!isCnPlayerLayout()) return
+    runCatching {
+        val method = View::class.java.getDeclaredMethod("setLayoutParams", ViewGroup.LayoutParams::class.java)
+        module.hook(method).setId("cnSeriesBottomReserveLayoutParams")
+            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain ->
+                val view = chain.thisObject as? View
+                if (view != null && Looper.myLooper() == Looper.getMainLooper() && gInternalViewMutation.get() != true &&
+                    CnSeriesBottomReserve.isTracked(view)) {
+                    CnSeriesBottomReserve.onNativeLayoutParams(view, chain.getArg(0) as? ViewGroup.LayoutParams,
+                        cnSeriesBottomReserveActive())
+                }
+                chain.proceed()
+            })
+        LogUtil.info("国版选集底部预留回收已安装 | 播放区域和手势区域同步，暂停恢复原生边距")
+    }.onFailure { LogUtil.warn("国版选集预留回收未安装: $it") }
+}
+
 internal fun Hooks.installLifecycleSettingsHooks(module: MainHook, classLoader: ClassLoader, pkg: String) {
     fun ham(clazz: Class<*>, methodName: String, hookId: String, block: (XposedInterface.Chain) -> Any?) {
         clazz.declaredMethods.filter { it.name == methodName }.forEachIndexed { i, m ->
@@ -8513,6 +8826,7 @@ internal fun Hooks.installLifecycleSettingsHooks(module: MainHook, classLoader: 
             try {
                 if (a != null) {
 
+                    if (gCurrentActivity !== a) stopPeriodicScan()
                     gCurrentActivity = a
                     initPrefs(a.applicationContext)
                     appCtx = a.applicationContext
@@ -8540,6 +8854,7 @@ internal fun Hooks.installLifecycleSettingsHooks(module: MainHook, classLoader: 
         module.hook(c.getDeclaredMethod("onResume")).setId("or").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain ->
             LogUtil.incr("onResume")
             val a = chain.thisObject as? Activity
+            if (gCurrentActivity !== a) stopPeriodicScan()
             gCurrentActivity = a
 
             scheduleSettingsEntryInjection(a)
@@ -8713,7 +9028,7 @@ internal fun Hooks.installLifecycleSettingsHooks(module: MainHook, classLoader: 
 
     try {
         val hClass = Class.forName(gNames.oledBright, false, classLoader)
-        module.hook(hClass.getDeclaredMethod("a", java.util.List::class.java)).setId("oled").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain ->
+        module.hook(hClass.getDeclaredMethod(gNames.oledApplyMethod, java.util.List::class.java)).setId("oled").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain ->
             if (!gMasterOn || !gOledProtectOn) return@Hooker chain.proceed()
             try {
                 val list = chain.getArg(0) as? java.util.List<*>
@@ -8758,10 +9073,10 @@ internal fun Hooks.installPlaybackHooks(module: MainHook, classLoader: ClassLoad
                     val state = chain.args.firstOrNull { it is Int } as? Int
                     when (state) {
                         1 -> {
-                            setVideoPaused(false, "$className#state=1")
+                            onPlaybackSignal(chain.thisObject, false, "$className#state=1")
                             scheduleDefaultSpeedApply("$className#state=1")
                         }
-                        2 -> setVideoPaused(true, "$className#state=2")
+                        2 -> onPlaybackSignal(chain.thisObject, true, "$className#state=2")
                         else -> {
                             val inquirer = chain.args.firstOrNull { arg ->
                                 arg?.javaClass?.name?.endsWith(".VideoStateInquirer") == true
@@ -8786,7 +9101,7 @@ internal fun Hooks.installPlaybackHooks(module: MainHook, classLoader: ClassLoad
             ham(c, "onVideoPause", "${hookId}Pause") { chain ->
                 if (captureAgency) rememberRightViewAgency(chain.thisObject)
                 val result = chain.proceed()
-                setVideoPaused(true, "${className}#onVideoPause")
+                onPlaybackSignal(chain.thisObject, true, "${className}#onVideoPause")
                 if (captureAgency && gRestoreControlsOnPause && gVideoPaused) {
                     val agency = chain.thisObject
                     if (agency != null) enqueueUiRoot(rightViewAgencyRoot(agency))
@@ -8796,7 +9111,7 @@ internal fun Hooks.installPlaybackHooks(module: MainHook, classLoader: ClassLoad
             ham(c, "onVideoPlay", "${hookId}Play") { chain ->
                 if (captureAgency) rememberRightViewAgency(chain.thisObject)
                 val result = chain.proceed()
-                setVideoPaused(false, "${className}#onVideoPlay")
+                onPlaybackSignal(chain.thisObject, false, "${className}#onVideoPlay")
                 scheduleDefaultSpeedApply("${className}#onVideoPlay")
                 result
             }
@@ -8806,10 +9121,10 @@ internal fun Hooks.installPlaybackHooks(module: MainHook, classLoader: ClassLoad
                 val state = chain.args.firstOrNull { it is Int } as? Int
                 when (state) {
                     1 -> {
-                        setVideoPaused(false, "${className}#state=1")
+                        onPlaybackSignal(chain.thisObject, false, "${className}#state=1")
                         scheduleDefaultSpeedApply("${className}#state=1")
                     }
-                    2 -> setVideoPaused(true, "${className}#state=2")
+                    2 -> onPlaybackSignal(chain.thisObject, true, "${className}#state=2")
                 }
                 result
             }
@@ -8834,10 +9149,10 @@ internal fun Hooks.installPlaybackHooks(module: MainHook, classLoader: ClassLoad
                 try {
                     val holder = chain.thisObject
                     val state = chain.args.firstOrNull { it is Int } as? Int
-                    registerShortVideoHolder(holder, state)
+                    registerShortVideoHolder(holder, state, chain.args.firstOrNull())
                     if (state == 1 || state == 2) {
                         LogUtil.info("播放状态回调命中 | class=$className | method=${gNames.shortStateMethod} | state=$state | visible=${isShortVideoHolderVisible(holder)}")
-                        setVideoPaused(state == 2, "$className#${gNames.shortStateMethod}=$state")
+                        onPlaybackSignal(chain.thisObject, state == 2, "$className#${gNames.shortStateMethod}=$state", holder = true)
                         if (state == 1) scheduleDefaultSpeedApply("$className#${gNames.shortStateMethod}=1")
                     }
                 } catch (e: Throwable) {
@@ -8860,12 +9175,12 @@ internal fun Hooks.installPlaybackHooks(module: MainHook, classLoader: ClassLoad
                 .intercept(Hooker { chain ->
                     val result = chain.proceed()
                     val state = try { chain.getArg(1) as? Int } catch (_: Throwable) { null }
-                    registerShortVideoHolder(chain.thisObject, state)
+                    registerShortVideoHolder(chain.thisObject, state, chain.args.firstOrNull())
                     if (state == 1) {
-                        setVideoPaused(false, "SingleVideoHolder#${method.name}=1")
+                        onPlaybackSignal(chain.thisObject, false, "SingleVideoHolder#${method.name}=1", holder = true)
                         scheduleDefaultSpeedApply("SingleVideoHolder#${method.name}=1")
                     } else if (state == 2) {
-                        setVideoPaused(true, "SingleVideoHolder#${method.name}=2")
+                        onPlaybackSignal(chain.thisObject, true, "SingleVideoHolder#${method.name}=2", holder = true)
                     }
                     result
                 })
@@ -8882,19 +9197,16 @@ internal fun Hooks.installPlaybackHooks(module: MainHook, classLoader: ClassLoad
             result
         }
         ham(c, "onBind", "shortHolderBind") { chain ->
-            val result = chain.proceed()
-
+            holderPlayers.remove(chain.thisObject)
             registerShortVideoHolder(chain.thisObject, 0)
-            if (gRestoreControlsOnPause) refreshVideoPauseState("short-holder-bind")
+            val result = chain.proceed()
+            refreshVideoPauseState("short-holder-bind")
             result
         }
 
         try {
-            val nativeClean = c.getDeclaredMethod(
-                gNames.shortControlsMethod,
-                Boolean::class.java,
-                Boolean::class.java,
-            )
+            val nativeClean = ProfileInspector.allMethods(c).single { it.name == gNames.shortControlsMethod &&
+                it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(java.lang.Boolean.TYPE, java.lang.Boolean.TYPE)) }
             module.hook(nativeClean)
                 .setId("shortNativeClean")
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
@@ -8916,7 +9228,7 @@ internal fun Hooks.installPlaybackHooks(module: MainHook, classLoader: ClassLoad
             LogUtil.warn("  native clean-screen hook missing: $e")
         }
 
-        module.hook(Class.forName(if (gPkg == TargetNames.CN_PACKAGE) gNames.holderBaseS1 else gNames.shortHolder, false, classLoader).getDeclaredMethod(gNames.shortMaskMethod, Boolean::class.java))
+        module.hook(Class.forName(gNames.holderBaseS1, false, classLoader).getDeclaredMethod(gNames.shortMaskMethod, Boolean::class.java))
             .setId("shortMask")
             .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
             .intercept(Hooker { chain ->
@@ -8980,19 +9292,19 @@ internal fun Hooks.installPlaybackHooks(module: MainHook, classLoader: ClassLoad
             } catch (_: Throwable) {}
             val result = chain.proceed()
             when (command) {
-                208 -> setVideoPaused(true, "command=208")
-                207, 214 -> setVideoPaused(false, "command=$command")
+                208 -> onPlaybackSignal(chain.thisObject, true, "command=208")
+                207, 214 -> onPlaybackSignal(chain.thisObject, false, "command=$command")
             }
             result
         }
         ham(c, "onVideoPause", "videoPauseDirect") { chain ->
             val result = chain.proceed()
-            setVideoPaused(true, "LayerHostMediaLayout#onVideoPause")
+            onPlaybackSignal(chain.thisObject, true, "LayerHostMediaLayout#onVideoPause")
             result
         }
         ham(c, "onVideoPlay", "videoPlayDirect") { chain ->
             val result = chain.proceed()
-            setVideoPaused(false, "LayerHostMediaLayout#onVideoPlay")
+            onPlaybackSignal(chain.thisObject, false, "LayerHostMediaLayout#onVideoPlay")
             scheduleDefaultSpeedApply("LayerHostMediaLayout#onVideoPlay")
             result
         }
@@ -9000,8 +9312,8 @@ internal fun Hooks.installPlaybackHooks(module: MainHook, classLoader: ClassLoad
             val result = chain.proceed()
             val state = chain.args.firstOrNull { it is Int } as? Int
             when (state) {
-                1 -> setVideoPaused(false, "LayerHostMediaLayout#state=1")
-                2 -> setVideoPaused(true, "LayerHostMediaLayout#state=2")
+                1 -> onPlaybackSignal(chain.thisObject, false, "LayerHostMediaLayout#state=1")
+                2 -> onPlaybackSignal(chain.thisObject, true, "LayerHostMediaLayout#state=2")
                 else -> {
                     val inquirer = chain.args.firstOrNull { arg ->
                         arg?.javaClass?.name?.endsWith(".VideoStateInquirer") == true
@@ -9047,11 +9359,11 @@ internal fun Hooks.installPlaybackHooks(module: MainHook, classLoader: ClassLoad
 
     try { val c = Class.forName(gNames.toolbarBase, false, classLoader)
         hac(c, "toolbarBaseCtor") { chain -> val r = chain.proceed(); registerToolbarBaseLayer(chain.thisObject); r }
-        module.hook(c.getDeclaredMethod("a", Boolean::class.java)).setId("gt7c").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain ->
+        module.hook(c.getDeclaredMethod(gNames.toolbarShowMethod, Boolean::class.java)).setId("gt7c").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain ->
             registerToolbarBaseLayer(chain.thisObject)
             if (!gMasterOn || !gPlayerOn || (gRestoreControlsOnPause && gVideoPaused)) chain.proceed() else try { if (chain.getArg(0) as? Boolean == true) { LogUtil.incr("toolbarBlock"); null } else chain.proceed() } catch (_: Exception) { chain.proceed() }
         })
-        LogUtil.info("  ✓ ${gNames.toolbarBase}.a") } catch (e: Exception) { LogUtil.warn("  ${gNames.toolbarBase} 未找到") }
+        LogUtil.info("  ✓ ${gNames.toolbarBase}.${gNames.toolbarShowMethod}") } catch (e: Exception) { LogUtil.warn("  ${gNames.toolbarBase} 未找到") }
 
     try {
         var parent = Class.forName(gNames.holderBaseS1, false, classLoader).superclass
@@ -9070,8 +9382,8 @@ internal fun Hooks.installPlaybackHooks(module: MainHook, classLoader: ClassLoad
                                 try {
                                     val state = chain.args.firstOrNull { it is Int } as? Int
                                     if (state == 1 || state == 2) {
-                                        LogUtil.info("短视频父类状态回调命中 | class=${parentClass.name} | state=$state")
-                                        setVideoPaused(state == 2, "${parentClass.name}#${gNames.shortStateMethod}=$state")
+                                        registerShortVideoHolder(chain.thisObject, state, chain.args.firstOrNull())
+                                        onPlaybackSignal(chain.thisObject, state == 2, "${parentClass.name}#${gNames.shortStateMethod}=$state", holder = true)
                                         if (state == 1) scheduleDefaultSpeedApply("${parentClass.name}#${gNames.shortStateMethod}=1")
                                     }
                                 } catch (_: Throwable) {}
@@ -9096,7 +9408,7 @@ internal fun Hooks.installPlaybackHooks(module: MainHook, classLoader: ClassLoad
                                 try {
                                     if (chain.args.firstOrNull() == "pause") {
                                         LogUtil.info("短视频暂停标记命中 | class=${parentClass.name} | method=D2")
-                                        setVideoPaused(true, "${parentClass.name}#D2=pause")
+                                        onPlaybackSignal(chain.thisObject, true, "${parentClass.name}#D2=pause")
                                     }
                                 } catch (_: Throwable) {}
                                 result
@@ -9131,7 +9443,7 @@ internal fun Hooks.installPlaybackHooks(module: MainHook, classLoader: ClassLoad
                             .joinToString(" <- ") { "${it.className}.${it.methodName}:${it.lineNumber}" }
                         LogUtil.warn("双击后暂停调用栈 | $frames")
                     }
-                    setVideoPaused(true, "${playerClass.name}#pause")
+                    onPlaybackSignal(chain.thisObject, true, "${playerClass.name}#pause")
                 } catch (_: Throwable) {}
                 result
             }
@@ -9139,7 +9451,7 @@ internal fun Hooks.installPlaybackHooks(module: MainHook, classLoader: ClassLoad
                 val result = chain.proceed()
                 try {
                     LogUtil.info("短视频播放器恢复命中 | class=${playerClass.name}")
-                    setVideoPaused(false, "${playerClass.name}#resume")
+                    onPlaybackSignal(chain.thisObject, false, "${playerClass.name}#resume")
                     scheduleDefaultSpeedApply("${playerClass.name}#resume")
                 } catch (_: Throwable) {}
                 result
@@ -9150,12 +9462,12 @@ internal fun Hooks.installPlaybackHooks(module: MainHook, classLoader: ClassLoad
                     when (val state = chain.args.firstOrNull { it is Int } as? Int) {
                         1 -> {
                             LogUtil.info("短视频播放器状态命中 | class=${playerClass.name} | state=1")
-                            setVideoPaused(false, "${playerClass.name}#state=1")
+                            onPlaybackSignal(chain.thisObject, false, "${playerClass.name}#state=1")
                             scheduleDefaultSpeedApply("${playerClass.name}#state=1")
                         }
                         2 -> {
                             LogUtil.info("短视频播放器状态命中 | class=${playerClass.name} | state=2")
-                            setVideoPaused(true, "${playerClass.name}#state=2")
+                            onPlaybackSignal(chain.thisObject, true, "${playerClass.name}#state=2")
                         }
                     }
                 } catch (_: Throwable) {}
@@ -9195,6 +9507,30 @@ internal object ProfileInspector {
             m.name == names.resolutionApplyMethod && m.returnType == Void.TYPE &&
                 m.parameterTypes.singleOrNull()?.name == "com.ss.ttvideoengine.Resolution"
         }) problems += "resolutionApplyMethod"
+        if (names.packageName == TargetNames.CN_PACKAGE) {
+            val capsule = load(names.qualityCapsule, loader)
+            val toast = load(names.qualityToast, loader)
+            val capsuleFields = capsule?.declaredFields.orEmpty().filter { Modifier.isStatic(it.modifiers) }
+            if (capsule == null || toast == null || !Toast::class.java.isAssignableFrom(toast) ||
+                capsuleFields.none { it.name == names.qualityToastField && it.type == toast } ||
+                capsuleFields.none { it.name == names.qualitySpinnerField && it.type == View::class.java } ||
+                capsuleFields.none { it.name == names.qualityTextField && it.type == TextView::class.java }
+            ) problems += "qualityCapsule"
+            val helper = load(names.qualityHelperClass, loader)
+            if (helper?.let(::declaredMethods).orEmpty().none {
+                it.name == names.qualityCapsuleFinishMethod && Modifier.isStatic(it.modifiers) &&
+                    it.returnType == Void.TYPE && it.parameterTypes.contentEquals(
+                        arrayOf(String::class.java, String::class.java, Integer.TYPE, Integer.TYPE),
+                    )
+            }) problems += "qualityCapsuleFinishMethod"
+            if (helper?.let(::declaredMethods).orEmpty().count {
+                Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE &&
+                    it.parameterTypes.contentEquals(arrayOf(Integer.TYPE))
+            } != 1) problems += "qualityCapsuleCreateMethod"
+            if (toast?.let(::declaredMethods).orEmpty().none {
+                it.name == "show" && it.parameterCount == 0 && it.returnType == Void.TYPE
+            }) problems += "qualityToast"
+        }
         return problems
     }
 
@@ -9472,9 +9808,9 @@ internal fun Hooks.installQualityBusinessHooks(module: MainHook, classLoader: Cl
     if (gNames.qualityCapsule.isNotBlank()) {
         try {
             val holderClass = Class.forName(gNames.qualityCapsule, false, classLoader)
-            val toastField = holderClass.getDeclaredField("b").apply { isAccessible = true }
-            val spinnerField = holderClass.getDeclaredField("c").apply { isAccessible = true }
-            val textField = holderClass.getDeclaredField("d").apply { isAccessible = true }
+            val toastField = holderClass.getDeclaredField(gNames.qualityToastField).apply { isAccessible = true }
+            val spinnerField = holderClass.getDeclaredField(gNames.qualitySpinnerField).apply { isAccessible = true }
+            val textField = holderClass.getDeclaredField(gNames.qualityTextField).apply { isAccessible = true }
             fun cancelQualityToast() {
                 try {
                     val toast = toastField.get(null) as? android.widget.Toast ?: return
@@ -9488,7 +9824,21 @@ internal fun Hooks.installQualityBusinessHooks(module: MainHook, classLoader: Cl
                     LogUtil.warn("取消画质提示窗口失败: ${e.javaClass.simpleName}: ${e.message}")
                 }
             }
-            val helperClass = Class.forName(gNames.qualityCapsule + "\$a", false, classLoader)
+            val helperClass = Class.forName(gNames.qualityHelperClass, false, classLoader)
+            val createMethods = helperClass.declaredMethods.filter {
+                Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE &&
+                    it.parameterTypes.contentEquals(arrayOf(Integer.TYPE))
+            }
+            check(createMethods.size == 1) { "画质胶囊创建入口不唯一" }
+            module.hook(createMethods.single()).setId("qualityNoticeLoadingBeforeCreate")
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .intercept(Hooker { chain ->
+                    if (!qualityNoticeBlockingEnabled()) return@Hooker chain.proceed()
+                    cancelQualityToast()
+                    LogUtil.incr("qualityNoticeLoadingBeforeCreateBlocked")
+                    LogUtil.info("画质切换提示已在创建容器前拦截")
+                    null
+                })
             val finishMethod = helperClass.getDeclaredMethod(
                 gNames.qualityCapsuleFinishMethod, String::class.java, String::class.java, Integer.TYPE, Integer.TYPE,
             )
@@ -9519,6 +9869,8 @@ internal fun Hooks.installQualityBusinessHooks(module: MainHook, classLoader: Cl
         } catch (e: Throwable) {
             LogUtil.warn("国版画质胶囊窗口 Hook 未安装: $e")
         }
+    } else if (pkg == TargetNames.CN_PACKAGE) {
+        LogUtil.warn("画质提示源头未适配 | qualityCapsule为空 | master=$gMasterOn | maxQuality=$gMaxQualityOn | hideNotice=$gHideQualityNoticeOn")
     }
 
     val resolutionNoticeClasses = listOf(
@@ -9651,9 +10003,19 @@ internal fun Hooks.installQualityBusinessHooks(module: MainHook, classLoader: Cl
                         result
                     })
             }
-            val textField = try { playTipViewClass.getDeclaredField("c").apply { isAccessible = true } } catch (_: Throwable) { null }
+            val textField = try { playTipViewClass.getDeclaredField(gNames.playTipTextField).apply { isAccessible = true } } catch (_: Throwable) { null }
+            playTipViewClass.declaredMethods.filter { it.name == gNames.playTipHideMethod && it.parameterCount == 0 && it.returnType == Void.TYPE }
+                .forEachIndexed { index, method ->
+                    module.hook(method).setId("qualityNoticePlayTipHide_$index").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                        .intercept(Hooker { chain ->
+                            if (!qualityNoticeBlockingEnabled()) chain.proceed() else {
+                                stopQualityNoticeView(chain.thisObject as? View, textField)
+                                null
+                            }
+                        })
+                }
             val showMethods = playTipViewClass.declaredMethods.filter {
-                it.name == "b" && it.parameterCount == 1 && CharSequence::class.java.isAssignableFrom(it.parameterTypes[0])
+                it.name == gNames.playTipShowMethod && it.parameterCount == 1 && CharSequence::class.java.isAssignableFrom(it.parameterTypes[0])
             }
             showMethods.forEachIndexed { index, showMethod ->
                 module.hook(showMethod).setId("qualityNoticePlayTipViewShow_${playTipViewClassName.replace('.', '_')}_$index").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain ->
@@ -9799,8 +10161,8 @@ internal fun Hooks.installSpeedHooks(module: MainHook, classLoader: ClassLoader,
         val scopeName = gNames.speedControllerScopeMethod
         val commitName = gNames.speedControllerCommitMethod
         val sourceHooks = controllerClass.declaredMethods.filter {
-            (it.name == scopeName && it.parameterCount == 2 && it.parameterTypes[0] == sourceClass) ||
-                (it.name == commitName && it.parameterCount == 2 && it.parameterTypes[1] == sourceClass)
+            (it.name == scopeName && DexMethodContracts.matches("speedControllerScopeMethod", it)) ||
+                (it.name == commitName && DexMethodContracts.matches("speedControllerCommitMethod", it))
         }
         for (method in sourceHooks) {
             module.hook(method).setId("manualSpeedSource_${method.name}")
@@ -9855,7 +10217,7 @@ internal fun Hooks.installSpeedHooks(module: MainHook, classLoader: ClassLoader,
 
     
 
-        val autoplayClass = Class.forName("com.dragon.read.component.shortvideo.impl.autoplay.o", false, classLoader)
+        val autoplayClass = Class.forName(gNames.autoplayPlayer, false, classLoader)
         hac(autoplayClass, "defaultSpeedAutoplayCtor") { chain ->
             val result = chain.proceed()
             try {
@@ -9953,6 +10315,7 @@ object TargetNames {
         val versionName: String,
 
         val structuralFullscreenWatch: Boolean = false,
+        val fullscreenWatchClass: String = "",
 
         val seriesToolbarProfile: String = "none",
 
@@ -10033,6 +10396,23 @@ object TargetNames {
         val speedLayoutTextMethod: String = "",
 
         val downloadConfigClass: String = "",
+        val danmakuEntranceClass: String = "",
+        val videoInfoHeaderClass: String = "",
+        val fullscreenEnterMethod: String = "",
+        val fullscreenDataField: String = "",
+        val toolbarShowMethod: String = "",
+        val oledApplyMethod: String = "",
+        val downloadLimitFields: List<String> = emptyList(),
+        val qualityHelperClass: String = "",
+        val qualityToastField: String = "",
+        val qualitySpinnerField: String = "",
+        val qualityTextField: String = "",
+        val playTipTextField: String = "",
+        val playTipShowMethod: String = "",
+        val playTipHideMethod: String = "",
+        val shortCleanManagerMethod: String = "",
+        val autoplayPlayer: String = "",
+        val rightBindingMethods: List<String> = emptyList(),
 
         val kmpAcctService: List<String>,
         val kmpVipModel: String,
@@ -10083,6 +10463,8 @@ object TargetNames {
         customizeToolbarShowMethod = "",
         customizeToolbarApplyMethod = "",
         toolbarBase = "",
+        danmakuEntranceClass = "com.dragon.read.component.shortvideo.danmaku.PublishDanmakuEntranceView",
+        videoInfoHeaderClass = "com.dragon.read.component.shortvideo.impl.infoheader.ShortSeriesInfoHeaderView",
         progressBar = "com.dragon.read.component.seriessdk.ui.progressbarlayer.SSSeekBarFixed",
         progressBarAlt = "",
         hideView1 = "",
@@ -10162,6 +10544,7 @@ object TargetNames {
         customizeToolbarShowMethod = "",
         customizeToolbarApplyMethod = "",
         toolbarBase = "",
+        danmakuEntranceClass = "com.dragon.read.component.shortvideo.danmaku.PublishDanmakuEntranceView",
         progressBar = "",
         progressBarAlt = "",
         hideView1 = "",
@@ -10228,6 +10611,7 @@ object TargetNames {
             shortLandscapeMethod = pickMiss("shortLandscapeMethod", o.shortLandscapeMethod, base.shortLandscapeMethod),
             shortMultiSpeedMethod = pickMiss("shortMultiSpeedMethod", o.shortMultiSpeedMethod, base.shortMultiSpeedMethod),
             shortMaskField = pickMiss("shortMaskField", o.shortMaskField, base.shortMaskField),
+            shortNativeClearField = pickMiss("shortNativeClearField", o.shortNativeClearField, base.shortNativeClearField),
             shortMultiSpeedFlagField = pickMiss("shortMultiSpeedFlagField", o.shortMultiSpeedFlagField, base.shortMultiSpeedFlagField),
             shortPlayerClass = pickMiss("shortPlayerClass", o.shortPlayerClass, base.shortPlayerClass),
             homeFragmentMaskMethod = pickMiss("homeFragmentMaskMethod", o.homeFragmentMaskMethod, base.homeFragmentMaskMethod),
@@ -10281,6 +10665,25 @@ object TargetNames {
             speedControllerCommitMethod = pickMiss("speedControllerCommitMethod", o.speedControllerCommitMethod, base.speedControllerCommitMethod),
             speedLayoutTextMethod = pickMiss("speedLayoutTextMethod", o.speedLayoutTextMethod, base.speedLayoutTextMethod),
             downloadConfigClass = pickMiss("downloadConfigClass", o.downloadConfigClass, base.downloadConfigClass),
+            danmakuEntranceClass = pick(o.danmakuEntranceClass, base.danmakuEntranceClass.takeIf { detectedVersion == base.versionName }.orEmpty()),
+            videoInfoHeaderClass = pick(o.videoInfoHeaderClass, base.videoInfoHeaderClass.takeIf { detectedVersion == base.versionName }.orEmpty()),
+            fullscreenEnterMethod = o.fullscreenEnterMethod.orEmpty(),
+            fullscreenDataField = o.fullscreenDataField.orEmpty(),
+            fullscreenWatchClass = o.fullscreenWatchClass.orEmpty(),
+            toolbarShowMethod = o.toolbarShowMethod.orEmpty(),
+            oledApplyMethod = o.oledApplyMethod.orEmpty(),
+            downloadLimitFields = o.downloadLimitFields.orEmpty(),
+            qualityHelperClass = o.qualityHelperClass.orEmpty(),
+            qualityToastField = o.qualityToastField.orEmpty(),
+            qualitySpinnerField = o.qualitySpinnerField.orEmpty(),
+            qualityTextField = o.qualityTextField.orEmpty(),
+            playTipTextField = o.playTipTextField.orEmpty(),
+            playTipShowMethod = o.playTipShowMethod.orEmpty(),
+            playTipHideMethod = o.playTipHideMethod.orEmpty(),
+            shortCleanManagerMethod = o.shortCleanManagerMethod.orEmpty(),
+            autoplayPlayer = o.autoplayPlayer.orEmpty(),
+            rightBindingMethods = o.rightBindingMethods.orEmpty(),
+            progressBar = o.progressBar.orEmpty(),
         )
     }
 
@@ -10335,6 +10738,11 @@ internal fun Hooks.installWindowBusinessHooks(module: MainHook, classLoader: Cla
                     val a = chain.thisObject as? Activity
                     try {
                         if (a != null && cnQualityPanelOwner?.get() === a) restoreCnQualityTitle(a)
+                        if (a != null && a === gCurrentActivity && isCnPlayerLayout() && gMasterOn && gPlayerOn) {
+                            guardUiFirstDraw(a.window.decorView)
+                            requestUiRefresh()
+                            refreshVideoPauseState("series-title-window-focus")
+                        }
                         if (a != null && !gMasterOn && gMasterRestorePending) restoreMasterDisabledUi(a, "window-focus")
                         applyStatusBarPolicy(a)
                         if (gMasterOn && gNavBarOff) applyNavBar(a) else showNavBar(a)

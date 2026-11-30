@@ -26,10 +26,16 @@ internal object DexAutoResolver {
             val fromCache = TargetNames.applyOverride(base, cached, detected)
             val cachedHealth = safeScore(fromCache, classLoader)
             LogUtil.info("DEX自动适配：命中已存适配表 | pkg=$pkg | version=$detected($versionCode) | health=$cachedHealth")
-            LogUtil.info("DEX自动适配：结果 | shortHolder=${fromCache.shortHolder} | holderBase=${fromCache.holderBaseS1} | toolbar=${fromCache.toolbarBase} | resolution=${fromCache.resolutionController} | doubleTap=${fromCache.doubleTapHandlers}")
-            val problems = ProfileInspector.criticalProblems(fromCache, classLoader)
+            LogUtil.info("DEX自动适配：结果 | shortHolder=${fromCache.shortHolder} | holderBase=${fromCache.holderBaseS1} | toolbar=${fromCache.toolbarBase} | resolution=${fromCache.resolutionController} | doubleTap=${fromCache.doubleTapHandlers} | qualityCapsule=${fromCache.qualityCapsule} | qualityFinish=${fromCache.qualityCapsuleFinishMethod} | qualityToast=${fromCache.qualityToast}")
+            val fullscreenWatchRequired = if (pkg == TargetNames.OVERSEA_PACKAGE && cached.fullscreenWatchClass.isNullOrBlank()) {
+                listOf("fullscreenWatchClass")
+            } else emptyList()
+            val problems = ProfileInspector.criticalProblems(fromCache, classLoader) +
+                DexTargetValidation.problems(cached, classLoader) + fullscreenWatchRequired
             if (problems.isEmpty()) return fromCache
-            LogUtil.warn("DEX自动适配：缓存结构失效，重新查询 | problems=$problems")
+            LogUtil.warn("DEX自动适配：缓存结构失效，清除旧查询缓存后重新查询 | problems=$problems")
+            if (Application.getProcessName() == pkg) DexTargetStore.clear(context, pkg)
+            else return base
         }
         LogUtil.info("DEX自动适配：首次查询 | pkg=$pkg | version=$detected($versionCode) | baseHealth=${safeScore(base, classLoader)}")
         if (Application.getProcessName() != pkg) {
@@ -50,7 +56,7 @@ internal object DexAutoResolver {
                 }.getOrDefault(false)
             }
             if (paths.isEmpty()) return failed("APK中未找到可查询的DEX")
-            val totalSteps = DexAutoProbe.PROBE_SLOTS * paths.size
+            val totalSteps = DexAutoProbe.PROBE_SLOTS
             progress.plan(totalSteps)
             progress.stage("正在加载查询引擎", "初始化 DexKit")
             var stepped = 0
@@ -60,6 +66,7 @@ internal object DexAutoResolver {
                 versionCode,
                 classLoader,
                 paths,
+                moduleInfo,
                 onStage = { title, detail ->
                     if (stepped > 0) progress.advanceBy(1)
                     stepped++
@@ -69,22 +76,34 @@ internal object DexAutoResolver {
             val resolved = TargetNames.applyOverride(base, result.override, detected)
             val health = safeScore(resolved, classLoader)
             if (result.hits == 0) return failed("本次没有任何目标查询成功，不保存适配表")
-            val problems = ProfileInspector.criticalProblems(resolved, classLoader)
+            val fullscreenWatchRequired = if (pkg == TargetNames.OVERSEA_PACKAGE && result.override.fullscreenWatchClass.isNullOrBlank()) {
+                listOf("fullscreenWatchClass")
+            } else emptyList()
+            val problems = ProfileInspector.criticalProblems(resolved, classLoader) +
+                DexTargetValidation.problems(result.override, classLoader) + fullscreenWatchRequired
             val missing = result.override.missed.sorted()
+            LogUtil.info("DEX字段覆盖：总槽位=${TARGET_FIELDS.size} | 保留未用=$UNUSED_TARGET_FIELDS | 未命中=$missing | 布局资源与稳定接口另行校验")
+            LogUtil.info("DEX自动适配：横屏全屏入口 | method=${resolved.fullscreenEnterMethod} | dataField=${resolved.fullscreenDataField} | 未命中时不启用自动横屏")
+            LogUtil.info("DEX自动适配：全屏观看按钮 | class=${resolved.fullscreenWatchClass} | 未命中时只关闭独立隐藏功能")
             LogUtil.info("DEX自动适配：完整性 | 结构问题=$problems | 未命中=$missing | 分数不是功能通过率")
-            val saved = runCatching { check(problems.isEmpty()) { "关键功能入口未通过结构校验: $problems" }; DexTargetStore.save(context, pkg, versionCode, result.override) }
+            if (problems.isNotEmpty()) {
+                LogUtil.warn("DEX自动适配：关键入口未通过结构校验，不保存适配表 | problems=$problems")
+                progress.fail("关键入口未通过结构校验，下次启动重查：${problems.joinToString()}")
+                return resolved
+            }
+            val saved = runCatching { DexTargetStore.save(context, pkg, versionCode, result.override) }
                 .onSuccess { LogUtil.info("DEX自动适配：适配表已保存 | pkg=$pkg | version=$versionCode") }
-                .onFailure { LogUtil.warn("DEX自动适配：适配表保存失败 ${it.javaClass.simpleName}: ${it.message}") }
-            saved.getOrNull()
+                .onFailure { LogUtil.error("DEX自动适配：适配表保存失败", it) }
             LogUtil.info("DEX自动适配：完成 | profile=${resolved.profileId} | baseHealth=${safeScore(base, classLoader)} | health=$health | elapsed=${SystemClock.elapsedRealtime() - startedAt}ms")
-            LogUtil.info("DEX自动适配：结果 | shortHolder=${resolved.shortHolder} | holderBase=${resolved.holderBaseS1} | toolbar=${resolved.toolbarBase} | topZone=${resolved.topZoneTouch} | playback=${resolved.playbackState} | agency=${resolved.rightViewAgency} | resolution=${resolved.resolutionController} | doubleTap=${resolved.doubleTapHandlers} | kmpVip=${resolved.kmpVipModel}")
+            LogUtil.info("DEX自动适配：结果 | shortHolder=${resolved.shortHolder} | holderBase=${resolved.holderBaseS1} | toolbar=${resolved.toolbarBase} | topZone=${resolved.topZoneTouch} | playback=${resolved.playbackState} | agency=${resolved.rightViewAgency} | resolution=${resolved.resolutionController} | doubleTap=${resolved.doubleTapHandlers} | kmpVip=${resolved.kmpVipModel} | qualityCapsule=${resolved.qualityCapsule} | qualityFinish=${resolved.qualityCapsuleFinishMethod} | qualityToast=${resolved.qualityToast}")
             if (saved.isFailure) {
-                progress.fail("关键入口校验或缓存保存失败，下次启动重查：${problems.joinToString()}")
+                val error = saved.exceptionOrNull()
+                progress.fail("适配表保存失败，下次启动重查：${error?.javaClass?.simpleName}: ${error?.message}")
                 return resolved
             }
             progress.finish()
             runCatching {
-                progress.succeed("命中 ${result.hits} 项 · 未命中 ${missing.size} 项 · ${if (saved.isSuccess) "已保存" else "未保存，将重查"}")
+                progress.succeed("命中 ${result.hits} 项 · 未命中 ${missing.size} 项 · 已保存")
             }
             resolved
         } catch (e: Throwable) {

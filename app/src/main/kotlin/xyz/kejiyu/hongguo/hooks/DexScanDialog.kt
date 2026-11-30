@@ -90,13 +90,14 @@ internal class DexScanDialog(private val onClosed: () -> Unit) {
         detail?.text = when {
             restartError.isNotBlank() -> restartError
             success -> "适配结果已保存。建议重启红果，让启动阶段的 Hook 完整生效。\n${state.detail}"
-            state.phase == DexScanPhase.FAILED -> "未保存新的有效适配结果，暂时使用固定配置。\n${state.detail}"
+            state.phase == DexScanPhase.FAILED -> "未保存新的完整适配表，下次启动将重新查询。\n${state.detail}"
             else -> state.detail.ifBlank { "正在查询适配入口，请稍候…" }
         }
         count?.text = when {
             state.total == 0 && running -> "正在统计本次适配任务…"
             state.total == 0 -> "未能完成任务统计"
-            state.terminal -> "共 ${state.total} 项适配任务已处理完成"
+            state.terminal && state.completed >= state.total -> "共 ${state.total} 项适配任务已处理完成"
+            state.terminal -> "已处理 ${state.completed} / ${state.total} 项适配任务"
             else -> "第 ${(state.completed + 1).coerceAtMost(state.total)} / ${state.total} 项 · ${state.title}"
         }
         spinner?.visibility = if (running) View.VISIBLE else View.GONE

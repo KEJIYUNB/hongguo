@@ -5,6 +5,7 @@ import org.luckypray.dexkit.DexKitCacheBridge
 import org.luckypray.dexkit.annotations.DexKitExperimentalApi
 import org.luckypray.dexkit.query.enums.StringMatchType
 import org.luckypray.dexkit.query.matchers.MethodMatcher
+import org.luckypray.dexkit.wrap.DexMethod
 import xyz.kejiyu.hongguo.LogUtil
 
 internal enum class ProbeState { HIT, MISS, AMBIGUOUS }
@@ -76,6 +77,25 @@ internal data class TargetOverride(
     val speedControllerCommitMethod: String? = null,
     val speedLayoutTextMethod: String? = null,
     val downloadConfigClass: String? = null,
+    val danmakuEntranceClass: String? = null,
+    val videoInfoHeaderClass: String? = null,
+    val fullscreenEnterMethod: String? = null,
+    val fullscreenDataField: String? = null,
+    val fullscreenWatchClass: String? = null,
+    val progressBar: String? = null,
+    val toolbarShowMethod: String? = null,
+    val oledApplyMethod: String? = null,
+    val downloadLimitFields: List<String>? = null,
+    val qualityHelperClass: String? = null,
+    val qualityToastField: String? = null,
+    val qualitySpinnerField: String? = null,
+    val qualityTextField: String? = null,
+    val playTipTextField: String? = null,
+    val playTipShowMethod: String? = null,
+    val playTipHideMethod: String? = null,
+    val shortCleanManagerMethod: String? = null,
+    val autoplayPlayer: String? = null,
+    val rightBindingMethods: List<String>? = null,
     val missed: Set<String> = emptySet(),
 )
 
@@ -144,6 +164,25 @@ internal fun TargetOverride.merge(base: TargetOverride): TargetOverride = Target
     speedControllerCommitMethod = base.speedControllerCommitMethod ?: speedControllerCommitMethod,
     speedLayoutTextMethod = base.speedLayoutTextMethod ?: speedLayoutTextMethod,
     downloadConfigClass = base.downloadConfigClass ?: downloadConfigClass,
+    danmakuEntranceClass = base.danmakuEntranceClass ?: danmakuEntranceClass,
+    videoInfoHeaderClass = base.videoInfoHeaderClass ?: videoInfoHeaderClass,
+    fullscreenEnterMethod = base.fullscreenEnterMethod ?: fullscreenEnterMethod,
+    fullscreenDataField = base.fullscreenDataField ?: fullscreenDataField,
+    fullscreenWatchClass = base.fullscreenWatchClass ?: fullscreenWatchClass,
+    progressBar = base.progressBar ?: progressBar,
+    toolbarShowMethod = base.toolbarShowMethod ?: toolbarShowMethod,
+    oledApplyMethod = base.oledApplyMethod ?: oledApplyMethod,
+    downloadLimitFields = base.downloadLimitFields ?: downloadLimitFields,
+    qualityHelperClass = base.qualityHelperClass ?: qualityHelperClass,
+    qualityToastField = base.qualityToastField ?: qualityToastField,
+    qualitySpinnerField = base.qualitySpinnerField ?: qualitySpinnerField,
+    qualityTextField = base.qualityTextField ?: qualityTextField,
+    playTipTextField = base.playTipTextField ?: playTipTextField,
+    playTipShowMethod = base.playTipShowMethod ?: playTipShowMethod,
+    playTipHideMethod = base.playTipHideMethod ?: playTipHideMethod,
+    shortCleanManagerMethod = base.shortCleanManagerMethod ?: shortCleanManagerMethod,
+    autoplayPlayer = base.autoplayPlayer ?: autoplayPlayer,
+    rightBindingMethods = base.rightBindingMethods ?: rightBindingMethods,
     missed = missed + base.missed,
 )
 
@@ -212,6 +251,25 @@ internal val TARGET_FIELDS = listOf(
     "speedControllerCommitMethod",
     "speedLayoutTextMethod",
     "downloadConfigClass",
+    "danmakuEntranceClass",
+    "videoInfoHeaderClass",
+    "fullscreenEnterMethod",
+    "fullscreenDataField",
+    "fullscreenWatchClass",
+    "progressBar",
+    "toolbarShowMethod",
+    "oledApplyMethod",
+    "downloadLimitFields",
+    "qualityHelperClass",
+    "qualityToastField",
+    "qualitySpinnerField",
+    "qualityTextField",
+    "playTipTextField",
+    "playTipShowMethod",
+    "playTipHideMethod",
+    "shortCleanManagerMethod",
+    "autoplayPlayer",
+    "rightBindingMethods",
 )
 
 internal val TARGET_LIST_FIELDS = setOf(
@@ -219,6 +277,8 @@ internal val TARGET_LIST_FIELDS = setOf(
     "doubleTapHandlers",
     "kmpAcctService",
     "seriesLayoutFields",
+    "downloadLimitFields",
+    "rightBindingMethods",
 )
 
 internal val KEY_TO_FIELD = mapOf(
@@ -279,6 +339,32 @@ internal val KEY_TO_FIELD = mapOf(
     "speedControllerCommitMethod" to "speedControllerCommitMethod",
     "speedLayoutTextMethod" to "speedLayoutTextMethod",
     "downloadConfigClass" to "downloadConfigClass",
+    "danmakuEntranceClass" to "danmakuEntranceClass",
+    "videoInfoHeaderClass" to "videoInfoHeaderClass",
+    "fullscreenEnterMethod" to "fullscreenEnterMethod",
+    "shortNativeClearField" to "shortNativeClearField",
+    "shortCleanManagerField" to "shortCleanManagerField",
+    "shortMultiSpeedFlagField" to "shortMultiSpeedFlagField",
+    "resolutionModelMethods" to "resolutionModelMethods",
+    "rightContainerField" to "rightContainerField",
+    "qualityNoticeViewField" to "qualityNoticeViewField",
+    "speedControllerSourceField" to "speedControllerSourceField",
+    "fullscreenDataField" to "fullscreenDataField",
+    "fullscreenWatchClass" to "fullscreenWatchClass",
+    "progressBar" to "progressBar",
+    "toolbarShowMethod" to "toolbarShowMethod",
+    "oledApplyMethod" to "oledApplyMethod",
+    "downloadLimitFields" to "downloadLimitFields",
+    "qualityHelperClass" to "qualityHelperClass",
+    "qualityToastField" to "qualityToastField",
+    "qualitySpinnerField" to "qualitySpinnerField",
+    "qualityTextField" to "qualityTextField",
+    "playTipTextField" to "playTipTextField",
+    "playTipShowMethod" to "playTipShowMethod",
+    "playTipHideMethod" to "playTipHideMethod",
+    "shortCleanManagerMethod" to "shortCleanManagerMethod",
+    "autoplayPlayer" to "autoplayPlayer",
+    "rightBindingMethods" to "rightBindingMethods",
 )
 
 @OptIn(DexKitExperimentalApi::class)
@@ -286,6 +372,7 @@ internal class DexTargetProbes(
     private val bridge: DexKitCacheBridge.RecyclableBridge,
     private val classLoader: ClassLoader,
     private val appTag: String,
+    private val context: android.content.Context,
     private val onStage: (String, String) -> Unit = { _, _ -> },
     private val onStep: () -> Unit = {},
 ) {
@@ -300,23 +387,43 @@ internal class DexTargetProbes(
         runCatching {
             bridge.getClassesOrEmpty(keyOf("$key:global")) { q -> build(q) }
                 .forEach { out.add(it.className) }
+        }.recoverCatching { error ->
+            LogUtil.warn("DEX类缓存查询异常，改为直接查询 | $key | ${error.javaClass.simpleName}")
+            bridge.withBridge { dex ->
+                dex.findClass(org.luckypray.dexkit.query.FindClass().apply { build(this) }).forEach { out.add(it.name) }
+            }
         }.onFailure {
             LogUtil.warn("DEX查询失败 | $key | ${it.javaClass.simpleName}: ${it.message}")
         }
         return out.toList()
     }
 
-    private fun methods(key: String, build: org.luckypray.dexkit.query.FindMethod.() -> Unit) =
-        runCatching {
-            val scoped = bridge.getMethodsOrEmpty(keyOf("$key:scoped")) { q ->
-                q.searchPackages("com.dragon.read")
-                build(q)
-            }
-            val global = bridge.getMethodsOrEmpty(keyOf("$key:global")) { q -> build(q) }
-            (scoped + global).distinctBy { it.methodSign }
-        }.onFailure {
-            LogUtil.warn("DEX查询失败 | $key | ${it.javaClass.simpleName}: ${it.message}")
-        }.getOrDefault(emptyList())
+    private fun methods(key: String, build: org.luckypray.dexkit.query.FindMethod.() -> Unit): List<DexMethod> {
+        val out = LinkedHashMap<String, DexMethod>()
+        for (scoped in listOf(true, false)) {
+            val scope = if (scoped) "scoped" else "global"
+            val hits = runCatching {
+                bridge.getMethodsOrEmpty(keyOf("$key:$scope")) { q ->
+                    if (scoped) q.searchPackages("com.dragon.read")
+                    build(q)
+                }
+            }.recoverCatching { error ->
+                LogUtil.warn("DEX缓存查询异常，改为直接查询 | $key:$scope | ${error.javaClass.simpleName}: ${error.message}")
+                var fresh = emptyList<DexMethod>()
+                bridge.withBridge { dex ->
+                    fresh = dex.findMethod(org.luckypray.dexkit.query.FindMethod().apply {
+                        if (scoped) searchPackages("com.dragon.read")
+                        build(this)
+                    }).map { it.toDexMethod() }
+                }
+                fresh
+            }.onFailure {
+                LogUtil.error("DEX查询失败 | $key:$scope", it)
+            }.getOrDefault(emptyList())
+            for (hit in hits) out["${hit.className}->${hit.name}${hit.methodSign}"] = hit
+        }
+        return out.values.toList()
+    }
 
     private val outcomes = ArrayList<ProbeOutcome>()
     private var holderClass: Class<*>? = null
@@ -375,6 +482,11 @@ internal class DexTargetProbes(
         step("定位选集片段") { probeSeriesFragment() }
         step("定位顶部手势区") { probeTopZoneTouch() }
         step("定位播放状态源") { probePlaybackState() }
+        step("定位弹幕及作品信息控件") { probeInfoControls() }
+        step("定位原生横屏全屏入口") { probeFullscreen() }
+        step("定位全屏观看按钮") { probeFullscreenWatch() }
+        step("定位清屏管理器") { probeCleanManager() }
+        step("定位自动播放及右侧文字绑定") { probeRemainingControls() }
         return acc
     }
 
@@ -387,8 +499,8 @@ internal class DexTargetProbes(
         }.onFailure { LogUtil.warn("DEX查询异常 | ${it.javaClass.simpleName}: ${it.message}") }.getOrDefault(emptyList())
         val names = direct.map { it.className }
         val loaded = boot(names).filter { ProfileInspector.isConcrete(it) }
-            .filter { it.superclass != null && it.superclass != Any::class.java }
-            .maxByOrNull { ProfileInspector.fields(it).size }
+            .filter { it.simpleName == "SingleVideoHolder" && it.superclass != null && it.superclass != Any::class.java }
+            .singleOrNull()
         if (loaded == null) {
             record("holder", ProbeState.MISS, "结构候选=${names.size}")
             return TargetOverride()
@@ -408,7 +520,7 @@ internal class DexTargetProbes(
     private fun probeHolderBaseMethods(): TargetOverride {
         val base = holderBaseClass ?: return TargetOverride()
         var out = TargetOverride()
-        val slots = DexStructuralResolver.resolve(bridge, classLoader, holderClass?.name, base.name)
+        val slots = DexStructuralResolver.resolve(bridge, classLoader, holderClass?.name, base.name, appTag)
         out = if (slots.controlsMethod != null) {
             record("shortControlsMethod", ProbeState.HIT, slots.controlsMethod)
             out.copy(shortControlsMethod = slots.controlsMethod)
@@ -426,10 +538,7 @@ internal class DexTargetProbes(
             val anchored = maskCandidates.filter { name ->
                 usesStringDirect(base, name, "changeMaskViewBg")
             }
-            (anchored.ifEmpty { maskCandidates }).maxByOrNull { name ->
-                val m = declaredMethods(base).firstOrNull { it.name == name } ?: return@maxByOrNull -1
-                maskViewFields(m).size
-            }
+            anchored.singleOrNull() ?: slots.maskMethod?.takeIf { it in maskCandidates }
         } else {
             slots.maskMethod
         }
@@ -550,6 +659,8 @@ internal class DexTargetProbes(
                         matcher(org.luckypray.dexkit.query.matchers.MethodMatcher().apply {
                             declaredClass(method.declaringClass.name, StringMatchType.Equals, false)
                             name(method.name, StringMatchType.Equals, false)
+                            paramTypes(*method.parameterTypes)
+                            returnType(method.returnType)
                         })
                     }).firstOrNull()?.usingFields
                         ?.map { it.field.typeName }
@@ -569,6 +680,8 @@ internal class DexTargetProbes(
                         matcher(org.luckypray.dexkit.query.matchers.MethodMatcher().apply {
                             declaredClass(method.declaringClass.name, StringMatchType.Equals, false)
                             name(method.name, StringMatchType.Equals, false)
+                            paramTypes(*method.parameterTypes)
+                            returnType(method.returnType)
                         })
                     }
                     found = dex.findMethod(query).firstOrNull()?.usingFields
@@ -586,9 +699,9 @@ internal class DexTargetProbes(
         val names = maskViewFields(method).distinct()
         if (names.size == 1) return names.first()
         if (names.size > 1) {
-            val ranked = names.mapNotNull { name -> owner.declaredFields.firstOrNull { it.name == name } }
-                .sortedByDescending { if (java.lang.reflect.Modifier.isFinal(it.modifiers)) 0 else 1 }
-            if (ranked.isNotEmpty()) return ranked.first().name
+            val mutable = names.mapNotNull { name -> owner.declaredFields.firstOrNull { it.name == name } }
+                .filter { !java.lang.reflect.Modifier.isFinal(it.modifiers) }
+            mutable.singleOrNull()?.let { return it.name }
         }
         return pickText(methodName, owner)
     }
@@ -604,6 +717,8 @@ internal class DexTargetProbes(
                         matcher(org.luckypray.dexkit.query.matchers.MethodMatcher().apply {
                             declaredClass(method.declaringClass.name, StringMatchType.Equals, false)
                             name(method.name, StringMatchType.Equals, false)
+                            paramTypes(*method.parameterTypes)
+                            returnType(method.returnType)
                         })
                     }
                     val hit = dex.findMethod(query).firstOrNull()
@@ -720,7 +835,7 @@ internal class DexTargetProbes(
                 }
             }
         }.onFailure { LogUtil.warn("DEX查询异常 | ${it.javaClass.simpleName}: ${it.message}") }.getOrDefault(emptyList()).map { it.className }
-        val loaded = boot(classNames).firstOrNull { c ->
+        val loaded = boot(classNames).singleOrNull { c ->
             ProfileInspector.fields(c).any { it.type.name == "com.dragon.read.component.shortvideo.api.controller.PlaybackSpeedChangeSource" }
         }
         if (loaded == null) {
@@ -799,9 +914,9 @@ internal class DexTargetProbes(
             record("speedControllerMediaKeyMethod", ProbeState.MISS, "候选=$media")
             out
         }
-        val sourceField = ProfileInspector.fields(loaded).firstOrNull {
+        val sourceField = ProfileInspector.fields(loaded).filter {
             it.type.name == "com.dragon.read.component.shortvideo.api.controller.PlaybackSpeedChangeSource"
-        }?.name
+        }.singleOrNull()?.name
         out = if (sourceField != null) {
             record("speedControllerSourceField", ProbeState.HIT, sourceField)
             out.copy(speedControllerSourceField = sourceField)
@@ -809,35 +924,23 @@ internal class DexTargetProbes(
             record("speedControllerSourceField", ProbeState.MISS, "无 source 字段")
             out
         }
-        val sourceType = runCatching {
-            Class.forName("com.dragon.read.component.shortvideo.api.controller.PlaybackSpeedChangeSource", false, classLoader)
-        }.getOrNull()
-        if (sourceType != null) {
-            val scope = methods.filter {
-                it.parameterCount == 2 && it.parameterTypes[0] == sourceType
-            }.map { it.name }.distinct()
-            val scopePicked = if (scope.size == 1) scope.first() else scope.firstOrNull { name ->
-                val m = methods.first { it.name == name }
-                !ProfileInspector.declaredMethods(loaded).any { it.name == name && it.parameterTypes[0] == Integer.TYPE }
-            }
-            out = if (scopePicked != null) {
-                val state = if (scope.size > 1) ProbeState.AMBIGUOUS else ProbeState.HIT
-                record("speedControllerScopeMethod", state, if (scope.size > 1) "$scopePicked | 候选=$scope" else scopePicked)
-                out.copy(speedControllerScopeMethod = scopePicked)
-            } else {
-                record("speedControllerScopeMethod", ProbeState.MISS, "候选=$scope")
-                out
-            }
-            val commit = methods.filter {
-                it.parameterCount == 2 && it.parameterTypes[1] == sourceType && it.parameterTypes[0] == Integer.TYPE
-            }.map { it.name }.distinct()
-            out = if (commit.size == 1) {
-                record("speedControllerCommitMethod", ProbeState.HIT, commit.first())
-                out.copy(speedControllerCommitMethod = commit.first())
-            } else {
-                record("speedControllerCommitMethod", ProbeState.MISS, "候选=$commit")
-                out
-            }
+        val scope = methods.filter { DexMethodContracts.matches("speedControllerScopeMethod", it) }
+            .map { it.name }.distinct()
+        val scopePicked = scope.singleOrNull()
+        if (scopePicked != null) {
+            record("speedControllerScopeMethod", ProbeState.HIT, scopePicked)
+            out = out.copy(speedControllerScopeMethod = scopePicked)
+        } else {
+            record("speedControllerScopeMethod", if (scope.isEmpty()) ProbeState.MISS else ProbeState.AMBIGUOUS, "候选=$scope")
+        }
+        val commit = methods.filter { DexMethodContracts.matches("speedControllerCommitMethod", it) }
+            .map { it.name }.distinct()
+        val commitPicked = commit.singleOrNull()
+        if (commitPicked != null) {
+            record("speedControllerCommitMethod", ProbeState.HIT, commitPicked)
+            out = out.copy(speedControllerCommitMethod = commitPicked)
+        } else {
+            record("speedControllerCommitMethod", if (commit.isEmpty()) ProbeState.MISS else ProbeState.AMBIGUOUS, "候选=$commit")
         }
         return out
     }
@@ -961,8 +1064,7 @@ internal class DexTargetProbes(
         var out = TargetOverride()
         if (loaded != null) {
             val layout = ProfileInspector.allMethods(loaded).filter {
-                it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(android.view.View::class.java)) &&
-                    it.declaringClass == loaded
+                DexMethodContracts.matches("feedTabLayoutMethod", it) && it.declaringClass == loaded
             }.map { it.name }.distinct()
             out = if (layout.size == 1) {
                 record("feedTabLayoutMethod", ProbeState.HIT, layout.first())
@@ -1064,14 +1166,19 @@ internal class DexTargetProbes(
         val baseLoaded = boot(base).filter { c ->
             android.widget.RelativeLayout::class.java.isAssignableFrom(c.superclass ?: Any::class.java) &&
                 ProfileInspector.declaredMethods(c).any {
-                    it.name == "a" && it.returnType == Void.TYPE &&
+                    it.returnType == Void.TYPE && !java.lang.reflect.Modifier.isStatic(it.modifiers) &&
                         it.parameterTypes.contentEquals(arrayOf(java.lang.Boolean.TYPE))
                 } &&
                 ProfileInspector.fields(c).any { it.type.name == "com.ss.android.videoshop.layer.widget.SSSeekBar" }
         }
         out = if (baseLoaded.size == 1) {
             record("toolbarBase", ProbeState.HIT, baseLoaded.first().name)
-            out.copy(toolbarBase = baseLoaded.first().name)
+            val owner = baseLoaded.single()
+            val show = declaredMethods(owner).filter { it.returnType == Void.TYPE &&
+                !java.lang.reflect.Modifier.isStatic(it.modifiers) && it.parameterTypes.contentEquals(arrayOf(java.lang.Boolean.TYPE)) }
+            val method = show.singleOrNull()
+            record("toolbarShowMethod", if (method != null) ProbeState.HIT else ProbeState.AMBIGUOUS, "候选=${show.map { it.name }}")
+            out.copy(toolbarBase = owner.name, toolbarShowMethod = method?.name)
         } else {
             record("toolbarBase", ProbeState.MISS, "候选=${baseLoaded.map { it.name }}")
             out
@@ -1124,11 +1231,8 @@ internal class DexTargetProbes(
             }
         }
         val like = boot(likeCandidates).filter { ProfileInspector.isConcrete(it) }.singleOrNull()?.name
-        record(
-            "doubleTapHandlers",
-            ProbeState.HIT,
-            selected.joinToString(),
-        )
+        record("doubleTapHandlers", ProbeState.HIT, selected.joinToString())
+        record("doubleTapLikeView", if (like != null) ProbeState.HIT else ProbeState.MISS, like ?: "点赞动画容器未定位")
         return TargetOverride(doubleTapHandlers = selected, doubleTapLikeView = like)
     }
 
@@ -1162,7 +1266,7 @@ internal class DexTargetProbes(
         else record("kmpVipModel", ProbeState.HIT, model.name)
         return TargetOverride(
             kmpVipModel = model?.name,
-            kmpAcctService = services.ifEmpty { null },
+            kmpAcctService = services.takeIf { it.size in 1..8 },
         )
     }
 
@@ -1174,13 +1278,12 @@ internal class DexTargetProbes(
         if (impl == null) {
             record("pauseAdEntryClass", ProbeState.MISS, "SeriesPauseAdImpl 不存在")
         } else {
-            val entry = ProfileInspector.declaredMethods(impl).firstOrNull {
-                it.name == "hidePauseAd" && it.returnType == Void.TYPE && it.parameterCount == 0
-            }?.name ?: ProfileInspector.declaredMethods(impl).firstOrNull {
-                it.returnType == Void.TYPE && it.parameterCount == 0 && !java.lang.reflect.Modifier.isStatic(it.modifiers)
-            }?.name
+            val entry = ProfileInspector.declaredMethods(impl).filter {
+                it.name == "onPauseAdShow" && it.returnType == Void.TYPE && it.parameterCount == 2 &&
+                    !java.lang.reflect.Modifier.isStatic(it.modifiers)
+            }.singleOrNull()?.name
             if (entry == null) {
-                record("pauseAdEntryClass", ProbeState.MISS, "SeriesPauseAdImpl 无入口")
+                record("pauseAdEntryClass", ProbeState.MISS, "SeriesPauseAdImpl 无唯一展示入口，不拦截 hidePauseAd")
             } else {
                 record("pauseAdEntryClass", ProbeState.HIT, "${impl.name}.$entry")
                 out = out.copy(pauseAdEntryClass = impl.name, pauseAdEntryMethod = entry)
@@ -1190,30 +1293,24 @@ internal class DexTargetProbes(
     }
 
     private fun probeOled(): TargetOverride {
-        val hits = classes("oled.bright") {
+        val hits = methods("oled.apply") {
             matcher {
-                methods {
-                    add(MethodMatcher().apply {
-                        name("a", StringMatchType.Equals, false)
-                        paramTypes(java.util.List::class.java)
-                        returnType("void")
-                        usingStrings(listOf("screen_brightness"), StringMatchType.Contains, false)
-                    })
-                }
+                paramTypes(java.util.List::class.java)
+                returnType("void")
+                usingStrings(listOf("screen_brightness"), StringMatchType.Equals, false)
             }
-        }
-        val loaded = boot(hits).filter { c ->
-            c.declaredFields.size == 3 && c.declaredConstructors.any { it.parameterTypes.size == 3 }
-        }
-        var out = TargetOverride()
-        out = if (loaded.size == 1) {
-            record("oledBright", ProbeState.HIT, loaded.first().name)
-            out.copy(oledBright = loaded.first().name)
-        } else {
-            record("oledBright", ProbeState.MISS, "候选=${loaded.map { it.name }}")
-            out
-        }
-        return out
+        }.mapNotNull { hit ->
+            val type = ProfileInspector.load(hit.className, classLoader) ?: return@mapNotNull null
+            val method = declaredMethods(type).singleOrNull {
+                it.name == hit.name && it.parameterTypes.contentEquals(arrayOf(java.util.List::class.java)) &&
+                    it.returnType == Void.TYPE && !java.lang.reflect.Modifier.isStatic(it.modifiers)
+            }
+            method?.takeIf { type.declaredFields.size == 3 && type.declaredConstructors.any { ctor -> ctor.parameterCount == 3 } }
+        }.distinctBy { it.toGenericString() }
+        val method = hits.singleOrNull()
+        record("oledBright", if (method != null) ProbeState.HIT else if (hits.isEmpty()) ProbeState.MISS else ProbeState.AMBIGUOUS, "候选=$hits")
+        record("oledApplyMethod", if (method != null) ProbeState.HIT else ProbeState.MISS, method?.name ?: "亮度动作入口未定位")
+        return TargetOverride(oledBright = method?.declaringClass?.name, oledApplyMethod = method?.name)
     }
 
     private fun probeQuality(): TargetOverride {
@@ -1221,27 +1318,40 @@ internal class DexTargetProbes(
             matcher {
                 returnType("void")
                 paramTypes(String::class.java, String::class.java, Integer.TYPE, Integer.TYPE)
+                usingStrings(listOf("showDefinitionFinishToast"), StringMatchType.Equals, false)
             }
         }.map { it.className }.distinct()
-        val capsuleLoaded = boot(capsule).mapNotNull { inner -> inner.enclosingClass }.distinct().filter { c ->
-            c.declaredFields.size == 5 &&
-                ProfileInspector.fields(c).any { it.type == android.widget.TextView::class.java } &&
-                ProfileInspector.fields(c).any { it.type == android.view.View::class.java }
+        val capsuleLoaded = boot(capsule).mapNotNull { inner ->
+            inner.enclosingClass ?: inner.name.substringBeforeLast('$', "").takeIf { it.isNotBlank() }
+                ?.let { ProfileInspector.load(it, classLoader) }
+        }.distinct().filter { c ->
+            val fields = c.declaredFields.filter { java.lang.reflect.Modifier.isStatic(it.modifiers) }
+            fields.count { android.widget.Toast::class.java.isAssignableFrom(it.type) } == 1 &&
+                fields.count { it.type == android.view.View::class.java } == 1 &&
+                fields.count { it.type == android.widget.TextView::class.java } == 1
         }
         var out = TargetOverride()
         out = if (capsuleLoaded.size == 1) {
             val cls = capsuleLoaded.first()
             record("qualityCapsule", ProbeState.HIT, cls.name)
-            out.copy(qualityCapsule = cls.name)
+            val fields = cls.declaredFields.filter { java.lang.reflect.Modifier.isStatic(it.modifiers) }
+            record("qualityToastField", ProbeState.HIT, fields.single { android.widget.Toast::class.java.isAssignableFrom(it.type) }.name)
+            record("qualitySpinnerField", ProbeState.HIT, fields.single { it.type == android.view.View::class.java }.name)
+            record("qualityTextField", ProbeState.HIT, fields.single { it.type == android.widget.TextView::class.java }.name)
+            out.copy(qualityCapsule = cls.name,
+                qualityToastField = fields.single { android.widget.Toast::class.java.isAssignableFrom(it.type) }.name,
+                qualitySpinnerField = fields.single { it.type == android.view.View::class.java }.name,
+                qualityTextField = fields.single { it.type == android.widget.TextView::class.java }.name)
         } else {
             record("qualityCapsule", ProbeState.MISS, "候选=${capsuleLoaded.map { it.name }}")
             out
         }
         val finish = out.qualityCapsule?.let { name ->
             val cls = ProfileInspector.load(name, classLoader) ?: return@let null
-            val inner = ProfileInspector.load(name.removeSuffix(";") + "\$a;", classLoader)
-                ?: ProfileInspector.load(cls.name + "\$a", classLoader)
-            val target = inner ?: return@let null
+            val helpers = capsule.mapNotNull { ProfileInspector.load(it, classLoader) }.filter { it.enclosingClass == cls }
+            val target = helpers.singleOrNull() ?: return@let null
+            out = out.copy(qualityHelperClass = target.name)
+            record("qualityHelperClass", ProbeState.HIT, target.name)
             val hits = declaredMethods(target).filter { m ->
                 m.returnType == Void.TYPE && m.parameterTypes.contentEquals(
                     arrayOf(String::class.java, String::class.java, Integer.TYPE, Integer.TYPE),
@@ -1256,25 +1366,19 @@ internal class DexTargetProbes(
             record("qualityCapsuleFinishMethod", ProbeState.MISS, "完成提示方法未定位")
             out
         }
-        val toast = classes("quality.toast") {
-            matcher {
-                methods {
-                    add(MethodMatcher().apply {
-                        name("setDuration", StringMatchType.Equals, false)
-                        paramTypes(Integer.TYPE)
-                        returnType("void")
-                    })
-                }
-            }
-        }
         val capsuleOwner = out.qualityCapsule?.let { ProfileInspector.load(it, classLoader) }
-        val fromCapsule = capsuleOwner?.declaredFields
-            ?.firstOrNull { it.name == "b" && android.widget.Toast::class.java.isAssignableFrom(it.type) }?.type?.name
-        val toastLoaded = boot(toast).filter { c ->
-            android.widget.Toast::class.java.isAssignableFrom(c.superclass ?: Any::class.java) &&
-                ProfileInspector.declaredMethods(c).any { it.name == "cancel" } &&
-                ProfileInspector.declaredMethods(c).any { it.name == "show" } &&
-                (fromCapsule == null || c.name == fromCapsule)
+        val toastLoaded = capsuleOwner?.declaredFields.orEmpty().filter {
+            it.name == out.qualityToastField && java.lang.reflect.Modifier.isStatic(it.modifiers) &&
+                android.widget.Toast::class.java.isAssignableFrom(it.type)
+        }.map { it.type }.distinct().filter { c ->
+            ProfileInspector.declaredMethods(c).any {
+                it.name == "cancel" && it.returnType == Void.TYPE && it.parameterCount == 0
+            } && ProfileInspector.declaredMethods(c).any {
+                it.name == "show" && it.returnType == Void.TYPE && it.parameterCount == 0
+            } && ProfileInspector.declaredMethods(c).any {
+                it.name == "setDuration" && it.returnType == Void.TYPE &&
+                    it.parameterTypes.contentEquals(arrayOf(Integer.TYPE))
+            }
         }
         out = if (toastLoaded.size == 1) {
             record("qualityToast", ProbeState.HIT, toastLoaded.first().name)
@@ -1311,12 +1415,12 @@ internal class DexTargetProbes(
                         it.parameterTypes.all { p -> p.name == "com.ss.ttvideoengine.Resolution" }
                 } &&
                 ProfileInspector.fields(c).any { android.view.View::class.java.isAssignableFrom(it.type) }
-        }.sortedBy { ProfileInspector.declaredMethods(it).size }
-        out = if (noticeLoaded.isNotEmpty()) {
-            val cls = noticeLoaded.first()
-            val viewField = ProfileInspector.fields(cls).firstOrNull {
+        }.distinctBy { it.name }
+        out = if (noticeLoaded.size == 1) {
+            val cls = noticeLoaded.single()
+            val viewField = ProfileInspector.fields(cls).filter {
                 android.view.View::class.java.isAssignableFrom(it.type)
-            }?.name
+            }.singleOrNull()?.name
             val resMethod = ProfileInspector.declaredMethods(cls).filter {
                 it.returnType == Void.TYPE && it.parameterTypes.size == 2 &&
                     it.parameterTypes.all { p -> p.name == "com.ss.ttvideoengine.Resolution" }
@@ -1327,6 +1431,7 @@ internal class DexTargetProbes(
                 )
             }.map { it.name }.distinct()
             record("qualityNoticeClass", ProbeState.HIT, "${cls.name} | viewField=$viewField")
+            record("qualityNoticeViewField", if (viewField != null) ProbeState.HIT else ProbeState.MISS, viewField ?: "无 View 字段")
             out.copy(
                 qualityNoticeClass = cls.name,
                 qualityNoticeViewField = viewField,
@@ -1335,6 +1440,7 @@ internal class DexTargetProbes(
             )
         } else {
             record("qualityNoticeClass", ProbeState.MISS, "候选=${noticeLoaded.map { it.name }}")
+            record("qualityNoticeViewField", ProbeState.MISS, "缺少画质提示类")
             out
         }
         out = if (out.qualityNoticeResolutionMethod != null) {
@@ -1363,19 +1469,23 @@ internal class DexTargetProbes(
             }
         }
         val playTipLoaded = boot(playTip).filter { c ->
-            val methods = ProfileInspector.declaredMethods(c)
-            android.widget.FrameLayout::class.java.isAssignableFrom(c.superclass ?: Any::class.java) &&
-                c.declaredFields.size == 3 &&
-                c.declaredFields.count { it.type == android.animation.Animator::class.java } == 2 &&
-                c.declaredFields.any { it.type == android.widget.TextView::class.java } &&
-                methods.any { it.name == "a" && it.parameterCount == 0 && it.returnType == Void.TYPE } &&
-                methods.any {
-                    it.parameterCount == 1 && CharSequence::class.java.isAssignableFrom(it.parameterTypes[0])
-                }
+            android.widget.FrameLayout::class.java.isAssignableFrom(c) &&
+                c.declaredFields.count { android.animation.Animator::class.java.isAssignableFrom(it.type) } == 2 &&
+                c.declaredFields.count { android.widget.TextView::class.java.isAssignableFrom(it.type) } == 1 &&
+                declaredMethods(c).any { it.parameterCount == 0 && it.returnType == Void.TYPE && callsCallee(it, "getDismissAnimator") } &&
+                declaredMethods(c).count { it.returnType == Void.TYPE &&
+                    it.parameterTypes.contentEquals(arrayOf(CharSequence::class.java)) } == 1
         }
         out = if (playTipLoaded.size == 1) {
             record("playTipView", ProbeState.HIT, playTipLoaded.first().name)
-            out.copy(playTipView = playTipLoaded.first().name)
+            val type = playTipLoaded.single()
+            val text = type.declaredFields.single { android.widget.TextView::class.java.isAssignableFrom(it.type) }
+            val show = declaredMethods(type).single { it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(CharSequence::class.java)) }
+            val hide = declaredMethods(type).filter { it.parameterCount == 0 && it.returnType == Void.TYPE && callsCallee(it, "getDismissAnimator") }.singleOrNull()
+            record("playTipTextField", ProbeState.HIT, text.name)
+            record("playTipShowMethod", ProbeState.HIT, show.name)
+            record("playTipHideMethod", if (hide != null) ProbeState.HIT else ProbeState.AMBIGUOUS, hide?.name ?: "隐藏入口不唯一")
+            out.copy(playTipView = type.name, playTipTextField = text.name, playTipShowMethod = show.name, playTipHideMethod = hide?.name)
         } else {
             record("playTipView", ProbeState.MISS, "候选=${playTipLoaded.map { it.name }}")
             out
@@ -1398,22 +1508,197 @@ internal class DexTargetProbes(
         return out
     }
 
-    private fun probeProgressBar(): TargetOverride {
-        val hits = classes("progressAlt.classes") {
+    private fun probeRemainingControls(): TargetOverride {
+        val autoplay = classes("autoplay.player") {
+            searchPackages("com.dragon.read.component.shortvideo.impl.autoplay")
             matcher {
                 methods {
-                    add(MethodMatcher().apply { name("getSeekBarLoadingLottieView", StringMatchType.Equals, false) })
+                    add(MethodMatcher().apply { name("setSpeed"); paramTypes(java.lang.Float.TYPE); returnType("void") })
+                    add(MethodMatcher().apply { name("getTTVideoEngine"); paramTypes(); returnType("com.ss.ttvideoengine.TTVideoEngine") })
                 }
             }
+        }.let(::boot).filter { ProfileInspector.isConcrete(it) && android.view.View::class.java.isAssignableFrom(it) }
+        val auto = autoplay.singleOrNull()
+        record("autoplayPlayer", if (auto != null) ProbeState.HIT else if (autoplay.isEmpty()) ProbeState.MISS else ProbeState.AMBIGUOUS,
+            "候选=${autoplay.map { it.name }}")
+        val widgets = classes("rightCaption.widgets") {
+            matcher {
+                methods {
+                    add(MethodMatcher().apply { name("getOnClick"); paramTypes() })
+                    add(MethodMatcher().apply { name("getView"); paramTypes(); returnType(android.view.View::class.java) })
+                    add(MethodMatcher().apply { name("release"); paramTypes(); returnType("void") })
+                }
+            }
+        }.let(::boot).filter { android.view.View::class.java.isAssignableFrom(it) && ProfileInspector.isConcrete(it) }
+        fun bindingShape(method: java.lang.reflect.Method): Boolean {
+            val arg = method.parameterTypes.singleOrNull() ?: return false
+            return method.returnType == Void.TYPE && !java.lang.reflect.Modifier.isStatic(method.modifiers) &&
+                arg.isInterface && declaredMethods(arg).isEmpty() && !arg.name.startsWith("android.") &&
+                !arg.name.startsWith("java.") && !arg.name.startsWith("kotlin.")
         }
-        val loaded = boot(hits).filter { ProfileInspector.isConcrete(it) }
-        return if (loaded.size == 1) {
-            record("progressBarAlt", ProbeState.HIT, loaded.first().name)
-            TargetOverride(progressBarAlt = loaded.first().name)
+        val bindingTypes = widgets.flatMap { declaredMethods(it) }.filter { bindingShape(it) && callsCallee(it, "setVisibility") }
+            .map { it.parameterTypes.single() }.distinct()
+        val bindingType = bindingTypes.singleOrNull()
+        val entries = widgets.mapNotNull { type ->
+            val all = declaredMethods(type)
+            val role = when {
+                type.name.contains(".ssbiz.like.ui.") -> "LIKE"
+                type.name.contains(".ssbiz.collect.ui.") -> "FAVORITE"
+                all.any { it.name == "getOnGuideFinished" } -> "COMMENT"
+                all.any { it.name == "getLongPressDetector" } -> "SHARE"
+                else -> return@mapNotNull null
+            }
+            val bind = all.filter { bindingShape(it) && it.parameterTypes.single() == bindingType }.singleOrNull() ?: return@mapNotNull null
+            role to "$role|${type.name}|${bind.name}|${bind.parameterTypes.single().name}"
+        }.distinct()
+        val roles = entries.map { it.first }.toSet()
+        val complete = roles == setOf("LIKE", "FAVORITE", "COMMENT", "SHARE")
+        val bindings = entries.map { it.second }.sorted()
+        val cn = appTag.contains(":${TargetNames.CN_PACKAGE}:")
+        record("rightBindingMethods", if (cn && complete) ProbeState.HIT else if (!cn || entries.isEmpty()) ProbeState.MISS else ProbeState.AMBIGUOUS,
+            if (cn) "绑定=$bindings | bindingType=${bindingType?.name}" else "国际版保留原生绑定，不安装国版文字恢复 Hook")
+        return TargetOverride(autoplayPlayer = auto?.name, rightBindingMethods = bindings.takeIf { cn && complete })
+    }
+
+    private fun probeCleanManager(): TargetOverride {
+        val holder = holderClass ?: return TargetOverride()
+        val toggles = methods("cleanManager.toggle") {
+            matcher { usingStrings(listOf("clear_screen_on", "clear_screen_off"), StringMatchType.Equals, false) }
+        }
+        val owners = toggles.map { it.className }.toSet()
+        val fields = ProfileInspector.fields(holder).filter { field ->
+            !java.lang.reflect.Modifier.isStatic(field.modifiers) && !field.type.isPrimitive &&
+                ProfileInspector.fields(field.type).any { java.util.Set::class.java.isAssignableFrom(it.type) } &&
+                declaredMethods(field.type).count { it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(java.lang.Boolean.TYPE)) } == 1
+        }.filter { field ->
+            val owner = ProfileInspector.fields(holder).firstOrNull { it.name == field.name } ?: return@filter false
+            toggles.any { dex ->
+                val cls = ProfileInspector.load(dex.className, classLoader) ?: return@any false
+                if (!cls.isAssignableFrom(holder)) return@any false
+                declaredMethods(cls).filter { it.name == dex.name }.any { owner.name in fieldNamesUsedBy(it) }
+            }
+        }
+        val field = fields.singleOrNull()
+        val method = field?.type?.let(::declaredMethods)?.singleOrNull { it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(java.lang.Boolean.TYPE)) }
+        record("shortCleanManagerField", if (field != null) ProbeState.HIT else if (fields.isEmpty()) ProbeState.MISS else ProbeState.AMBIGUOUS, "候选=${fields.map { it.name }} | owners=$owners")
+        record("shortCleanManagerMethod", if (method != null) ProbeState.HIT else ProbeState.MISS, method?.name ?: "清屏退出入口未定位")
+        return TargetOverride(shortCleanManagerField = field?.name, shortCleanManagerMethod = method?.name)
+    }
+
+    private fun probeFullscreen(): TargetOverride {
+        val candidates = methods("fullscreenEnter.strings") {
+            matcher {
+                usingStrings(listOf("transformToLand scrollState:"), StringMatchType.Equals, false)
+            }
+        }.mapNotNull { dex ->
+            val owner = ProfileInspector.load(dex.className, classLoader) ?: return@mapNotNull null
+            declaredMethods(owner).singleOrNull {
+                it.name == dex.name && AutoFullscreenContract.isEnterMethod(it)
+            }
+        }.distinctBy { it.toGenericString() }
+        val entry = candidates.singleOrNull()?.takeIf { method ->
+            adapterClass?.let { method.declaringClass == it || method.declaringClass.isAssignableFrom(it) } == true
+        }
+        record("fullscreenEnterMethod", if (entry != null) ProbeState.HIT else if (candidates.isEmpty()) ProbeState.MISS else ProbeState.AMBIGUOUS,
+            "候选=${candidates.map { it.toGenericString() }}")
+        val holder = holderClass
+        val dataFields = holder?.let(ProfileInspector::fields).orEmpty().filter {
+            !java.lang.reflect.Modifier.isStatic(it.modifiers) && it.type.name == AutoFullscreenContract.DATA_CLASS
+        }
+        val data = dataFields.singleOrNull()
+        record("fullscreenDataField", if (data != null) ProbeState.HIT else if (dataFields.isEmpty()) ProbeState.MISS else ProbeState.AMBIGUOUS,
+            "候选=${dataFields.map { it.name }}")
+        return TargetOverride(
+            fullscreenEnterMethod = entry?.name,
+            fullscreenDataField = data?.name,
+        )
+    }
+
+    private fun probeInfoControls(): TargetOverride {
+        fun findView(key: String, simpleName: String): String? {
+            val hits = classes("$key.classes") {
+                matcher { className(simpleName, StringMatchType.Contains, false) }
+            }
+            val loaded = boot(hits).filter {
+                ProfileInspector.isConcrete(it) && android.view.ViewGroup::class.java.isAssignableFrom(it) &&
+                    it.simpleName == simpleName
+            }
+            if (loaded.size == 1) {
+                record(key, ProbeState.HIT, loaded.first().name)
+                return loaded.first().name
+            }
+            record(key, if (loaded.isEmpty()) ProbeState.MISS else ProbeState.AMBIGUOUS, "候选=${loaded.map { it.name }}")
+            return null
+        }
+        val danmakuCandidates = classes("danmakuEntranceClass.strings") {
+            matcher {
+                usingStrings(listOf("updateDanmakuEntranceState, off state", "click_danmu_button"), StringMatchType.Equals, false)
+            }
+        }
+        val danmakuViews = boot(danmakuCandidates).filter {
+            ProfileInspector.isConcrete(it) && android.view.ViewGroup::class.java.isAssignableFrom(it)
+        }
+        val danmaku = if (danmakuViews.size == 1) {
+            danmakuViews.single().name.also {
+                record("danmakuEntranceClass", ProbeState.HIT, "字符串及视图结构命中=$it")
+            }
         } else {
-            record("progressBarAlt", ProbeState.MISS, "候选=${loaded.map { it.name }}")
-            TargetOverride()
+            findView("danmakuEntranceClass", "PublishDanmakuEntranceView")
         }
+        return TargetOverride(
+            danmakuEntranceClass = danmaku,
+            videoInfoHeaderClass = findView("videoInfoHeaderClass", "ShortSeriesInfoHeaderView"),
+        )
+    }
+
+    private fun probeFullscreenWatch(): TargetOverride {
+        val layoutIds = listOf("full_screen_action_button", "full_screen_action_button_v2", "full_screen_action_button_v3")
+            .map { context.resources.getIdentifier(it, "layout", context.packageName) }
+            .filter { it != 0 }
+            .distinct()
+        val ownersByLayout = layoutIds.map { layoutId ->
+            methods("fullscreenWatch.layout.$layoutId") {
+                matcher {
+                    name("<init>", StringMatchType.Equals, false)
+                    paramTypes(android.content.Context::class.java)
+                    returnType("void")
+                    usingNumbers(layoutId)
+                }
+            }.mapNotNull { dex ->
+                val owner = ProfileInspector.load(dex.className, classLoader) ?: return@mapNotNull null
+                if (!android.widget.LinearLayout::class.java.isAssignableFrom(owner)) return@mapNotNull null
+                if (owner.declaredConstructors.none {
+                        it.parameterTypes.map { parameter -> parameter.name } == listOf("android.content.Context")
+                    }) return@mapNotNull null
+                owner.name
+            }.toSet()
+        }
+        val candidates = ownersByLayout.drop(1).fold(ownersByLayout.firstOrNull().orEmpty()) { current, next -> current intersect next }
+        val target = candidates.singleOrNull()
+        record("fullscreenWatchClass", if (target != null) ProbeState.HIT else if (candidates.isEmpty()) ProbeState.MISS else ProbeState.AMBIGUOUS,
+            "layouts=$layoutIds | owners=$ownersByLayout | candidates=$candidates")
+        return TargetOverride(fullscreenWatchClass = target)
+    }
+
+    private fun probeProgressBar(): TargetOverride {
+        val primary = classes("progress.primary") {
+            matcher { className("SSSeekBarFixed", StringMatchType.Contains, false) }
+        }.let(::boot).filter {
+            ProfileInspector.isConcrete(it) && android.view.View::class.java.isAssignableFrom(it) && it.simpleName == "SSSeekBarFixed" && it.name.startsWith("com.dragon.read.component.seriessdk.ui.progressbarlayer.")
+        }
+        val main = primary.singleOrNull()
+        record("progressBar", if (main != null) ProbeState.HIT else if (primary.isEmpty()) ProbeState.MISS else ProbeState.AMBIGUOUS,
+            "候选=${primary.map { it.name }}")
+        val hits = classes("progressAlt.classes") {
+            matcher {
+                methods { add(MethodMatcher().apply { name("getSeekBarLoadingLottieView", StringMatchType.Equals, false) }) }
+            }
+        }
+        val loaded = boot(hits).filter { ProfileInspector.isConcrete(it) && android.view.ViewGroup::class.java.isAssignableFrom(it) }
+        val alternate = loaded.singleOrNull()
+        record("progressBarAlt", if (alternate != null) ProbeState.HIT else if (loaded.isEmpty()) ProbeState.MISS else ProbeState.AMBIGUOUS,
+            "候选=${loaded.map { it.name }}")
+        return TargetOverride(progressBar = main?.name, progressBarAlt = alternate?.name)
     }
 
     private fun probeSpeedLayout(): TargetOverride {
@@ -1449,23 +1734,30 @@ internal class DexTargetProbes(
             current?.name
         }.distinct()
         val loaded = boot(hits).filter { c ->
-            val hasCompanion = c.declaredFields.any { it.type.name == c.name + "\$b" }
+            val companions = c.declaredFields.filter { java.lang.reflect.Modifier.isStatic(it.modifiers) && it.type.enclosingClass == c &&
+                declaredMethods(it.type).any { method -> method.name == "serializer" && method.parameterCount == 0 } }
+            val hasCompanion = companions.size == 1
             val intCount = c.declaredFields.count { it.type == Integer.TYPE }
             val hasCtor = c.declaredConstructors.any { ctor ->
                 ctor.parameterTypes.contentEquals(arrayOf(Integer.TYPE, Integer.TYPE, Integer.TYPE, Integer.TYPE))
             }
-            val companionHasSerializer = runCatching {
-                Class.forName(c.name + "\$b", false, classLoader).declaredMethods.any { it.name == "serializer" }
-            }.getOrDefault(false)
+            val companionHasSerializer = companions.size == 1
             hasCompanion && intCount == 3 && hasCtor && c.declaredFields.size == 4 && companionHasSerializer
         }
-        return if (loaded.size == 1) {
-            record("downloadConfigClass", ProbeState.HIT, loaded.first().name)
-            TargetOverride(downloadConfigClass = loaded.first().name)
-        } else {
-            record("downloadConfigClass", ProbeState.MISS, "候选=${loaded.map { it.name }}")
-            TargetOverride()
+        val cls = loaded.singleOrNull()
+        record("downloadConfigClass", if (cls != null) ProbeState.HIT else if (loaded.isEmpty()) ProbeState.MISS else ProbeState.AMBIGUOUS,
+            "候选=${loaded.map { it.name }}")
+        val fields = cls?.let { owner ->
+            runCatching {
+                val companionField = owner.declaredFields.single { java.lang.reflect.Modifier.isStatic(it.modifiers) && it.type.enclosingClass == owner &&
+                    it.type.declaredMethods.any { method -> method.name == "serializer" && method.parameterCount == 0 } }.apply { isAccessible = true }
+                val companion = companionField.get(null) ?: return@runCatching null
+                val serializer = companion.javaClass.getMethod("serializer").invoke(companion) ?: return@runCatching null
+                DownloadLimitSchema.resolve(owner, serializer)
+            }.onFailure { LogUtil.warn("下载字段序列化校验失败 | ${it.javaClass.simpleName}: ${it.message}") }.getOrNull()
         }
+        record("downloadLimitFields", if (fields != null) ProbeState.HIT else ProbeState.MISS, fields?.joinToString() ?: "序列化字段映射未验证，不修改下载对象")
+        return TargetOverride(downloadConfigClass = cls?.name, downloadLimitFields = fields)
     }
 
     private fun probeSeriesFragment(): TargetOverride {
@@ -1493,7 +1785,7 @@ internal class DexTargetProbes(
             out
         }
         val pager = ProfileInspector.allMethods(loaded).filter { m ->
-            m.parameterCount == 0 && m.returnType.name == "com.dragon.read.component.shortvideo.impl.v2.view.adapter.a"
+            m.parameterCount == 0 && adapterClass?.let { it.isAssignableFrom(m.returnType) } == true
         }.map { it.name }.distinct()
         out = if (pager.size == 1) {
             record("seriesPagerGetter", ProbeState.HIT, pager.first())
@@ -1611,14 +1903,18 @@ internal class DexTargetProbes(
         }
         val pool = withRightView.ifEmpty { loaded }
         var out = TargetOverride()
-        val event = pool.firstOrNull { c -> inferAgencyEvent(c) != null }
+        val event = pool.filter { c -> inferAgencyEvent(c) != null && ProfileInspector.fields(c).count { it.type.name == rightViewType } == 1 }.singleOrNull()
         if (event == null) {
-            record("rightViewAgency", ProbeState.MISS, "候选 ${candidates.size} 个无 (Bundle,String)->void")
+            record("rightViewAgency", if (pool.size > 1) ProbeState.AMBIGUOUS else ProbeState.MISS, "候选 ${pool.map { it.name }} 未得到唯一右侧互动类")
+            record("rightViewAgencyEventMethod", ProbeState.MISS, "缺少右侧互动类")
+            record("rightContainerField", ProbeState.MISS, "缺少右侧互动类")
             return out
         }
         val method = inferAgencyEvent(event)!!
-        val field = ProfileInspector.fields(event).firstOrNull { it.type.name == rightViewType }?.name
+        val field = ProfileInspector.fields(event).singleOrNull { it.type.name == rightViewType }?.name
         record("rightViewAgency", ProbeState.HIT, "${event.name}.$method | rightViewField=$field")
+        record("rightViewAgencyEventMethod", ProbeState.HIT, method)
+        record("rightContainerField", if (field != null) ProbeState.HIT else ProbeState.MISS, field ?: "无右侧互动容器字段")
         out = out.copy(rightViewAgency = event.name, rightViewAgencyEventMethod = method, rightContainerField = field)
         return out
     }
@@ -1632,7 +1928,7 @@ internal class DexTargetProbes(
 
 @OptIn(DexKitExperimentalApi::class)
 internal object DexAutoProbe {
-    const val PROBE_SLOTS = 20
+    const val PROBE_SLOTS = 25
 
     data class Result(val override: TargetOverride, val hits: Int, val total: Int)
 
@@ -1642,48 +1938,36 @@ internal object DexAutoProbe {
         versionCode: Long,
         classLoader: ClassLoader,
         apkPaths: List<String>,
+        moduleInfo: android.content.pm.ApplicationInfo,
         onStage: (String, String) -> Unit = { _, _ -> },
         onStep: () -> Unit = {},
     ): Result {
         if (!DexCacheStore.install(context)) return Result(TargetOverride(), 0, 0)
-        if (!DexNative.ensure(context, context.applicationInfo)) {
+        if (!DexNative.ensure(context, moduleInfo)) {
             LogUtil.warn("DEX探测：native 加载失败，跳过全部自动查询")
             return Result(TargetOverride(), 0, 0)
         }
-        val appTag = DexCacheStore.tag(pkg, versionCode)
+        val appTag = "${DexCacheStore.tag(pkg, versionCode)}:${DexSourceIdentity.key(context.applicationInfo)}"
         val started = android.os.SystemClock.elapsedRealtime()
-        var acc = TargetOverride()
-        var hits = 0
-        var done = 0
-        onStage("正在读取目标 APK", "")
-        for (path in apkPaths) {
-            val before = android.os.SystemClock.elapsedRealtime()
-            val outcome = runCatching {
-                DexKitCacheBridge.create(appTag, path).use { bridge ->
-                    bridge.withBridge { runCatching { it.initFullCache() } }
-                    val probes = DexTargetProbes(bridge, classLoader, appTag, onStage, onStep)
-                    val result = probes.probe()
-                    for (o in probes.results()) {
-                        LogUtil.info("DEX探测结果 | ${o.key} | ${o.state} | ${o.detail}")
-                    }
-                    val missedKeys = probes.results().filter { it.state != ProbeState.HIT }
-                        .map { KEY_TO_FIELD[it.key] ?: it.key }.toSet()
-                    result.copy(missed = missedKeys) to probes.results().count { it.state == ProbeState.HIT }
+        onStage("正在读取目标 APK", "${apkPaths.size} 个代码包")
+        return runCatching {
+            val recyclable = if (apkPaths.size == 1) DexKitCacheBridge.create(appTag, apkPaths.single())
+                else DexKitCacheBridge.create(appTag, classLoader)
+            recyclable.use { bridge ->
+                bridge.withBridge { runCatching { it.initFullCache() } }
+                val probes = DexTargetProbes(bridge, classLoader, appTag, context, onStage, onStep)
+                val result = probes.probe().normalized()
+                for (outcome in probes.results()) {
+                    LogUtil.info("DEX探测结果 | ${outcome.key} | ${outcome.state} | ${outcome.detail}")
                 }
-            }.getOrElse {
-                LogUtil.warn("DEX探测：单APK失败 ${java.io.File(path).name} | ${it.javaClass.simpleName}: ${it.message}")
-                TargetOverride() to 0
+                val values = result.values()
+                val hits = values.count { (key, value) -> key !in UNUSED_TARGET_FIELDS && value != null }
+                LogUtil.info("DEX探测：全部结束 | tag=$appTag | 字段命中=$hits | 未命中=${result.missed.sorted()} | ${android.os.SystemClock.elapsedRealtime() - started}ms")
+                Result(result, hits, PROBE_SLOTS)
             }
-            acc = acc.merge(outcome.first)
-            hits += outcome.second
-            done += PROBE_SLOTS
-            LogUtil.info("DEX探测：APK完成 ${java.io.File(path).name} | ${android.os.SystemClock.elapsedRealtime() - before}ms")
-            if (android.os.SystemClock.elapsedRealtime() - started > 45000L) {
-                LogUtil.warn("DEX探测：总预算用尽，停止后续APK")
-                break
-            }
+        }.getOrElse {
+            LogUtil.warn("DEX探测：代码包查询失败 | ${it.javaClass.simpleName}: ${it.message}")
+            Result(TargetOverride().normalized(), 0, 0)
         }
-        LogUtil.info("DEX探测：全部结束 | tag=$appTag | 命中=$hits | ${android.os.SystemClock.elapsedRealtime() - started}ms")
-        return Result(acc, hits, done)
     }
 }
