@@ -8,7 +8,7 @@ import org.luckypray.dexkit.query.matchers.MethodMatcher
 import org.luckypray.dexkit.wrap.DexMethod
 import xyz.kejiyu.hongguo.LogUtil
 
-internal enum class ProbeState { HIT, MISS, AMBIGUOUS }
+internal enum class ProbeState { HIT, MISS, AMBIGUOUS, NATIVE }
 
 internal data class ProbeOutcome(val key: String, val state: ProbeState, val detail: String)
 
@@ -37,6 +37,8 @@ internal data class TargetOverride(
     val doubleTapLikeView: String? = null,
     val kmpVipModel: String? = null,
     val kmpAcctService: List<String>? = null,
+    val commentPromotionStateClass: String? = null,
+    val commentPromotionTextFields: List<String>? = null,
     val pauseAdEntryClass: String? = null,
     val pauseAdEntryMethod: String? = null,
     val toolbarBase: String? = null,
@@ -124,6 +126,8 @@ internal fun TargetOverride.merge(base: TargetOverride): TargetOverride = Target
     doubleTapLikeView = base.doubleTapLikeView ?: doubleTapLikeView,
     kmpVipModel = base.kmpVipModel ?: kmpVipModel,
     kmpAcctService = base.kmpAcctService ?: kmpAcctService,
+    commentPromotionStateClass = base.commentPromotionStateClass ?: commentPromotionStateClass,
+    commentPromotionTextFields = base.commentPromotionTextFields ?: commentPromotionTextFields,
     pauseAdEntryClass = base.pauseAdEntryClass ?: pauseAdEntryClass,
     pauseAdEntryMethod = base.pauseAdEntryMethod ?: pauseAdEntryMethod,
     toolbarBase = base.toolbarBase ?: toolbarBase,
@@ -211,6 +215,8 @@ internal val TARGET_FIELDS = listOf(
     "doubleTapLikeView",
     "kmpVipModel",
     "kmpAcctService",
+    "commentPromotionStateClass",
+    "commentPromotionTextFields",
     "pauseAdEntryClass",
     "pauseAdEntryMethod",
     "toolbarBase",
@@ -273,6 +279,7 @@ internal val TARGET_FIELDS = listOf(
 )
 
 internal val TARGET_LIST_FIELDS = setOf(
+    "commentPromotionTextFields",
     "resolutionModelMethods",
     "doubleTapHandlers",
     "kmpAcctService",
@@ -302,6 +309,8 @@ internal val KEY_TO_FIELD = mapOf(
     "doubleTapLikeView" to "doubleTapLikeView",
     "kmpVipModel" to "kmpVipModel",
     "kmpAcctService" to "kmpAcctService",
+    "commentPromotionStateClass" to "commentPromotionStateClass",
+    "commentPromotionTextFields" to "commentPromotionTextFields",
     "pauseAdEntryClass" to "pauseAdEntryClass",
     "pauseAdEntryMethod" to "pauseAdEntryMethod",
     "toolbarBase" to "toolbarBase",
@@ -442,6 +451,7 @@ internal class DexTargetProbes(
             ProbeState.HIT -> LogUtil.info("命中 | $line")
             ProbeState.MISS -> LogUtil.warn("未命中 | $line")
             ProbeState.AMBIGUOUS -> LogUtil.warn("不唯一 | $line")
+            ProbeState.NATIVE -> LogUtil.info("原生路径 | $line")
         }
     }
 
@@ -474,6 +484,7 @@ internal class DexTargetProbes(
         step("定位右侧互动区") { probeRightAgency() }
         step("定位 VIP 模型") { probeKmpVip() }
         step("定位暂停广告") { probePauseAd() }
+        step("定位评论活动栏") { probeCommentPromotion() }
         step("定位 OLED 亮度") { probeOled() }
         step("定位画质提示") { probeQuality() }
         step("定位复合进度条") { probeProgressBar() }
@@ -1225,12 +1236,18 @@ internal class DexTargetProbes(
                     })
                     add(MethodMatcher().apply {
                         returnType("void")
-                        paramTypes(kotlin.Pair::class.java)
+                        paramTypes("kotlin.Pair")
                     })
                 }
             }
         }
-        val like = boot(likeCandidates).filter { ProfileInspector.isConcrete(it) }.singleOrNull()?.name
+        val like = boot(likeCandidates).filter {
+            ProfileInspector.isConcrete(it) && android.widget.FrameLayout::class.java.isAssignableFrom(it) &&
+                QueryCandidateContracts.pairAction(it) != null && declaredMethods(it).any { method ->
+                    method.name == "onDoubleTap" && method.returnType == java.lang.Boolean.TYPE &&
+                        method.parameterTypes.contentEquals(arrayOf(MotionEvent::class.java))
+                }
+        }.distinctBy { it.name }.singleOrNull()?.name
         record("doubleTapHandlers", ProbeState.HIT, selected.joinToString())
         record("doubleTapLikeView", if (like != null) ProbeState.HIT else ProbeState.MISS, like ?: "点赞动画容器未定位")
         return TargetOverride(doubleTapHandlers = selected, doubleTapLikeView = like)
@@ -1268,6 +1285,23 @@ internal class DexTargetProbes(
             kmpVipModel = model?.name,
             kmpAcctService = services.takeIf { it.size in 1..8 },
         )
+    }
+
+    private fun probeCommentPromotion(): TargetOverride {
+        val candidates = boot(classes("commentPromotionState") {
+            matcher { usingStrings(listOf("SeriesCommentListState(pageLoadStatus="), StringMatchType.Contains, false) }
+        }).filter { CommentPromotionContract.constructor(it) != null }.distinctBy { it.name }
+        val state = candidates.singleOrNull()
+        if (state == null) {
+            record("commentPromotionStateClass", if (candidates.isEmpty()) ProbeState.MISS else ProbeState.AMBIGUOUS, "状态候选=${candidates.size}")
+            return TargetOverride()
+        }
+        val model = CommentPromotionContract.model(state) ?: return TargetOverride()
+        val fields = CommentPromotionContract.textFields(model)
+        record("commentPromotionStateClass", ProbeState.HIT, state.name)
+        record("commentPromotionTextFields", if (fields == null) ProbeState.MISS else ProbeState.HIT,
+            fields?.joinToString { it.name } ?: "活动模型序列化字段未验证")
+        return TargetOverride(commentPromotionStateClass = state.name, commentPromotionTextFields = fields?.map { it.name })
     }
 
     private fun probePauseAd(): TargetOverride {
@@ -1415,12 +1449,19 @@ internal class DexTargetProbes(
                         it.parameterTypes.all { p -> p.name == "com.ss.ttvideoengine.Resolution" }
                 } &&
                 ProfileInspector.fields(c).any { android.view.View::class.java.isAssignableFrom(it.type) }
+        }.filter { c ->
+            QueryCandidateContracts.qualityTextField(c) { android.widget.TextView::class.java.isAssignableFrom(it) } != null &&
+                declaredMethods(c).any { method ->
+                    method.returnType == Void.TYPE && method.parameterTypes.map { it.name } ==
+                        listOf("com.ss.ttvideoengine.Resolution", "com.ss.ttvideoengine.Resolution") &&
+                        callsCallee(method, "showDefinitionFinishToast")
+                }
         }.distinctBy { it.name }
         out = if (noticeLoaded.size == 1) {
             val cls = noticeLoaded.single()
-            val viewField = ProfileInspector.fields(cls).filter {
-                android.view.View::class.java.isAssignableFrom(it.type)
-            }.singleOrNull()?.name
+            val viewField = QueryCandidateContracts.qualityTextField(cls) {
+                android.widget.TextView::class.java.isAssignableFrom(it)
+            }?.name
             val resMethod = ProfileInspector.declaredMethods(cls).filter {
                 it.returnType == Void.TYPE && it.parameterTypes.size == 2 &&
                     it.parameterTypes.all { p -> p.name == "com.ss.ttvideoengine.Resolution" }
@@ -1652,6 +1693,10 @@ internal class DexTargetProbes(
     }
 
     private fun probeFullscreenWatch(): TargetOverride {
+        if (appTag.startsWith("hongguo:com.phoenix.read:74767:")) {
+            record("fullscreenWatchClass", ProbeState.NATIVE, "当前国版使用原生全屏文字及父容器识别，不查询国际版独立按钮布局")
+            return TargetOverride()
+        }
         val layoutIds = listOf("full_screen_action_button", "full_screen_action_button_v2", "full_screen_action_button_v3")
             .map { context.resources.getIdentifier(it, "layout", context.packageName) }
             .filter { it != 0 }
@@ -1760,6 +1805,43 @@ internal class DexTargetProbes(
         return TargetOverride(downloadConfigClass = cls?.name, downloadLimitFields = fields)
     }
 
+    private fun adapterFieldsRead(method: java.lang.reflect.Method, adapter: Class<*>): Boolean = runCatching {
+        var result = false
+        bridge.withBridge { dex ->
+            result = dex.findMethod(org.luckypray.dexkit.query.FindMethod().apply {
+                matcher(MethodMatcher().apply {
+                    declaredClass(method.declaringClass.name, StringMatchType.Equals, false)
+                    name(method.name, StringMatchType.Equals, false)
+                    paramTypes(*method.parameterTypes)
+                    returnType(method.returnType)
+                })
+            }).singleOrNull()?.usingFields?.any { use ->
+                ProfileInspector.load(use.field.typeName, classLoader)?.let { adapter.isAssignableFrom(it) } == true
+            } == true
+        }
+        result
+    }.getOrDefault(false)
+
+    private fun callsAdapterConstructor(method: java.lang.reflect.Method, adapter: Class<*>): Boolean = runCatching {
+        var result = true
+        bridge.withBridge { dex ->
+            val candidate = dex.findMethod(org.luckypray.dexkit.query.FindMethod().apply {
+                matcher(MethodMatcher().apply {
+                    declaredClass(method.declaringClass.name, StringMatchType.Equals, false)
+                    name(method.name, StringMatchType.Equals, false)
+                    paramTypes(*method.parameterTypes)
+                    returnType(method.returnType)
+                })
+            }).singleOrNull()
+            result = candidate == null || candidate.invokes.any { call ->
+                call.isConstructor && ProfileInspector.load(call.className, classLoader)?.let {
+                    adapter.isAssignableFrom(it)
+                } == true
+            }
+        }
+        result
+    }.getOrDefault(true)
+
     private fun probeSeriesFragment(): TargetOverride {
         val classNames = runCatching {
             bridge.getClassesOrEmpty(keyOf("seriesFragment.classes")) {
@@ -1784,8 +1866,11 @@ internal class DexTargetProbes(
             record("seriesFragmentRefreshMethod", ProbeState.MISS, "候选=$refresh")
             out
         }
-        val pager = ProfileInspector.allMethods(loaded).filter { m ->
-            m.parameterCount == 0 && adapterClass?.let { it.isAssignableFrom(m.returnType) } == true
+        val pager = ProfileInspector.allMethods(loaded).filter { method ->
+            val adapter = adapterClass ?: return@filter false
+            if (method.parameterCount != 0 || !adapter.isAssignableFrom(method.returnType)) return@filter false
+            val fields = adapterFieldsRead(method, adapter)
+            QueryCandidateContracts.directGetter(method, adapter, fields, callsAdapterConstructor(method, adapter))
         }.map { it.name }.distinct()
         out = if (pager.size == 1) {
             record("seriesPagerGetter", ProbeState.HIT, pager.first())
@@ -1928,7 +2013,7 @@ internal class DexTargetProbes(
 
 @OptIn(DexKitExperimentalApi::class)
 internal object DexAutoProbe {
-    const val PROBE_SLOTS = 25
+    const val PROBE_SLOTS = 26
 
     data class Result(val override: TargetOverride, val hits: Int, val total: Int)
 

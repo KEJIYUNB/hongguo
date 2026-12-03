@@ -56,6 +56,8 @@ internal fun Hooks.installAdVipHooks(module: MainHook, classLoader: ClassLoader,
         }
     }
 
+    NativeAccountBridgeProtection.install(module, classLoader)
+
     try { val c = Class.forName(gNames.pauseAdEntryClass, false, classLoader)
         ham(c, gNames.pauseAdEntryMethod, "pauseAdEntry") { chain -> if (gMasterOn && gAdOn) null else chain.proceed() }
         LogUtil.info("  ✓ 暂停广告入口 ${gNames.pauseAdEntryClass}.${gNames.pauseAdEntryMethod}")
@@ -81,13 +83,13 @@ internal fun Hooks.installAdVipHooks(module: MainHook, classLoader: ClassLoader,
         LogUtil.info("  ✓ 广告图标层") } catch (e: Exception) { LogUtil.warn("  AdIconLayer 未找到: $e") }
 
     try { val c = Class.forName("com.dragon.read.component.biz.impl.privilege.PrivilegeManager", false, classLoader)
-        ham(c, "isVip", "vipIsVip") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
-        ham(c, "isAnyVip", "vipAny") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
-        ham(c, "canReadShortStory", "vipRead") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
-        ham(c, "hasVipShortSeriesPrivilege", "vipSeries") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
-        ham(c, "b", "vipSubType") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
-        ham(c, "hasNoAdFollAllScene", "vipNoAd") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
-        ham(c, "hasNoAdForShortSeries", "vipNoAdS") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
+        ham(c, "isVip", "vipIsVip") { chain -> if (NativeAccountBridgeProtection.overridesAllowed(gMasterOn, gVipOn)) true else chain.proceed() }
+        ham(c, "isAnyVip", "vipAny") { chain -> if (NativeAccountBridgeProtection.overridesAllowed(gMasterOn, gVipOn)) true else chain.proceed() }
+        ham(c, "canReadShortStory", "vipRead") { chain -> if (NativeAccountBridgeProtection.overridesAllowed(gMasterOn, gVipOn)) true else chain.proceed() }
+        ham(c, "hasVipShortSeriesPrivilege", "vipSeries") { chain -> if (NativeAccountBridgeProtection.overridesAllowed(gMasterOn, gVipOn)) true else chain.proceed() }
+        ham(c, "b", "vipSubType") { chain -> if (NativeAccountBridgeProtection.overridesAllowed(gMasterOn, gVipOn)) true else chain.proceed() }
+        ham(c, "hasNoAdFollAllScene", "vipNoAd") { chain -> if (NativeAccountBridgeProtection.overridesAllowed(gMasterOn, gVipOn)) true else chain.proceed() }
+        ham(c, "hasNoAdForShortSeries", "vipNoAdS") { chain -> if (NativeAccountBridgeProtection.overridesAllowed(gMasterOn, gVipOn)) true else chain.proceed() }
 
         try {
             val vim = Class.forName("com.dragon.read.user.model.VipInfoModel", false, classLoader)
@@ -96,25 +98,25 @@ internal fun Hooks.installAdVipHooks(module: MainHook, classLoader: ClassLoader,
             vc.isAccessible = true
             val de = vct.getEnumConstants()[0]
             val fakeModel = { vc.newInstance("2099-12-31 23:59:59", "1", "99999999", true, false, 0, true, de) }
-            c.declaredMethods.filter { it.name == "getVipInfo" }.forEachIndexed { i, m -> try { module.hook(m).setId("vipGetInfo_$i").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> if (gMasterOn && gVipOn) fakeModel() else chain.proceed() }) } catch (_: Exception) {} }
-            module.hook(c.getDeclaredMethod("getAllVipInfo")).setId("vipGetAll").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> if (gMasterOn && gVipOn) java.util.Collections.singletonList(fakeModel()) else chain.proceed() })
+            c.declaredMethods.filter { it.name == "getVipInfo" }.forEachIndexed { i, m -> try { module.hook(m).setId("vipGetInfo_$i").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> if (NativeAccountBridgeProtection.overridesAllowed(gMasterOn, gVipOn)) fakeModel() else chain.proceed() }) } catch (_: Exception) {} }
+            module.hook(c.getDeclaredMethod("getAllVipInfo")).setId("vipGetAll").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> if (NativeAccountBridgeProtection.overridesAllowed(gMasterOn, gVipOn)) java.util.Collections.singletonList(fakeModel()) else chain.proceed() })
             LogUtil.info("  ✓ getVipInfo 模型")
         } catch (e2: Exception) { LogUtil.warn("  getVipInfo 模型 hook 失败: $e2") }
         LogUtil.info("  ✓ VIP 解锁 (PrivilegeManager)") } catch (e: Exception) { LogUtil.warn("  PrivilegeManager 未找到: $e") }
     try { val c = Class.forName("com.dragon.read.component.NsUserInfoDependImpl", false, classLoader)
-        ham(c, "isVip", "nsVip") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
+        ham(c, "isVip", "nsVip") { chain -> if (NativeAccountBridgeProtection.overridesAllowed(gMasterOn, gVipOn)) true else chain.proceed() }
         try {
             val vim = Class.forName("com.dragon.read.user.model.VipInfoModel", false, classLoader)
             val vct = Class.forName("com.dragon.read.rpc.model.VipCommonSubType", false, classLoader)
             val vc = vim.getDeclaredConstructor(String::class.java, String::class.java, String::class.java, Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, vct)
             vc.isAccessible = true
             val de = vct.getEnumConstants()[0]
-            module.hook(c.getDeclaredMethod("getVipInfoModel")).setId("vipGetModel").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> if (gMasterOn && gVipOn) vc.newInstance("2099-12-31 23:59:59", "1", "99999999", true, false, 0, true, de) else chain.proceed() })
+            module.hook(c.getDeclaredMethod("getVipInfoModel")).setId("vipGetModel").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> if (NativeAccountBridgeProtection.overridesAllowed(gMasterOn, gVipOn)) vc.newInstance("2099-12-31 23:59:59", "1", "99999999", true, false, 0, true, de) else chain.proceed() })
             LogUtil.info("  ✓ getVipInfoModel")
         } catch (e2: Exception) { LogUtil.warn("  getVipInfoModel hook 失败: $e2") }
         LogUtil.info("  ✓ NsUserInfoDependImpl.isVip") } catch (e: Exception) { LogUtil.warn("  NsUserInfoDependImpl 未找到: $e") }
     try { val c = Class.forName("com.dragon.read.component.NsComicAdDependImpl", false, classLoader)
-        ham(c, "isVipUser", "comicVip") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
+        ham(c, "isVipUser", "comicVip") { chain -> if (NativeAccountBridgeProtection.overridesAllowed(gMasterOn, gVipOn)) true else chain.proceed() }
         LogUtil.info("  ✓ NsComicAdDependImpl.isVipUser") } catch (e: Exception) { LogUtil.warn("  NsComicAdDependImpl 未找到: $e") }
 
     try {
@@ -126,16 +128,16 @@ internal fun Hooks.installAdVipHooks(module: MainHook, classLoader: ClassLoader,
             try {
                 val c = Class.forName(svc, false, classLoader)
                 module.hook(c.getDeclaredMethod("getVipInfo")).setId("kmpVipInfo_$svc").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain ->
-                    if (gMasterOn && gVipOn) { try { eCtor.newInstance("1", "2099-12-31 23:59:59", "99999999", true, true, 0, true, 0, true, 0, true) } catch (_: Exception) { chain.proceed() } } else chain.proceed()
+                    if (NativeAccountBridgeProtection.overridesAllowed(gMasterOn, gVipOn)) { try { eCtor.newInstance("1", "2099-12-31 23:59:59", "99999999", true, true, 0, true, 0, true, 0, true) } catch (_: Exception) { chain.proceed() } } else chain.proceed()
                 })
                 kmpHooked++
             } catch (_: Exception) {}
         }
         LogUtil.info("  ✓ KMP getVipInfo hooked=$kmpHooked ($gNames.kmpVipModel)") } catch (e: Exception) { LogUtil.warn("  KMP vip 模型 ${gNames.kmpVipModel} 未找到: $e") }
     try { val c = Class.forName("com.dragon.read.component.biz.impl.NsVipImpl", false, classLoader)
-        ham(c, "isVip", "nvVip") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
-        ham(c, "isSpecificVipOrHigher", "nvSpec") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
-        ham(c, "canShowVipCenter", "nvCenter") { chain -> if (gMasterOn && gVipOn) true else chain.proceed() }
+        ham(c, "isVip", "nvVip") { chain -> if (NativeAccountBridgeProtection.overridesAllowed(gMasterOn, gVipOn)) true else chain.proceed() }
+        ham(c, "isSpecificVipOrHigher", "nvSpec") { chain -> if (NativeAccountBridgeProtection.overridesAllowed(gMasterOn, gVipOn)) true else chain.proceed() }
+        ham(c, "canShowVipCenter", "nvCenter") { chain -> if (NativeAccountBridgeProtection.overridesAllowed(gMasterOn, gVipOn)) true else chain.proceed() }
         LogUtil.info("  ✓ NsVipImpl") } catch (e: Exception) { LogUtil.warn("  NsVipImpl 未找到: $e") }
 }
 
@@ -144,12 +146,18 @@ internal fun Hooks.installBusinessHooksInternal(module: MainHook, classLoader: C
     installStartupUiHooks(module)
     installFeedHooks(module, classLoader, pkg)
     installInteractionHooks(module, classLoader, pkg)
+    HomeChannelControls.install(module, classLoader)
+    BottomTabControls.install(module, classLoader)
     installRightBindingFix(module, classLoader)
+    installCommentCountLoading(module, classLoader)
+    CommentPromotionHooks.install(module, classLoader, gNames.commentPromotionStateClass, gNames.commentPromotionTextFields)
     installQualityBusinessHooks(module, classLoader, pkg)
     installWindowBusinessHooks(module, classLoader, pkg)
     installSpeedHooks(module, classLoader, pkg)
+    installPugcFilterHook(module, classLoader)
     installAutoFullscreenHooks(module, classLoader)
     installPlaybackHooks(module, classLoader, pkg)
+    PreplayOverlayRecovery.install(module, classLoader, gNames.shortPlayerClass)
     installContentHooks(module, classLoader, pkg)
     installCnSeriesBottomReserveHooks(module)
     installLifecycleSettingsHooks(module, classLoader, pkg)
@@ -371,18 +379,37 @@ internal fun Hooks.installContentHooks(module: MainHook, classLoader: ClassLoade
             .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
             .intercept(Hooker { chain ->
                 val view = chain.thisObject as? View ?: return@Hooker chain.proceed()
-                if (gInternalViewMutation.get() == true || !gMasterOn) {
+                if (gInternalViewMutation.get() == true) {
                     val result = chain.proceed()
                     syncCnHomeVisibility(view)
                     return@Hooker result
                 }
                 val requested = chain.getArg(0) as? Int ?: return@Hooker chain.proceed()
-                if (allowRightNativeBind(view)) return@Hooker chain.proceed()
+                HomeChannelControls.visibility(view, requested)?.let { desired ->
+                    val args = chain.args.toTypedArray()
+                    args[0] = desired
+                    return@Hooker chain.proceed(args)
+                }
+                BottomTabControls.visibility(view, requested)?.let { desired ->
+                    val args = chain.args.toTypedArray()
+                    args[0] = desired
+                    return@Hooker chain.proceed(args)
+                }
+                recordConditionalNativeVisibility(view, requested)
+                if (allowRightNativeBind(view)) {
+                    recordRightNativeVisibility(view, requested)
+                    return@Hooker chain.proceed()
+                }
+                if (!gMasterOn) {
+                    val result = chain.proceed()
+                    syncCnHomeVisibility(view)
+                    return@Hooker result
+                }
                 val opacity = opacityControlForView(view)
                 val result = if (opacity != null && opacityEnabled(opacity)) {
-                    rememberViewState(view, requested)
+                    if (!nativeSpeedHoldActive() || isNativeConditionalView(view)) rememberViewState(view, requested)
                     val args = chain.args.toTypedArray()
-                    args[0] = if (preserveOverseaHostVisibility(opacity, view)) requested else View.VISIBLE
+                    args[0] = if (preserveHostVisibility(opacity, view)) requested else View.VISIBLE
                     val result = chain.proceed(args)
                     internalViewMutation { view.alpha = opacityValue(opacity) }
                     LogUtil.incr("uiOpacityVisibilityIntercept")
@@ -395,7 +422,7 @@ internal fun Hooks.installContentHooks(module: MainHook, classLoader: ClassLoade
                         syncCnHomeVisibility(view)
                         return@Hooker result
                     }
-                    synchronized(gSavedViewStates) { gSavedViewStates[view]?.visibility = requested }
+                    if (!nativeSpeedHoldActive()) synchronized(gSavedViewStates) { gSavedViewStates[view]?.visibility = requested }
                     if (requested != View.VISIBLE && shouldShowPausedSeriesAction(view)) {
                         val args = chain.args.toTypedArray()
                         args[0] = View.VISIBLE
@@ -422,8 +449,21 @@ internal fun Hooks.installContentHooks(module: MainHook, classLoader: ClassLoade
         module.hook(alphaMethod).setId("opacityAlpha")
             .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
             .intercept(Hooker { chain ->
-                if (gInternalViewMutation.get() == true || !gMasterOn) return@Hooker chain.proceed()
+                if (gInternalViewMutation.get() == true) return@Hooker chain.proceed()
                 val view = chain.thisObject as? View ?: return@Hooker chain.proceed()
+                val channelAlpha = chain.getArg(0) as? Float
+                if (channelAlpha != null) HomeChannelControls.alpha(view, channelAlpha)?.let { desired ->
+                    val args = chain.args.toTypedArray()
+                    args[0] = desired
+                    return@Hooker chain.proceed(args)
+                }
+                if (channelAlpha != null) BottomTabControls.alpha(view, channelAlpha)?.let { desired ->
+                    val args = chain.args.toTypedArray()
+                    args[0] = desired
+                    return@Hooker chain.proceed(args)
+                }
+                (chain.getArg(0) as? Float)?.let { recordConditionalNativeAlpha(view, it) }
+                if (!gMasterOn || allowRightNativeBind(view)) return@Hooker chain.proceed()
                 val control = opacityControlForView(view) ?: return@Hooker chain.proceed()
                 if (!opacityEnabled(control)) {
                     if (!keepPauseRestored(view)) return@Hooker chain.proceed()
@@ -614,14 +654,13 @@ internal fun Hooks.installContentHooks(module: MainHook, classLoader: ClassLoade
                     if (isCnHomeHeightRequest()) return@Hooker r
                     if (ri > gOriginalMainBottomHeightPx) gOriginalMainBottomHeightPx = ri
 
-                    val collapseBottom = gMasterOn && gControlOn &&
-                        !(gRestoreControlsOnPause && gVideoPaused) && !opacityEnabled(OpacityControl.BASIC)
+                    val collapseBottom = bottomTabsHidden()
                     if (collapseBottom && !isOversea74332()) 0 else ri
                 })
                 hooked++
             } catch (_: Exception) {}
         }
-        if (hooked > 0) LogUtil.info("  ✓ getMainBottomHeight -> 0（仅受首页基础控件隐藏控制，共 $hooked 处）")
+        if (hooked > 0) LogUtil.info("  ✓ getMainBottomHeight 仅跟随独立底部 Tab 整栏开关，共 $hooked 处")
     } catch (e: Exception) { LogUtil.warn("  NsCommonDependImpl hook 失败: $e") }
 }
 
@@ -658,7 +697,7 @@ internal fun Hooks.installFeedHooks(module: MainHook, classLoader: ClassLoader, 
                 ham(mainClazz, methodName, "nativeBottomFrame_${pkg.hashCode()}_$index") { chain ->
                     val act = chain.thisObject as? Activity
                     val result = chain.proceed()
-                    if (act != null && gMasterOn && gControlOn && !(gRestoreControlsOnPause && gVideoPaused)) {
+                    if (act != null) {
                         mainHandler.post { enforceNativeMainBottomHidden(act) }
                     }
                     result
@@ -674,10 +713,10 @@ internal fun Hooks.installFeedHooks(module: MainHook, classLoader: ClassLoader, 
             ham(bottomFrameClazz, "setBottomTabBackground", "nativeBottomBackground_${pkg.hashCode()}") { chain ->
                 val frame = chain.thisObject as? View
                 val result = chain.proceed()
-                if (gMasterOn && gControlOn && !(gRestoreControlsOnPause && gVideoPaused)) {
+                if (frame != null) {
                     updateNativeNavBarRestoreColor(gCurrentActivity)
                     collapseNativeMainBottomFrame(frame)
-                    applyBottomEdgeToEdge(gCurrentActivity, gNavBarOff)
+                    applyNavigationBarPolicy(gCurrentActivity)
                 }
                 result
             }
@@ -837,11 +876,16 @@ object Hooks {
     internal var gAutoFullscreenOn = false
     internal var gPlayerOn = false
     internal var gAdOn = false
+    internal var gCommentPromotionOn = false
     internal var gRefreshOff = false
     internal var gTopZoneOn = false
     internal var gNavBarOff = false
     internal var gProgressOff = false
     internal var gRestoreControlsOnPause = false
+    internal var gBlockPugcOn = false
+    internal const val PUG_VIDEO_PREF = "block_pugc_video"
+    internal var gBlockLiveOn = false
+    internal const val LIVE_FEED_PREF = "block_feed_live"
     internal var gVipOn = false
     internal var gVipIconOn = false
     internal var gMaxQualityOn = false
@@ -871,6 +915,20 @@ object Hooks {
     internal const val RIGHT_SHARE_PREF = "right_share_hide"
     internal const val RIGHT_RELATED_PREF = "right_related_hide"
     internal const val HOME_TABS_PREF = "home_tabs_hide"
+    internal const val HOME_CHANNEL_MODE_PREF = "home_channels_individual"
+    internal const val HOME_CHANNEL_KEYS_PREF = "home_channels_hidden"
+    internal const val HOME_CHANNEL_SHOWN_PREF = "home_channels_shown"
+    internal const val HOME_CHANNEL_BLOCKED_PREF = "home_channels_blocked_v2"
+    internal val gKnownBottomTabMasks = java.util.Collections.synchronizedMap(java.util.WeakHashMap<View, Boolean>())
+    internal var gBottomTabsOn = false
+    internal var gBottomTabsIndividual = false
+    internal var gHiddenBottomTabs: Set<String> = emptySet()
+    internal const val BOTTOM_TABS_HIDE_PREF = "bottom_tabs_hide"
+    internal const val BOTTOM_TABS_MODE_PREF = "bottom_tabs_individual"
+    internal const val BOTTOM_TABS_BLOCKED_PREF = "bottom_tabs_blocked_v1"
+    internal var gHomeChannelsIndividual = false
+    internal var gHiddenHomeChannels: Set<String> = emptySet()
+    private var gHomeChannelSelectionReady = false
     internal const val HOME_MENU_PREF = "home_menu_hide"
     internal const val HOME_SEARCH_PREF = "home_search_hide"
     internal const val VIDEO_INFO_PREF = "video_info_hide"
@@ -1173,6 +1231,13 @@ object Hooks {
             gRightShareOn = gPrefs!!.getBoolean(RIGHT_SHARE_PREF, false)
             gRightRelatedOn = gPrefs!!.getBoolean(RIGHT_RELATED_PREF, false)
             gHomeTabsOn = gPrefs!!.getBoolean(HOME_TABS_PREF, false)
+            gBottomTabsOn = gPrefs!!.getBoolean(BOTTOM_TABS_HIDE_PREF, false)
+            gBottomTabsIndividual = gPrefs!!.getBoolean(BOTTOM_TABS_MODE_PREF, false)
+            gHiddenBottomTabs = BottomTabPolicy.decode(gPrefs!!.getString(BOTTOM_TABS_BLOCKED_PREF, "") ?: "")
+            gHomeChannelsIndividual = gPrefs!!.getBoolean(HOME_CHANNEL_MODE_PREF, false)
+            gHiddenHomeChannels = HomeChannelPolicy.decode(gPrefs!!.getString(HOME_CHANNEL_BLOCKED_PREF, "").orEmpty())
+            gHomeChannelSelectionReady = gPrefs!!.contains(HOME_CHANNEL_BLOCKED_PREF) ||
+                !gPrefs!!.contains(HOME_CHANNEL_SHOWN_PREF) && !gPrefs!!.contains(HOME_CHANNEL_KEYS_PREF)
             gHomeMenuOn = gPrefs!!.getBoolean(HOME_MENU_PREF, false)
             gHomeSearchOn = gPrefs!!.getBoolean(HOME_SEARCH_PREF, false)
             gVideoInfoOn = gPrefs!!.getBoolean(VIDEO_INFO_PREF, false)
@@ -1182,14 +1247,18 @@ object Hooks {
             gDanmakuOn = gPrefs!!.getBoolean(DANMAKU_PREF, false)
             gFullscreenWatchHideOn = gPrefs!!.getBoolean(FULLSCREEN_WATCH_PREF, false)
             gAutoFullscreenOn = gPrefs!!.getBoolean(AUTO_FULLSCREEN_PREF, false)
-            LogUtil.info("prefs dump | master=$gMasterOn control=$gControlOn tabs=$gHomeTabsOn menu=$gHomeMenuOn search=$gHomeSearchOn videoInfo=$gVideoInfoOn status=$gStatusOn player=$gPlayerOn ad=$gAdOn refresh=$gRefreshOff topZone=$gTopZoneOn")
+            LogUtil.info("prefs dump | master=$gMasterOn control=$gControlOn tabs=$gHomeTabsOn menu=$gHomeMenuOn search=$gHomeSearchOn videoInfo=$gVideoInfoOn status=$gStatusOn player=$gPlayerOn ad=$gAdOn refresh=$gRefreshOff topZone=$gTopZoneOn blockPugc=$gBlockPugcOn")
             gPlayerOn = gPrefs!!.getBoolean("player_bar", false)
             gAdOn = gPrefs!!.getBoolean("ad_block", false)
+            gCommentPromotionOn = gPrefs!!.getBoolean("comment_promotion_hide", false)
             gRefreshOff = gPrefs!!.getBoolean("pull_refresh", false)
             gTopZoneOn = gPrefs!!.getBoolean("top_zone", false)
             gNavBarOff = gPrefs!!.getBoolean("nav_bar_off", false)
             gProgressOff = gPrefs!!.getBoolean("progress_off", false)
             gRestoreControlsOnPause = gPrefs!!.getBoolean("restore_controls_pause", false)
+            gBlockPugcOn = gPrefs!!.getBoolean(PUG_VIDEO_PREF, false)
+            gBlockLiveOn = gPrefs!!.getBoolean(LIVE_FEED_PREF, false)
+            LogUtil.info("内容过滤 | blockPugc=$gBlockPugcOn | blockLive=$gBlockLiveOn | keys=$PUG_VIDEO_PREF,$LIVE_FEED_PREF")
             gVipOn = gPrefs!!.getBoolean("vip_unlock", false)
             gVipIconOn = gPrefs!!.getBoolean("vip_icon", false)
             gMaxQualityOn = gPrefs!!.getBoolean("max_quality", false)
@@ -1243,6 +1312,9 @@ object Hooks {
     }
 
     internal fun opacityControlForView(view: View): OpacityControl? {
+        if (isVideoRenderNode(view)) return null
+        if (HomeChannelControls.contains(view) || BottomTabControls.contains(view) ||
+            isMainBottomNavContainer(view) || isNativeVideoFeedBottomMask(view)) return null
         synchronized(gKnownRightControlViews) { gKnownRightControlViews[view] }?.let { return opacityControlForRight(it) }
         if (synchronized(gKnownHomeTabViews) { gKnownHomeTabViews.containsKey(view) }) return OpacityControl.HOME_TABS
         if (synchronized(gKnownHomeMenuViews) { gKnownHomeMenuViews.containsKey(view) }) return OpacityControl.HOME_MENU
@@ -1257,17 +1329,52 @@ object Hooks {
         return null
     }
 
-    internal fun preserveOverseaHostVisibility(control: OpacityControl, view: View): Boolean = isOversea74332() && when (control) {
+    internal fun isNativeConditionalView(view: View): Boolean = generateSequence(view) { it.parent as? View }.take(12).any { node ->
+        generateSequence<Class<*>>(node.javaClass) { it.superclass }.any { PauseRestorePolicy.nativeConditional(it.name) } ||
+            synchronized(gKnownRightControlViews) { gKnownRightControlViews[node] }?.let {
+                it == RightControlKind.AUTHOR || it == RightControlKind.RELATED
+            } == true || node is ImageView && (viewEntryName(node) == "iv_pugc_follow_status" ||
+                isCnPlayerLayout() && viewEntryName(node) == "eyv")
+    }
+
+    internal fun recordConditionalNativeVisibility(view: View, visibility: Int) {
+        val saved = synchronized(gSavedViewStates) { gSavedViewStates[view] }
+        val paused = synchronized(gPauseForcedStates) { gPauseForcedStates[view] }
+        if (saved == null && paused == null ||
+            !isNativeConditionalView(view) && opacityControlForView(view) != OpacityControl.HOME_TABS &&
+            !isMainBottomNavContainer(view) && !isNativeVideoFeedBottomMask(view)) return
+        if (saved != null) synchronized(gSavedViewStates) { saved.visibility = visibility }
+        if (paused != null) synchronized(gPauseForcedStates) {
+            gPauseForcedStates[view] = paused.copy(visibility = visibility, nativeVisibility = visibility)
+        }
+    }
+
+    internal fun recordConditionalNativeAlpha(view: View, alpha: Float) {
+        val saved = synchronized(gSavedViewStates) { gSavedViewStates[view] }
+        val paused = synchronized(gPauseForcedStates) { gPauseForcedStates[view] }
+        if (saved == null && paused == null ||
+            !isNativeConditionalView(view) && opacityControlForView(view) != OpacityControl.HOME_TABS &&
+            !isMainBottomNavContainer(view) && !isNativeVideoFeedBottomMask(view)) return
+        if (saved != null) synchronized(gSavedViewStates) { gSavedViewStates[view] = saved.copy(alpha = alpha) }
+        if (paused != null) synchronized(gPauseForcedStates) {
+            gPauseForcedStates[view] = paused.copy(alpha = alpha, nativeAlpha = alpha)
+        }
+    }
+
+    internal fun preserveHostVisibility(control: OpacityControl, view: View): Boolean =
+        control == OpacityControl.HOME_TABS || isNativeConditionalView(view) || isOversea74332() && when (control) {
         OpacityControl.HOME_TABS, OpacityControl.HOME_MENU, OpacityControl.HOME_SEARCH, OpacityControl.VIDEO_INFO, OpacityControl.DANMAKU, OpacityControl.FULLSCREEN_WATCH -> true
         OpacityControl.PLAYER -> gKnownSeriesToolbars[view] == OVERSEA_EPISODE_STRIP || gKnownFeedSeriesEntryViews.containsKey(view)
         else -> false
     }
 
     internal fun applyOpacity(view: View, control: OpacityControl): Boolean {
+        if (isVideoRenderNode(view) || BottomTabControls.contains(view) ||
+            isMainBottomNavContainer(view) || isNativeVideoFeedBottomMask(view)) return false
         if (!opacityEnabled(control)) return false
         rememberViewState(view)
         gUiHiddenTargets.remove(view)
-        val visibility = if (preserveOverseaHostVisibility(control, view)) gSavedViewStates[view]?.visibility ?: view.visibility else View.VISIBLE
+        val visibility = if (preserveHostVisibility(control, view)) gSavedViewStates[view]?.visibility ?: view.visibility else View.VISIBLE
         internalViewMutation {
             view.visibility = visibility
             view.alpha = opacityValue(control)
@@ -1276,6 +1383,7 @@ object Hooks {
     }
 
     internal fun clearOpacity(view: View, control: OpacityControl? = opacityControlForView(view)) {
+        if (isVideoRenderNode(view)) return
         if (control == null || opacityEnabled(control)) return
         if (!gMasterOn || !opacityHideEnabled(control) || gRestoreControlsOnPause && gVideoPaused) {
             restoreView(view)
@@ -1653,6 +1761,7 @@ object Hooks {
     internal fun isVideoRenderNode(v: View?): Boolean {
         if (v == null) return false
         fun nameMatches(view: View): Boolean {
+            if (view is android.view.TextureView || view is android.view.SurfaceView) return true
             val name = view.javaClass.name
             return name.contains("TextureContainerLayout") || name.contains("SurfaceContainerLayout") ||
                 name.contains("LayerHostMediaLayout") || name.contains("VideoPatchLayout") ||
@@ -1676,11 +1785,15 @@ object Hooks {
     }
 
     internal fun quickMatch(v: View?): Boolean {
-        if (v == null || isVideoRenderNode(v)) return false
+        if (v == null || isVideoRenderNode(v) || isMainBottomNavContainer(v) || isNativeVideoFeedBottomMask(v)) return false
         LogUtil.incr("matchCall")
         try { val id = v.id; if (id > 0 && gTargetIdSet.contains(id)) { LogUtil.incr("matchHit"); return true } } catch (_: Exception) {}
         try { if (v.javaClass.name in hideClasses) { LogUtil.incr("matchHit"); return true } } catch (_: Exception) {}
-        if ((isKnownFullSeriesEntry(v) || isHomeFullSeriesEntry(v)) && !inCnHomeFeed(v)) { LogUtil.incr("matchHit"); return true }
+        if (CatalogVisibilityPolicy.hideEntry(gMasterOn, gPlayerOn, gRestoreControlsOnPause && gVideoPaused) &&
+            (isKnownFullSeriesEntry(v) || isHomeFullSeriesEntry(v)) && !inCnHomeFeed(v)) {
+            LogUtil.incr("matchHit")
+            return true
+        }
         if (isKnownBottomBackdrop(v) || isHomeBottomBackdropMarker(v)) { LogUtil.incr("matchHit"); return true }
         return false
     }
@@ -1811,8 +1924,7 @@ object Hooks {
     internal fun isOverseaHomeTopTab(view: View?): Boolean {
         if (isOversea74332()) return view is ViewGroup && isOverseaHeaderAction(view, "series_mall_tab")
         if (view !is ViewGroup || !isOverseaHomeHeaderDirectChild(view)) return false
-        val labels = collectUiTexts(view, 5)
-        return labels.count { it in setOf("关注", "漫剧", "真人剧", "推荐") } >= 2
+        return HomeChannelControls.hasTabs(view)
     }
 
     internal fun isOverseaHomeSearchButton(view: View?): Boolean {
@@ -1970,10 +2082,26 @@ object Hooks {
         for (view in views) restoreView(view)
     }
 
+    internal fun initializeHomeChannelSelection(channels: List<HomeChannel>) {
+        if (gHomeChannelSelectionReady || channels.isEmpty()) return
+        val prefs = gPrefs ?: return
+        gHiddenHomeChannels = if (prefs.contains(HOME_CHANNEL_SHOWN_PREF)) {
+            HomeChannelPolicy.migrateShown(channels,
+                HomeChannelPolicy.decode(prefs.getString(HOME_CHANNEL_SHOWN_PREF, "").orEmpty()))
+        } else HomeChannelPolicy.decode(prefs.getString(HOME_CHANNEL_KEYS_PREF, "").orEmpty())
+        prefs.edit().putString(HOME_CHANNEL_BLOCKED_PREF, HomeChannelPolicy.encode(gHiddenHomeChannels)).apply()
+        gHomeChannelSelectionReady = true
+    }
+
+    internal fun syncHomeChannelRoot(view: View) {
+        HomeChannelControls.apply(view)
+        applyOptionalHide(view, gHomeTabsOn, gKnownHomeTabViews, "homeTopTabHide", View.INVISIBLE)
+    }
+
     internal fun scanTreeHomeCompact(view: View?) {
         if (view == null) return
         if (isHomeTopTab(view)) {
-            applyOptionalHide(view, gHomeTabsOn, gKnownHomeTabViews, "homeTopTabHide", View.INVISIBLE)
+            syncHomeChannelRoot(view)
             return
         }
         if (isHomeMenuButton(view)) {
@@ -2018,12 +2146,24 @@ object Hooks {
         return gMasterOn && anyRightControlEnabled() && !(gRestoreControlsOnPause && gVideoPaused)
     }
 
+    internal const val SHORT_SERIES_RIGHT_VIEW = "com.dragon.read.component.shortvideo.impl.rightview.ShortSeriesRightView"
+    private val rightViewRootFields = java.util.concurrent.ConcurrentHashMap<Class<*>, List<Field>>()
+
+    internal fun nativeRightViewRoot(component: Any): View? {
+        if (component.javaClass.name != SHORT_SERIES_RIGHT_VIEW) return null
+        val field = rightViewRootFields.getOrPut(component.javaClass) {
+            component.javaClass.declaredFields.filter {
+                !java.lang.reflect.Modifier.isStatic(it.modifiers) && it.type == FrameLayout::class.java
+            }.onEach { it.isAccessible = true }
+        }.singleOrNull() ?: return null
+        return field.get(component) as? FrameLayout
+    }
+
     internal fun isRightContainer(v: View?): Boolean {
-        if (v == null) return false
+        if (v !is ViewGroup) return false
         if (synchronized(gKnownRightRoots) { gKnownRightRoots.containsKey(v) }) return true
         val className = try { v.javaClass.name } catch (_: Throwable) { "" }
-        if (className == "com.dragon.read.component.shortvideo.impl.rightview.ShortSeriesRightView" ||
-            className == "com.dragon.read.component.shortvideo.impl.rightview.LimitHeightByChildrenConstraintLayout") return true
+        if (className == "com.dragon.read.component.shortvideo.impl.rightview.LimitHeightByChildrenConstraintLayout") return true
         return try { v.id > 0 && gRightContainerIdSet.contains(v.id) } catch (_: Throwable) { false }
     }
 
@@ -2034,7 +2174,6 @@ object Hooks {
             return if (id == "cke") RightControlKind.COMMENT else RightControlKind.SHARE
         }
         return when (id) {
-            "avatar_compose_component", "iv_pugc_follow_status", "eyv", "dqz" -> RightControlKind.AUTHOR
             "fn8", "flw", "like_btn" -> RightControlKind.LIKE
             "cgr", "cgl", "comment_btn" -> RightControlKind.COMMENT
             "fdf", "fc4", "short_series_follow_container", "layout_follow" -> RightControlKind.FAVORITE
@@ -2079,7 +2218,9 @@ object Hooks {
             name.contains("collect.ui") || name.contains(".ssbiz.collect.") -> RightControlKind.FAVORITE
             name.contains(".ssbiz.like.ui") -> RightControlKind.LIKE
             name.contains("relateworksentranceview") -> RightControlKind.RELATED
-            name.contains("pugcsubscribeview") || name.contains("followupdateview") -> RightControlKind.AUTHOR
+            clazz.name == "com.dragon.read.component.shortvideo.impl.rightview.PugcSubscribeView" ||
+                clazz.name == "com.dragon.read.component.shortvideo.impl.rightview.SeriesFollowUpdateView" ||
+                clazz.name == "com.dragon.read.compose.AvatarComposeComponent" -> RightControlKind.AUTHOR
             name.contains("seriesfollowview") -> RightControlKind.FAVORITE
             clazz.name == "com.dragon.read.component.shortvideo.impl.rightview.b" -> RightControlKind.COMMENT
             clazz.name == "com.dragon.read.component.shortvideo.impl.rightview.c" -> RightControlKind.SHARE
@@ -2091,7 +2232,12 @@ object Hooks {
 
     internal fun rightStructuralKind(view: View): RightControlKind? =
         rightKindByKnownId(view) ?: rightKindByClassName(view.javaClass)
-            ?: rightKindFromSemantic(view.javaClass.name + " " + viewEntryName(view))
+            ?: (view as? android.widget.ImageView)?.takeIf {
+                val id = viewEntryName(it)
+                id == "iv_pugc_follow_status" || isCnPlayerLayout() && id == "eyv"
+            }
+                ?.let { RightControlKind.AUTHOR }
+            ?: rightKindFromSemantic(view.javaClass.name + " " + viewEntryName(view))?.takeUnless { it == RightControlKind.AUTHOR }
 
     internal fun rightKindForView(v: View, extraType: String = ""): RightControlKind? {
         if (isRightContainer(v) || v is android.view.ViewStub) return null
@@ -2104,6 +2250,7 @@ object Hooks {
 
     internal fun isIndependentRightControl(view: View, kind: RightControlKind): Boolean {
         if (isRightContainer(view) || view is android.view.ViewStub || isVideoRenderNode(view)) return false
+        if (kind == RightControlKind.AUTHOR && rightStructuralKind(view) != kind) return false
         var visited = 0
         fun containsOther(node: View, depth: Int): Boolean {
             if (++visited > 512 || depth > 16) return true
@@ -2682,7 +2829,8 @@ object Hooks {
         synchronized(gKnownFullSeriesEntryViews) { gKnownFullSeriesEntryViews.containsKey(v) }
 
     internal fun rehideKnownSeriesBars() {
-        if (isOversea74332()) return
+        if (isOversea74332() || !CatalogVisibilityPolicy.hideEntry(gMasterOn, gPlayerOn,
+                gRestoreControlsOnPause && gVideoPaused)) return
         val bars = mutableListOf<View>()
         synchronized(gKnownFeedSeriesEntryViews) { bars.addAll(gKnownFeedSeriesEntryViews.keys) }
         synchronized(gKnownFullSeriesEntryViews) { bars.addAll(gKnownFullSeriesEntryViews.keys) }
@@ -2825,7 +2973,7 @@ object Hooks {
             synchronized(gSavedNativeNavBarColors) { gSavedNativeNavBarColors.remove(act) }?.let {
                 act.window.navigationBarColor = it
             }
-            NavigationBarLayout.apply(act, false)
+            applyNavigationBarPolicy(act)
         } catch (_: Throwable) {}
     }
 
@@ -2981,8 +3129,7 @@ object Hooks {
         view.javaClass.name == "com.dragon.read.component.shortvideo.impl.v2.SingleViewPager2Container" &&
         viewEntryName(view) == "view_pager_container" && viewEntryName(view.parent as? View) == "touch_listen_view"
 
-    private fun shouldReleaseHomeTabReserve(tab: View?): Boolean = tab != null && gMasterOn && gControlOn &&
-        !(gRestoreControlsOnPause && gVideoPaused) && !opacityEnabled(OpacityControl.BASIC) &&
+    private fun shouldReleaseHomeTabReserve(tab: View?): Boolean = tab != null && bottomTabsHidden() &&
         tab.visibility == View.GONE && gUiHiddenTargets[tab] == View.GONE &&
         (!isCnPlayerLayout() || (viewEntryName(tab) == "apk" && gSavedViewStates[tab]?.visibility?.let { it != View.GONE } == true))
 
@@ -3024,12 +3171,14 @@ object Hooks {
     }
 
     internal fun collapseNativeMainBottomFrame(v: View?) {
-        if (v == null || !gMasterOn || !gControlOn || (gRestoreControlsOnPause && gVideoPaused)) return
-        if (!isNativeMainBottomFrame(v)) return
+        if (v == null || !isNativeMainBottomFrame(v)) return
+        if (!bottomTabsHidden()) {
+            restoreView(v)
+            updateHomeTabReserves(v)
+            return
+        }
         try {
             synchronized(gKnownMainBottomNavViews) { gKnownMainBottomNavViews[v] = true }
-            if (applyOpacity(v, OpacityControl.BASIC)) { updateHomeTabReserves(v); return }
-            clearOpacity(v, OpacityControl.BASIC)
             gUiHiddenTargets[v] = View.GONE
             if (v.visibility != View.GONE) {
                 rememberViewState(v)
@@ -3040,7 +3189,7 @@ object Hooks {
                 (v.parent as? View)?.requestLayout()
             }
             rememberNativeNavBarColor(gCurrentActivity)
-            applyBottomEdgeToEdge(gCurrentActivity, gNavBarOff)
+            applyNavigationBarPolicy(gCurrentActivity)
             updateHomeTabReserves(v)
             LogUtil.incr("nativeBottomFrameCollapse")
         } catch (e: Throwable) {
@@ -3049,12 +3198,13 @@ object Hooks {
     }
 
     internal fun collapseNativeVideoFeedBottomMask(v: View?) {
-        if (v == null || !gMasterOn || !gControlOn || (gRestoreControlsOnPause && gVideoPaused)) return
-        if (!isNativeVideoFeedBottomMask(v)) return
+        if (v == null || !isNativeVideoFeedBottomMask(v)) return
+        if (!bottomTabsHidden()) {
+            restoreView(v)
+            return
+        }
         try {
             synchronized(gKnownBottomBackdropViews) { gKnownBottomBackdropViews[v] = true }
-            if (applyOpacity(v, OpacityControl.BASIC)) return
-            clearOpacity(v, OpacityControl.BASIC)
             gUiHiddenTargets[v] = View.GONE
             if (v.visibility != View.GONE) {
                 rememberViewState(v)
@@ -3152,7 +3302,7 @@ object Hooks {
     }
 
     internal fun enforceNativeMainBottomHidden(act: Activity?) {
-        if (!gMasterOn || !gControlOn || (gRestoreControlsOnPause && gVideoPaused)) return
+        if (act == null || act !== gCurrentActivity || act.isFinishing || act.isDestroyed) return
         collapseNativeMainBottomFrame(findNativeMainBottomFrame(act))
     }
 
@@ -3580,7 +3730,7 @@ object Hooks {
         kotlin.math.abs(value - target) <= tolerance
 
     internal fun collapseHomeBottomBackdrop(marker: View?) {
-        if (marker == null || !gMasterOn || !gControlOn || (gRestoreControlsOnPause && gVideoPaused)) return
+        if (marker == null || !bottomTabsHidden()) return
 
         if (isNativeVideoFeedBottomMask(marker) || isHomeBottomBackdropMarker(marker) || isKnownBottomBackdrop(marker)) {
             collapseNativeVideoFeedBottomMask(marker)
@@ -3598,6 +3748,25 @@ object Hooks {
             name != "com.dragon.read.widget.BottomTabBarLayout") return false
         synchronized(gKnownMainBottomNavViews) { gKnownMainBottomNavViews[v] = true }
         return true
+    }
+
+    internal fun bottomTabsHidden(): Boolean = BottomTabPolicy.hideWhole(
+        gMasterOn, gBottomTabsOn, gRestoreControlsOnPause, gVideoPaused,
+    )
+
+    internal fun scanTreeBottomTabs(view: View?) {
+        if (view == null || isModulePanelView(view)) return
+        if (gMasterOn && gBottomTabsOn) {
+            if (isAdaptedHomePager(view)) syncHomeTabReserve(view) else syncHomeControlLayer(view)
+        }
+        BottomTabControls.apply(view)
+        if (isNativeMainBottomFrame(view)) collapseNativeMainBottomFrame(view)
+        else if (isMainBottomNavContainer(view) && !bottomTabsHidden()) restoreView(view)
+        if (isNativeVideoFeedBottomMask(view)) {
+            applyOptionalHide(view, gBottomTabsOn, gKnownBottomTabMasks, "bottomTabMaskHide")
+            if (!bottomTabsHidden()) restoreView(view)
+        }
+        if (view is ViewGroup) for (index in 0 until view.childCount) scanTreeBottomTabs(view.getChildAt(index))
     }
 
     internal fun isKnownMainBottomNav(v: View?): Boolean = if (v == null) false else
@@ -3839,6 +4008,7 @@ object Hooks {
     }
 
     internal fun rememberViewState(v: View, desiredVisibility: Int? = null) {
+        if (isVideoRenderNode(v)) return
         synchronized(gSavedViewStates) {
             val old = gSavedViewStates[v]
             if (old == null) {
@@ -3850,10 +4020,21 @@ object Hooks {
         }
     }
 
-    private val rightBindingView = ThreadLocal<View>()
-    private val rightBoundVisibility = java.util.WeakHashMap<View, Int>()
+    private val rightBindingRecovery = RightBindingRecovery()
+    private val nativeContentLoad = NativeContentLoadScope()
+    private val rightBindingKinds = java.util.concurrent.ConcurrentHashMap<Class<*>, RightControlKind>()
 
-    internal fun allowRightNativeBind(view: View): Boolean = rightBindingView.get() === view
+    internal fun recordRightNativeVisibility(view: View, visibility: Int) {
+        rightBindingRecovery.requestedVisibility(view, visibility)
+        nativeContentLoad.requested(view, visibility)
+    }
+
+    internal fun allowRightNativeBind(view: View): Boolean {
+        val bindingRoot = rightBindingRecovery.bindingRoot() as? View
+        val loadingRoot = nativeContentLoad.root() as? View
+        return bindingRoot?.let { isDescendantOf(view, it) } == true ||
+            loadingRoot?.let { isDescendantOf(view, it) } == true
+    }
 
     internal fun installRightBindingFix(module: MainHook, loader: ClassLoader) {
         if (!isCnProfile()) return
@@ -3864,42 +4045,135 @@ object Hooks {
             val name = parts[1]
             val type = Class.forName(name, false, loader)
             val method = type.declaredMethods.single { it.name == parts[2] && it.returnType == Void.TYPE &&
-                it.parameterTypes.singleOrNull()?.name == parts[3] }
+                it.parameterTypes.singleOrNull()?.name == parts[3] }.apply { isAccessible = true }
+            rightBindingKinds[type] = kind
             module.hook(method).setId("rightCaptionBind_${kind.name}_${name.hashCode()}")
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                 .intercept(XposedInterface.Hooker { chain ->
                     val view = chain.thisObject as? View ?: return@Hooker chain.proceed()
-                    val previous = rightBindingView.get()
-                    if (!isCnPlayerLayout() || !gMasterOn || !rightControlEnabled(kind) ||
-                        previous === view || Looper.myLooper() != Looper.getMainLooper()) {
-                        return@Hooker chain.proceed()
-                    }
+                    if (!isCnPlayerLayout() || rightBindingRecovery.bindingRoot() === view ||
+                        Looper.myLooper() != Looper.getMainLooper()) return@Hooker chain.proceed()
+                    val value = chain.getArg(0) ?: return@Hooker chain.proceed()
                     synchronized(gKnownRightControlViews) { gKnownRightControlViews[view] = kind }
-                    val nativeVisibility = synchronized(gSavedViewStates) { gSavedViewStates[view]?.visibility }
-                        ?: synchronized(gPauseForcedStates) { gPauseForcedStates[view]?.nativeVisibility }
-                        ?: rightBoundVisibility[view] ?: view.visibility
-                    rightBindingView.set(view)
+                    val saved = synchronized(gSavedViewStates) { gSavedViewStates[view] }
+                    val nativeVisibility = rightBindingRecovery.visibility(view) ?: saved?.visibility
+                        ?: synchronized(gPauseForcedStates) { gPauseForcedStates[view]?.nativeVisibility } ?: view.visibility
                     try {
-                        if (view.visibility != nativeVisibility) internalViewMutation { view.visibility = nativeVisibility }
-                        chain.proceed()
+                        rightBindingRecovery.bind(view, method, value, nativeVisibility) {
+                            internalViewMutation {
+                                view.visibility = nativeVisibility
+                                if (saved != null) view.alpha = saved.alpha
+                            }
+                            chain.proceed()
+                        }
                     } finally {
-                        if (previous == null) rightBindingView.remove() else rightBindingView.set(previous)
-                        rightBoundVisibility[view] = view.visibility
-                        rememberViewState(view, view.visibility)
-                        if (rightControlHidingActive() && rightControlEnabled(kind)) {
-                            if (!applyOpacity(view, opacityControlForRight(kind))) setModuleVisibility(view, View.GONE)
-                        } else if (gMasterOn && gRestoreControlsOnPause && gVideoPaused) {
-                            forceOnePauseRestoreView(view)
-                        } else restoreView(view)
+                        if (gMasterOn && rightControlEnabled(kind)) {
+                            rememberViewState(view, rightBindingRecovery.visibility(view) ?: nativeVisibility)
+                            if (nativeContentLoad.root() === view) {
+                                LogUtil.incr("commentCountBindingDeferredHide")
+                            } else if (rightControlHidingActive()) {
+                                if (!applyOpacity(view, opacityControlForRight(kind))) setModuleVisibility(view, View.GONE)
+                            } else if (gRestoreControlsOnPause && gVideoPaused) {
+                                forceOnePauseRestoreView(view)
+                            } else restoreView(view)
+                        }
                     }
                 })
-        }.onFailure { LogUtil.warn("右侧文字绑定未安装 | $encoded | ${it.javaClass.simpleName}") }
+            type.declaredMethods.singleOrNull { it.name == "release" && it.parameterCount == 0 }?.let { release ->
+                module.hook(release).setId("rightCaptionRelease_${kind.name}_${name.hashCode()}")
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                    .intercept(XposedInterface.Hooker { chain ->
+                        chain.thisObject?.let { rightBindingRecovery.forget(it) }
+                        chain.proceed()
+                    })
+            }
+        }.onFailure { LogUtil.error("右侧文字绑定未安装 | $encoded", it) }
+    }
+
+    internal fun installCommentCountLoading(module: MainHook, loader: ClassLoader) {
+        runCatching {
+            val api = "com.dragon.read.component.shortvideo.ssbiz.rightinteraction.comment.ui.a"
+            val right = Class.forName(SHORT_SERIES_RIGHT_VIEW, false, loader)
+            val types = right.declaredFields.map { it.type }.flatMap { parent ->
+                runCatching { parent.declaredFields.map { it.type } }.getOrDefault(emptyList())
+            }.distinct().filter { type -> type.declaredFields.any { it.type.name == api } &&
+                type.declaredMethods.any { it.parameterCount == 0 && it.returnType.name == CommentTargetPolicy.DATA_CLASS } }
+            val type = types.single()
+            val method = type.declaredMethods.single { it.name == (if (gPkg == TargetNames.OVERSEA_PACKAGE) "o" else "p") &&
+                it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(java.lang.Boolean.TYPE)) }
+            val field = type.declaredFields.single { it.type.name == api }.apply { isAccessible = true }
+            module.hook(method).setId("commentCountNativeLoad")
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .intercept(XposedInterface.Hooker { chain ->
+                    if (!gMasterOn || !gRightCommentOn || Looper.myLooper() != Looper.getMainLooper()) return@Hooker chain.proceed()
+                    val handle = field.get(chain.thisObject) ?: return@Hooker chain.proceed()
+                    val view = handle.javaClass.getMethod("asView").apply { isAccessible = true }.invoke(handle) as? View
+                        ?: return@Hooker chain.proceed()
+                    if (nativeContentLoad.root() === view) return@Hooker chain.proceed()
+                    val saved = synchronized(gSavedViewStates) { gSavedViewStates[view] }
+                    val native = rightBindingRecovery.visibility(view) ?: saved?.visibility ?: return@Hooker chain.proceed()
+                    if (native != View.VISIBLE || view.visibility == View.VISIBLE || saved == null) return@Hooker chain.proceed()
+                    nativeContentLoad.run(view, native, {
+                        internalViewMutation { view.visibility = native }
+                        LogUtil.incr("commentCountHiddenLoadAllowed")
+                        chain.proceed()
+                    }, { visibility ->
+                        rememberViewState(view, visibility)
+                        if (visibility != View.VISIBLE) internalViewMutation { view.visibility = visibility }
+                        else if (rightControlHidingActive() && gRightCommentOn) {
+                            if (!applyOpacity(view, OpacityControl.COMMENT)) setModuleVisibility(view, View.GONE)
+                        } else internalViewMutation { view.visibility = visibility }
+                    })
+                })
+            LogUtil.info("评论数量原生加载保护已安装 | ${type.name}.${method.name} | 仅同步加载期间还原原生可见性")
+        }.onFailure { LogUtil.error("评论数量原生加载保护安装失败", it) }
+    }
+
+    private fun restorePausedControlAncestors(view: View) {
+        val holder = currentShortVideoHolder()?.first ?: return
+        val root = shortVideoHolderRoot(holder) ?: return
+        if (!isDescendantOf(view, root)) return
+        var parent = view.parent as? View
+        repeat(8) {
+            val current = parent ?: return
+            if (current === root || isNativeConditionalView(current) || isVideoRenderNode(current)) return
+            forceOnePauseRestoreView(current)
+            current.requestLayout()
+            parent = current.parent as? View
+        }
+    }
+
+    private fun restorePausedRightBindings(repair: Boolean = false) {
+        if (!gUiActive || !gMasterOn || !gRestoreControlsOnPause || !gVideoPaused || !isCnPlayerLayout()) return
+        val views = rightBindingRecovery.views().filterIsInstance<View>()
+        var rebound = 0
+        for (view in views) {
+            val kind = rightBindingKinds[view.javaClass] ?: rightKindByClassName(view.javaClass) ?: continue
+            if (!rightControlEnabled(kind) || !shouldShowPausedSeriesAction(view)) continue
+            try {
+                restorePausedControlAncestors(view)
+                if (rightBindingRecovery.replay(view, pauseRecovery.revision, repair) { method, value ->
+                    method.invoke(view, value)
+                }) {
+                    rebound++
+                    LogUtil.incr("pauseRightNativeRebind")
+                }
+                forceOnePauseRestoreView(view)
+                view.requestLayout()
+                view.invalidate()
+                (view.parent as? View)?.requestLayout()
+            } catch (error: Throwable) {
+                LogUtil.error("暂停右侧重新绑定失败 | class=${view.javaClass.name}", error)
+            }
+        }
+        if (rebound > 0) LogUtil.info("暂停右侧原生数据已重绑 | count=$rebound | revision=${pauseRecovery.revision}")
     }
 
     private val gUiHiddenTargets = java.util.Collections.synchronizedMap(java.util.WeakHashMap<View, Int>())
 
     internal fun cachedUiVisibility(view: View): Int? {
         if (!gMasterOn || isVideoRenderNode(view)) return null
+        if (isMainBottomNavContainer(view) || isNativeVideoFeedBottomMask(view)) return if (bottomTabsHidden()) View.GONE else null
         if (qualityNoticeBlockingEnabled() && isKnownQualityNoticeView(view)) return View.GONE
         if (gRestoreControlsOnPause && gVideoPaused) return null
         val right = synchronized(gKnownRightControlViews) { gKnownRightControlViews[view] }
@@ -3921,8 +4195,15 @@ object Hooks {
     }
 
     internal fun setModuleVisibility(v: View, visibility: Int) {
+        if (isVideoRenderNode(v)) return
+        if ((isMainBottomNavContainer(v) || isNativeVideoFeedBottomMask(v)) && !bottomTabsHidden()) return
+        if (BottomTabControls.contains(v)) {
+            if (BottomTabControls.blocked(v)) internalViewMutation { v.visibility = View.GONE }
+            return
+        }
         if (visibility != View.VISIBLE && blockVideoRenderHide(v, "setModuleVisibility")) return
-        val restoreInfo = gMasterOn && gRestoreControlsOnPause && gVideoPaused && gVideoInfoOn && isVideoInfoBlock(v)
+        val restoreInfo = gMasterOn && gRestoreControlsOnPause && gVideoPaused && gVideoInfoOn &&
+            !isNativeConditionalView(v) && isVideoInfoBlock(v)
         val desired = if (restoreInfo) View.VISIBLE else visibility
         val control = opacityControlForView(v)
         if (desired != View.VISIBLE && control != null && applyOpacity(v, control)) return
@@ -3933,7 +4214,9 @@ object Hooks {
     }
 
     internal fun blindView(v: View?) {
-        if (v == null || !gMasterOn || !gControlOn || (gRestoreControlsOnPause && gVideoPaused) || isVideoRenderNode(v)) return
+        if (v == null || !gMasterOn || !gControlOn || (gRestoreControlsOnPause && gVideoPaused) ||
+            isVideoRenderNode(v) || BottomTabControls.contains(v) || isMainBottomNavContainer(v) ||
+            isNativeVideoFeedBottomMask(v)) return
         try {
             val collapse = shouldCollapseControl(v)
             val desired = if (collapse) View.GONE else View.INVISIBLE
@@ -3959,10 +4242,12 @@ object Hooks {
     internal fun shouldShowPausedSeriesAction(view: View): Boolean {
         if (!gMasterOn || !gRestoreControlsOnPause || !gVideoPaused || !isCnPlayerLayout() ||
             Looper.myLooper() != Looper.getMainLooper() || !isInsideCurrentActivityDecor(view)) return false
-        val kind = gKnownRightControlViews[view] ?: return false
+        if (isNativeConditionalView(view)) return false
+        val kind = gKnownRightControlViews[view] ?: rightBindingKinds[view.javaClass]
+            ?: rightKindByClassName(view.javaClass) ?: return false
         if (kind == RightControlKind.AUTHOR || kind == RightControlKind.RELATED || !rightControlEnabled(kind)) return false
-        if (rightBoundVisibility[view]?.let { it != View.VISIBLE } == true) return false
-        val tracked = gUiHiddenTargets.containsKey(view) ||
+        if (rightBindingRecovery.visibility(view)?.let { it != View.VISIBLE } == true) return false
+        val tracked = rightBindingRecovery.visibility(view) == View.VISIBLE || gUiHiddenTargets.containsKey(view) ||
             synchronized(gSavedViewStates) { gSavedViewStates.containsKey(view) } ||
             synchronized(gPauseForcedStates) { gPauseForcedStates.containsKey(view) }
         if (!tracked) return false
@@ -3991,10 +4276,10 @@ object Hooks {
             Looper.myLooper() != Looper.getMainLooper() || !isInsideCurrentActivityDecor(view)) return false
         if (qualityNoticeBlockingEnabled() && isKnownQualityNoticeView(view)) return false
         val control = opacityControlForView(view) ?: return false
-        if (!opacityHideEnabled(control) || preserveOverseaHostVisibility(control, view)) return false
+        if (!opacityHideEnabled(control) || preserveHostVisibility(control, view)) return false
+        if (gKnownRightControlViews.containsKey(view)) return shouldShowPausedSeriesAction(view)
         val visibility = gSavedViewStates[view]?.visibility ?: gPauseForcedStates[view]?.nativeVisibility
         if (visibility != View.VISIBLE) return false
-        if (gKnownRightControlViews.containsKey(view)) return shouldShowPausedSeriesAction(view)
         var page: View? = view
         while (page != null) {
             val parent = page.parent as? View ?: break
@@ -4009,7 +4294,8 @@ object Hooks {
     }
 
     internal fun restoreView(v: View?) {
-        if (v == null) return
+        if (v == null || isVideoRenderNode(v) || BottomTabControls.contains(v)) return
+        if (bottomTabsHidden() && (isMainBottomNavContainer(v) || isNativeVideoFeedBottomMask(v))) return
         if (keepPauseRestored(v) || shouldShowPausedSeriesAction(v)) {
             forceOnePauseRestoreView(v)
             return
@@ -4048,7 +4334,13 @@ object Hooks {
             copy
         }
         for ((v, state) in entries) {
+            if (isVideoRenderNode(v)) continue
             if (qualityNoticeBlockingEnabled() && isKnownQualityNoticeView(v)) {
+                setModuleVisibility(v, View.GONE)
+                continue
+            }
+            if (bottomTabsHidden() && (isMainBottomNavContainer(v) || isNativeVideoFeedBottomMask(v))) {
+                rememberViewState(v, state.visibility)
                 setModuleVisibility(v, View.GONE)
                 continue
             }
@@ -4078,7 +4370,7 @@ object Hooks {
         val masks = synchronized(gForcedShortMaskVisibility) {
             gForcedShortMaskVisibility.entries.map { it.key to it.value }.also { gForcedShortMaskVisibility.clear() }
         }
-        for ((view, visibility) in masks) internalViewMutation { view.visibility = visibility }
+        for ((view, visibility) in masks) if (!isVideoRenderNode(view)) internalViewMutation { view.visibility = visibility }
         synchronized(gCleanMaskViews) { gCleanMaskViews.clear() }
         if (entries.isNotEmpty()) LogUtil.info("restore saved views: ${entries.size}")
     }
@@ -4111,13 +4403,14 @@ object Hooks {
     }
 
     internal fun forceOnePauseRestoreView(v: View?) {
-        if (v == null || v is android.view.ViewStub) return
+        if (v == null || v is android.view.ViewStub || HomeChannelControls.contains(v) || BottomTabControls.contains(v) || isVideoRenderNode(v)) return
         if (qualityNoticeBlockingEnabled() && isKnownQualityNoticeView(v)) return
         val saved = synchronized(gSavedViewStates) { gSavedViewStates[v] }
         val maskVisibility = synchronized(gForcedShortMaskVisibility) { gForcedShortMaskVisibility[v] }
         val paused = synchronized(gPauseForcedStates) { gPauseForcedStates[v] }
         val nativeVisibility = saved?.visibility ?: paused?.nativeVisibility ?: maskVisibility ?: return
-        val visibility = if (shouldShowPausedSeriesAction(v)) View.VISIBLE else nativeVisibility
+        val visibility = PauseRestorePolicy.targetVisibility(saved?.visibility, paused?.nativeVisibility,
+            maskVisibility, shouldShowPausedSeriesAction(v)) ?: return
         val alpha = saved?.alpha ?: paused?.nativeAlpha ?: v.alpha
         if (v.visibility == visibility && v.alpha == alpha) return
         try {
@@ -4178,26 +4471,79 @@ object Hooks {
         if (root is ViewGroup) for (i in 0 until root.childCount) forcePauseEpisodeSelector(root.getChildAt(i))
     }
 
+    private fun isPauseOverlayView(v: View): Boolean {
+        val name = try { v.javaClass.name.lowercase(java.util.Locale.ROOT) } catch (_: Throwable) { "" }
+        return name.contains("mask") || name.contains("cover") || name.contains("shade") ||
+            name.contains("backdrop") || name.contains("advert") || name.contains(".ad.") ||
+            name.contains("blacklayer") || name.contains("videocontainer") || name.contains("surfacecontainer")
+    }
+
+    private fun forcePauseShowOne(current: View) {
+        if (isVideoRenderNode(current) || isModulePanelView(current) || !current.isAttachedToWindow) return
+        if (isPauseOverlayView(current) || qualityNoticeBlockingEnabled() && isKnownQualityNoticeView(current)) return
+        val visibility = current.visibility
+        val alpha = current.alpha
+        forceOnePauseRestoreView(current)
+        if (current.visibility != visibility || current.alpha != alpha) {
+            LogUtil.incr("pauseRecordedRestore")
+            LogUtil.info("暂停按原生记录还原 | id=${viewEntryName(current)} | class=${current.javaClass.name} | from=$visibility/$alpha | to=${current.visibility}/${current.alpha}")
+        }
+    }
+
+    internal fun forcePauseShowView(v: View?, maxUp: Int = 0) {
+        if (v == null || v is android.view.ViewStub) return
+        if (!gMasterOn || !gRestoreControlsOnPause || !gVideoPaused) return
+        if (Looper.myLooper() != Looper.getMainLooper() || !isInsideCurrentActivityDecor(v)) return
+        val holderRoot = currentShortVideoHolder()?.first?.let(::shortVideoHolderRoot)
+        val decor = try { gCurrentActivity?.window?.decorView } catch (_: Throwable) { null }
+        var node: View? = v
+        var depth = 0
+        while (node != null && depth <= maxUp) {
+            val current = node
+            if (current === decor) break
+            forcePauseShowOne(current)
+            if (holderRoot != null && current === holderRoot) break
+            node = current.parent as? View
+            depth++
+        }
+    }
+
+    @Volatile private var gLastPauseChainLogAt = 0L
+
+    internal fun logPauseRightChain(agency: Any) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - gLastPauseChainLogAt < 800L) return
+        gLastPauseChainLogAt = now
+        val root = rightViewAgencyRoot(agency)
+        if (root == null) {
+            LogUtil.info("暂停右侧链 | root=null | agency=${agency.javaClass.name}")
+            return
+        }
+        if (!isInsideCurrentActivityDecor(root)) {
+            LogUtil.info("暂停右侧链 | root 不在当前窗口 | w=${root.width} h=${root.height} shown=${root.isShown} attached=${root.isAttachedToWindow}")
+            return
+        }
+        val chain = StringBuilder()
+        var node: View? = root
+        var depth = 0
+        while (node != null && depth++ < 10) {
+            val current = node
+            chain.append(" <- ").append(viewEntryName(current)).append(':').append(current.javaClass.simpleName)
+                .append('(').append(current.visibility).append('/').append(current.alpha)
+                .append('/').append(current.width).append('x').append(current.height).append(')')
+            if (current === gCurrentActivity?.window?.decorView) break
+            node = current.parent as? View
+        }
+        LogUtil.info("暂停右侧链 |$chain")
+    }
+
     internal fun forcePauseRightAgencyTree(agency: Any) {
         val rightRoot = rightViewAgencyRoot(agency) ?: return
         if (!isInsideCurrentActivityDecor(rightRoot)) return
+        logPauseRightChain(agency)
         forceOnePauseRestoreView(rightRoot)
         scanTreePauseRestore(rightRoot)
-
-        val decor = try { gCurrentActivity?.window?.decorView } catch (_: Throwable) { null }
-        var node = rightRoot.parent as? View
-        var depth = 0
-        while (node != null && depth++ < 3) {
-            if (node === decor) break
-            val suppressed = try {
-                node.visibility != View.VISIBLE ||
-                    node.alpha < 0.99f ||
-                    java.lang.Math.abs(node.translationX) > 1f ||
-                    java.lang.Math.abs(node.translationY) > 1f
-            } catch (_: Throwable) { false }
-            if (suppressed) forceOnePauseRestoreView(node)
-            node = node.parent as? View
-        }
+        forcePauseShowView(rightRoot, 1)
     }
 
     internal fun startPauseWatchdog() {
@@ -4207,16 +4553,11 @@ object Hooks {
     internal fun restorePausedVideoInfoView(view: View) {
         if (!gMasterOn || !gRestoreControlsOnPause || !gVideoPaused || !gVideoInfoOn) return
         synchronized(gKnownVideoInfoViews) { gKnownVideoInfoViews[view] = true }
-        val changed = view.visibility != View.VISIBLE || view.alpha < 0.99f
+        val visibility = view.visibility
+        val alpha = view.alpha
+        forcePauseShowView(view, 2)
         forceOnePauseRestoreView(view)
-        var parent = view.parent as? View
-        var depth = 0
-        while (parent != null && depth++ < 4) {
-            val tracked = synchronized(gSavedViewStates) { gSavedViewStates.containsKey(parent) }
-            if (tracked && (parent.visibility != View.VISIBLE || parent.alpha < 0.99f)) forceOnePauseRestoreView(parent)
-            parent = parent.parent as? View
-        }
-        if (changed) {
+        if (view.visibility != visibility || view.alpha != alpha) {
             view.requestLayout()
             view.invalidate()
             (view.parent as? View)?.requestLayout()
@@ -4260,18 +4601,24 @@ object Hooks {
         internalViewMutation { title.visibility = View.VISIBLE; title.alpha = 1f }
     }
 
-    internal fun forcePauseRestoreControls() {
+    @Volatile private var gPauseRestoreStamp = 0L
+
+    internal fun forcePauseRestoreControls(force: Boolean = false) {
         if (!gMasterOn || !gRestoreControlsOnPause || !gVideoPaused) return
+        val stampNow = android.os.SystemClock.uptimeMillis()
+        if (!force && stampNow - gPauseRestoreStamp < 700L) return
+        gPauseRestoreStamp = stampNow
         restorePausedVideoInfo()
         refreshRightControlVisibility()
 
         val knownRightViews = synchronized(gKnownRightControlViews) { gKnownRightControlViews.keys.toList() }
         for (view in knownRightViews) {
-            if (isInsideCurrentActivityDecor(view)) forceOnePauseRestoreView(view)
+            if (rightBindingRecovery.visibility(view)?.let { it != View.VISIBLE } == true) continue
+            if (isInsideCurrentActivityDecor(view)) forcePauseShowView(view, 0)
         }
         val knownRightRoots = synchronized(gKnownRightRoots) { gKnownRightRoots.keys.toList() }
         for (root in knownRightRoots) {
-            if (isInsideCurrentActivityDecor(root)) forceOnePauseRestoreView(root)
+            if (isInsideCurrentActivityDecor(root)) forcePauseShowView(root, 1)
         }
 
         if (gPlayerOn) {
@@ -4282,7 +4629,7 @@ object Hooks {
             forcePauseEpisodeSelector(decor)
         }
 
-        if (gControlOn || anyRightControlEnabled()) {
+        if (gControlOn || gBottomTabsOn || anyRightControlEnabled()) {
             for (root in collectAllWindows()) scanTreePauseRestore(root)
 
             for (agency in rightViewAgencySnapshot()) {
@@ -4292,6 +4639,12 @@ object Hooks {
             }
         }
         restoreCnQualityTitle(gCurrentActivity)
+        for (root in knownRightRoots) {
+            if (isInsideCurrentActivityDecor(root)) forcePauseShowView(root, 1)
+        }
+        restorePausedRightBindings(repair = force)
+        HomeChannelControls.refresh()
+        BottomTabControls.refresh()
     }
 
     internal fun restorePauseForcedViews(
@@ -4303,6 +4656,7 @@ object Hooks {
             copy
         }
         for ((v, state) in entries) {
+            if (isVideoRenderNode(v)) continue
             try {
                 val saved = synchronized(gSavedViewStates) { gSavedViewStates[v] }
                 if (!restoreHidden) gUiHiddenTargets.remove(v)
@@ -4331,8 +4685,7 @@ object Hooks {
 
         if (isRightContainer(v)) { applyRightControlRoot(v); return }
 
-        if (isNativeMainBottomFrame(v)) { collapseNativeMainBottomFrame(v); return }
-        if (isNativeVideoFeedBottomMask(v)) { collapseNativeVideoFeedBottomMask(v); return }
+        if (isMainBottomNavContainer(v) || isNativeVideoFeedBottomMask(v)) { scanTreeBottomTabs(v); return }
         if (isWatchBottomReserveView(v)) { collapseWatchBottomReserve(v); return }
         if (isHomeBottomBackdropMarker(v)) { collapseHomeBottomBackdrop(v); return }
         if (isKnownBottomBackdrop(v)) { blindView(v); return }
@@ -4469,34 +4822,11 @@ object Hooks {
         result
     }
 
-    internal fun rightViewAgencyRoot(agency: Any): View? {
-        val configured = gNames.rightContainerField.ifBlank { "p" }
-        val direct = findFieldValue(agency, configured)
-        if (direct is View) return direct
-        if (direct != null) {
-            findNestedView(direct)?.let { return it }
-        }
-        findNestedView(agency)?.let { return it }
-        return null
-    }
-
-    private fun findNestedView(target: Any): View? {
-        var owner: Class<*>? = target.javaClass
-        var depth = 0
-        while (owner != null && owner != Any::class.java && depth++ < 8) {
-            val fields = runCatching { owner.declaredFields.toList() }.getOrDefault(emptyList())
-            for (field in fields) {
-                if (!View::class.java.isAssignableFrom(field.type)) continue
-                val value = runCatching {
-                    field.isAccessible = true
-                    field.get(target)
-                }.getOrNull()
-                if (value is View) return value
-            }
-            owner = runCatching { owner!!.superclass }.getOrNull()
-        }
-        return null
-    }
+    internal fun rightViewAgencyRoot(agency: Any): View? = runCatching {
+        val configured = gNames.rightContainerField.takeIf { it.isNotBlank() } ?: return@runCatching null
+        val component = findFieldValue(agency, configured) ?: return@runCatching null
+        nativeRightViewRoot(component)
+    }.getOrNull()
 
     internal fun isRightViewAgencyVisible(agency: Any): Boolean {
         val rightView = rightViewAgencyRoot(agency) ?: return false
@@ -4532,33 +4862,6 @@ object Hooks {
         return true
     }
 
-    private fun performRightControlClickFallback(): Boolean {
-        val activity = gCurrentActivity ?: return false
-        val decor = runCatching { activity.window?.decorView }.getOrNull() ?: return false
-        val hits = ArrayList<View>()
-        fun walk(view: View?) {
-            if (view == null) return
-            if (rightControlKindOf(view) == RightControlKind.COMMENT) {
-                hits.add(view)
-                return
-            }
-            if (view is ViewGroup) for (i in 0 until view.childCount) walk(view.getChildAt(i))
-        }
-        walk(decor)
-        for (view in hits.asReversed()) {
-            try {
-                if (!view.isShown || !isInsideCurrentActivityDecor(view)) continue
-                if (!view.isClickable && !view.hasOnClickListeners()) continue
-                val clicked = view.performClick()
-                LogUtil.info("双击评论兜底点击 | class=${view.javaClass.name} | id=${viewEntryName(view)} | clicked=$clicked")
-                if (clicked) return true
-            } catch (e: Throwable) {
-                LogUtil.warn("双击评论兜底点击失败: ${e.javaClass.simpleName}: ${e.message}")
-            }
-        }
-        return false
-    }
-
     private fun rightControlKindOf(view: View): RightControlKind? {
         synchronized(gKnownRightControlViews) { gKnownRightControlViews[view] }?.let { return it }
         return runCatching { rightKindByKnownId(view) }.getOrNull()
@@ -4575,34 +4878,28 @@ object Hooks {
         return false
     }
 
-    private fun performNativeCommentControlClick(): Boolean {
-        val roots = synchronized(gKnownRightRoots) { gKnownRightRoots.keys.toList() }
+    private fun performNativeCommentControlClick(root: View, isCurrent: () -> Boolean): Boolean {
         val candidates = LinkedHashSet<View>()
-        synchronized(gKnownRightControlViews) {
-            for ((view, kind) in gKnownRightControlViews) {
-                if (kind == RightControlKind.COMMENT && roots.any { root -> isDescendantOf(view, root) }) {
-                    candidates.add(view)
-                }
-            }
-        }
-        fun collectCommentViews(view: View?, depth: Int) {
-            if (view == null || depth > 16) return
-            if (isCommentControlView(view)) {
+        fun collect(view: View, depth: Int) {
+            if (depth > 16) return
+            if (rightControlKindOf(view) == RightControlKind.COMMENT || isCommentControlView(view)) {
                 candidates.add(view)
                 return
             }
-            if (view is ViewGroup) for (i in 0 until view.childCount) collectCommentViews(view.getChildAt(i), depth + 1)
+            if (view is ViewGroup) for (index in 0 until view.childCount) collect(view.getChildAt(index), depth + 1)
         }
-        for (root in roots) collectCommentViews(root, 0)
-        for (view in candidates.reversed()) {
+        collect(root, 0)
+        for (view in candidates) {
+            if (!isCurrent()) return false
+            if (!view.isAttachedToWindow || !isInsideCurrentActivityDecor(view) || !isDescendantOf(view, root)) continue
+            if (!view.isClickable && !view.hasOnClickListeners()) continue
             try {
-                if (!isInsideCurrentActivityDecor(view)) continue
-                if (!view.isClickable && !view.hasOnClickListeners()) continue
                 val clicked = view.performClick()
-                LogUtil.info("双击评论控件点击 | pkg=$gPkg | class=${view.javaClass.name} | id=${viewEntryName(view)} | clicked=$clicked")
+                LogUtil.info("双击评论当前页控件点击 | class=${view.javaClass.name} | clicked=$clicked")
                 if (clicked) return true
-            } catch (e: Throwable) {
-                LogUtil.warn("双击评论控件点击失败: ${e.javaClass.simpleName}: ${e.message}")
+            } catch (error: Throwable) {
+                LogUtil.warn("双击评论当前页点击失败: ${error.javaClass.simpleName}: ${error.message}")
+                return false
             }
         }
         return false
@@ -4657,65 +4954,73 @@ object Hooks {
         return walk(source, 0)
     }
 
-    internal fun currentCommentHolder(source: Any? = null): Any? {
-        val candidates = mutableListOf<Any>()
-        fun fromController(controller: Any?) {
-            if (controller == null) return
-            try {
-                val holder = controller.javaClass.getMethod(gNames.seriesHolderGetter).invoke(controller)
-                val root = holder?.let { shortVideoHolderRoot(it) }
-                if (holder != null && root != null && isInsideCurrentActivityDecor(root) && isShortVideoHolderVisible(holder)) candidates.add(holder)
-            } catch (_: Throwable) {}
-        }
-        if (source != null) fromController(findFieldValue(source, "a"))
-        if (candidates.isNotEmpty()) return candidates.first()
-        for ((holder, _) in shortVideoHolderSnapshot()) {
-            if (isShortVideoHolderVisible(holder)) candidates.add(holder)
-        }
-        return candidates.maxByOrNull { holder ->
-            val root = shortVideoHolderRoot(holder)
+    internal fun currentCommentHolder(): Any? {
+        val pages = shortVideoHolderSnapshot().mapNotNull { (holder, _) ->
+            val root = shortVideoHolderRoot(holder) ?: return@mapNotNull null
             val rect = Rect()
-            if (root != null && isInsideCurrentActivityDecor(root) && root.getGlobalVisibleRect(rect)) {
-                rect.width().toLong() * rect.height().toLong()
-            } else 0L
-        }?.takeIf { holder ->
-            val root = shortVideoHolderRoot(holder)
-            root != null && isInsideCurrentActivityDecor(root)
+            if (!root.isAttachedToWindow || !root.isShown || !isInsideCurrentActivityDecor(root) ||
+                root.width <= 0 || root.height <= 0 || !root.getGlobalVisibleRect(rect)) return@mapNotNull null
+            CommentPage(holder, rect.width().toLong() * rect.height(), root.width.toLong() * root.height)
         }
+        return CommentTargetPolicy.currentPage(pages)
+    }
+
+    internal fun commentVideoIdentity(holder: Any): CommentVideoIdentity? {
+        val data = gNames.fullscreenDataField.takeIf { it.isNotBlank() }?.let { findFieldValue(holder, it) }
+        return CommentTargetPolicy.identity(data) ?: CommentTargetPolicy.boundIdentity(holder)
+    }
+
+    private fun commentAgencyMatches(agency: Any, holderRoot: View, expected: CommentVideoIdentity): Boolean {
+        val root = rightViewAgencyRoot(agency) ?: return false
+        if (!root.isAttachedToWindow || !isInsideCurrentActivityDecor(root) || !isDescendantOf(root, holderRoot)) return false
+        val component = findFieldValue(agency, gNames.rightContainerField) ?: return false
+        return CommentTargetPolicy.validTarget(expected, CommentTargetPolicy.boundIdentity(agency),
+            CommentTargetPolicy.boundIdentity(component))
     }
 
     internal fun isRightControlTouch(event: MotionEvent): Boolean {
         val activity = gCurrentActivity ?: return false
         val rect = Rect()
         val offset = IntArray(2)
+        activity.window.decorView.rootView.getLocationOnScreen(offset)
         fun hit(view: View): Boolean {
             if (!isInsideCurrentActivityDecor(view) || !view.isShown || view.width <= 0 || view.height <= 0) return false
             if (!view.getGlobalVisibleRect(rect)) return false
-            view.rootView.getLocationOnScreen(offset)
             rect.offset(offset[0], offset[1])
             return rect.contains(event.rawX.toInt(), event.rawY.toInt())
         }
         val controls = synchronized(gKnownRightControlViews) { gKnownRightControlViews.keys.toList() }
-        if (controls.any(::hit)) return true
-        fun walk(view: View, inRight: Boolean, depth: Int): Boolean {
-            if (depth > 32 || !hit(view)) return false
-            val inside = inRight || isRightContainer(view)
-            if (isSeriesCornerSlot(view) || inside && rightKindForView(view) != null) return true
-            if (view is ViewGroup) {
-                for (index in view.childCount - 1 downTo 0) {
-                    if (walk(view.getChildAt(index), inside, depth + 1)) return true
-                }
+        if (controls.any { it.alpha > 0f && hit(it) }) return true
+        fun hitRightAction(view: View, root: View): Boolean {
+            var child = view
+            while (child !== root) {
+                if ((child.isClickable || child.hasOnClickListeners()) && hit(child)) return true
+                child = child.parent as? View ?: break
             }
             return false
         }
-        return walk(activity.window.decorView, false, 0)
+        fun walk(view: View, rightRoot: View?, depth: Int): Boolean {
+            if (depth > 32 || !view.isShown || view.alpha <= 0f) return false
+            val root = rightRoot ?: view.takeIf(::isRightContainer)
+            val hitView = hit(view)
+            if (root != null && rightKindForView(view) != null && (hitView || hitRightAction(view, root))) return true
+            if (!hitView) return false
+            if (isSeriesCornerSlot(view)) return true
+            if (view is ViewGroup) {
+                for (index in view.childCount - 1 downTo 0) {
+                    if (walk(view.getChildAt(index), root, depth + 1)) return true
+                }
+            }
+            return root != null && view !== root && view !is ViewGroup && (view.isClickable || view.hasOnClickListeners())
+        }
+        return walk(activity.window.decorView, null, 0)
     }
 
     private var gPlaybackControlTouchOwner: java.lang.ref.WeakReference<Activity>? = null
-    private val gPlaybackControlTouches = LinkedHashSet<Long>()
+    private val gPlaybackControlTouches = LinkedHashMap<Long, Boolean>()
 
-    internal fun playbackControlGuardEnabled(): Boolean =
-        gMasterOn && isCnPlayerLayout() && (gControlOn || gPlayerOn || anyRightControlEnabled() || gDoubleTapCommentOn)
+    internal fun playbackControlGuardEnabled(): Boolean = gMasterOn &&
+        (gControlOn || gPlayerOn || gVideoInfoOn || anyRightControlEnabled() || gDoubleTapCommentOn || gRestoreControlsOnPause)
 
     internal fun recordPlaybackControlTouch(activity: Activity, event: MotionEvent) {
         if (!playbackControlGuardEnabled() || event.actionMasked != MotionEvent.ACTION_DOWN) return
@@ -4723,15 +5028,19 @@ object Hooks {
             gPlaybackControlTouchOwner = java.lang.ref.WeakReference(activity)
             gPlaybackControlTouches.clear()
         }
-        if (!isRightControlTouch(event)) return
-        gPlaybackControlTouches.add(event.downTime)
-        while (gPlaybackControlTouches.size > 12) gPlaybackControlTouches.remove(gPlaybackControlTouches.first())
-        LogUtil.incr("playbackControlTouchTracked")
+        if (event.downTime in gPlaybackControlTouches) return
+        val rightControl = isRightControlTouch(event)
+        gPlaybackControlTouches[event.downTime] = rightControl
+        while (gPlaybackControlTouches.size > 12) gPlaybackControlTouches.remove(gPlaybackControlTouches.keys.first())
+        if (rightControl) LogUtil.incr("playbackControlTouchTracked")
     }
 
-    internal fun isPlaybackControlGesture(event: MotionEvent): Boolean =
-        playbackControlGuardEnabled() && gPlaybackControlTouchOwner?.get() === gCurrentActivity &&
-            event.downTime in gPlaybackControlTouches
+    internal fun isPlaybackControlGesture(event: MotionEvent): Boolean {
+        if (!playbackControlGuardEnabled() || Looper.myLooper() != Looper.getMainLooper()) return false
+        val activity = gCurrentActivity ?: return false
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) recordPlaybackControlTouch(activity, event)
+        return gPlaybackControlTouchOwner?.get() === activity && gPlaybackControlTouches[event.downTime] == true
+    }
 
     internal fun isCommentDialogCloseGraceActive(): Boolean {
         val closedAt = gCommentDialogClosedAt
@@ -4751,10 +5060,18 @@ object Hooks {
         }.getOrDefault(false)
     }
 
-    internal fun openCurrentCommentFromDoubleTap(source: Any? = null): Boolean {
+    internal fun openCurrentCommentFromDoubleTap(): Boolean {
         if (!gMasterOn || !gDoubleTapCommentOn || gRightControlGesture) return false
         refreshCommentDialogState()
         if (gCommentDialogShowing) return false
+        val activity = gCurrentActivity ?: return false
+        val holder = currentCommentHolder() ?: return false
+        val holderRoot = shortVideoHolderRoot(holder) ?: return false
+        val identity = commentVideoIdentity(holder) ?: return false
+        if (gVideoScrolling.keys.any { it.isAttachedToWindow }) return false
+        fun current(): Boolean = activity === gCurrentActivity && gMasterOn && gDoubleTapCommentOn &&
+            currentCommentHolder() === holder && commentVideoIdentity(holder)?.let { identity.matches(it) } == true &&
+            !gVideoScrolling.keys.any { it.isAttachedToWindow }
         val now = android.os.SystemClock.uptimeMillis()
         if (gLastDoubleTapCommentAt > 0L && now - gLastDoubleTapCommentAt <= 350L &&
             gCommentDialogClosedAt < gLastDoubleTapCommentAt
@@ -4775,143 +5092,30 @@ object Hooks {
             return true
         }
         try {
-            val holder = if (gPkg == TargetNames.CN_PACKAGE) currentCommentHolder(source) else null
-            val holderRoot = holder?.let { shortVideoHolderRoot(it) }
-            if (gPkg == TargetNames.CN_PACKAGE && holder != null) {
-                findAgencyInObjectGraph(holder, gNames.rightViewAgency)?.let { agency ->
-                    registerRightViewAgency(agency)
+            findAgencyInObjectGraph(holder, gNames.rightViewAgency)?.let { rememberRightViewAgency(it) }
+            val agencies = rightViewAgencySnapshot().filter { commentAgencyMatches(it, holderRoot, identity) }
+            if (agencies.size != 1 || !current()) {
+                LogUtil.warn("双击评论目标未就绪，拒绝使用其他视频入口 | holder=${holder.javaClass.name} | vid=${identity.vid} | matches=${agencies.size}")
+                return false
+            }
+            val agency = agencies.single()
+            fun targetCurrent(): Boolean = current() && commentAgencyMatches(agency, holderRoot, identity)
+            if (!targetCurrent()) return false
+            try {
+                if (invokeShowCommentDialog(agency, gNames.rightViewAgencyEventMethod, "show_comment_dialog")) {
+                    return accepted("${agency.javaClass.name}.${gNames.rightViewAgencyEventMethod}|vid=${identity.vid}|series=${identity.seriesId}")
                 }
+            } catch (error: Throwable) {
+                LogUtil.error("双击评论当前视频入口执行失败 | vid=${identity.vid}", error)
+                return false
             }
-            if (gPkg == TargetNames.CN_PACKAGE && rightViewAgencySnapshot().isEmpty()) {
-                findAgencyNearView(holderRoot ?: gCurrentActivity?.window?.decorView)?.let { agency ->
-                    rememberRightViewAgency(agency)
-                }
-            }
-            val visibleAgencies = rightViewAgencySnapshot().asReversed().filter { agency ->
-                val root = rightViewAgencyRoot(agency)
-                root != null && isInsideCurrentActivityDecor(root) && root.isShown && root.getGlobalVisibleRect(Rect())
-            }
-            val agencies = if (holderRoot != null) visibleAgencies.filter { agency ->
-                rightViewAgencyRoot(agency)?.let { isDescendantOf(it, holderRoot) } == true
-            } else visibleAgencies.takeIf { it.size == 1 }.orEmpty()
-            if (gPkg == TargetNames.CN_PACKAGE && agencies.isNotEmpty()) {
-                LogUtil.info("国版评论 Agency 候选 | count=${agencies.size} | class=${agencies.joinToString { it.javaClass.name }}")
-            }
-            for (agency in agencies) {
-                try {
-                    if (invokeShowCommentDialog(agency, gNames.rightViewAgencyEventMethod, "show_comment_dialog")) {
-                        return accepted("${agency.javaClass.name}.${gNames.rightViewAgencyEventMethod}")
-                    }
-                } catch (e: Throwable) {
-                    LogUtil.warn("评论 Agency 请求失败: ${e.javaClass.simpleName}: ${e.message}")
-                }
-            }
-            if (performNativeCommentControlClick()) {
-                return accepted("native-comment-control")
-            }
-            if (showCommentViaDialogHelper()) return accepted("comment-dialog-helper")
-            if (performRightControlClickFallback()) {
-                return accepted("right-control-fallback")
-            }
-            LogUtil.warn("双击评论无当前视频入口 | holder=${holder?.javaClass?.name} agencies=${agencies.size}")
+            val root = rightViewAgencyRoot(agency) ?: return false
+            if (performNativeCommentControlClick(root, ::targetCurrent)) return accepted("current-page-control|vid=${identity.vid}")
+            LogUtil.warn("双击评论无当前视频入口 | holder=${holder.javaClass.name} | vid=${identity.vid}")
             return false
         } finally {
             gCommentOpenInFlight.set(false)
         }
-    }
-
-    private val gCommentHelperApi = java.util.concurrent.atomic.AtomicReference<Any?>()
-
-    internal fun registerCommentDialogHelper(helper: Any?) {
-        if (helper == null) return
-        gCommentHelperApi.set(helper)
-    }
-
-    internal fun showCommentViaDialogHelper(): Boolean {
-        val helper = gCommentHelperApi.get() ?: return false
-        val methods = runCatching { helper.javaClass.declaredMethods.toList() }.getOrDefault(emptyList())
-        val target = methods.firstOrNull { m ->
-            m.name == "doShowCommentDialog" && m.parameterCount == 1 && m.returnType == Void.TYPE
-        } ?: return false
-        val argType = target.parameterTypes[0]
-        val argValue = resolveCommentLaunchArg(helper, argType) ?: run {
-            LogUtil.warn("评论弹层参数不可用 | helper=${helper.javaClass.name} | argType=${argType.name}")
-            return false
-        }
-        return runCatching {
-            target.isAccessible = true
-            target.invoke(helper, argValue)
-            LogUtil.info("评论弹层已通过 CommentDialogHelper 触发 | helper=${helper.javaClass.name}")
-            true
-        }.onFailure {
-            LogUtil.warn("评论弹层触发失败: ${it.javaClass.simpleName}: ${it.message}")
-        }.getOrDefault(false)
-    }
-
-    private fun resolveCommentLaunchArg(helper: Any, argType: Class<*>): Any? {
-        var cursor: Class<*>? = helper.javaClass
-        var depth = 0
-        while (cursor != null && cursor != Any::class.java && depth < 8) {
-            for (field in runCatching { cursor.declaredFields.toList() }.getOrDefault(emptyList())) {
-                if (!argType.isAssignableFrom(field.type)) continue
-                val value = runCatching {
-                    field.isAccessible = true
-                    field.get(helper)
-                }.getOrNull()
-                if (value != null) return value
-            }
-            cursor = runCatching { cursor!!.superclass }.getOrNull()
-            depth++
-        }
-        return null
-    }
-
-    private val gAgencyClassCache = java.util.concurrent.atomic.AtomicReference<Class<*>?>()
-
-    private fun agencyClassOrNull(): Class<*>? {
-        val name = gNames.rightViewAgency
-        if (name.isBlank()) return null
-        gAgencyClassCache.get()?.takeIf { it.name == name }?.let { return it }
-        val loader = gCurrentActivity?.classLoader ?: appCtx?.classLoader ?: return null
-        val loaded = runCatching { Class.forName(name, false, loader) }.getOrNull() ?: return null
-        gAgencyClassCache.set(loaded)
-        return loaded
-    }
-
-    private fun findAgencyNearView(root: View?): Any? {
-        val target = agencyClassOrNull() ?: return null
-        var visited = 0
-        fun walk(node: Any?, depth: Int): Any? {
-            if (node == null || depth > 6 || visited++ > 4096) return null
-            if (target.isInstance(node)) return node
-            if (node is String || node is Number || node is Boolean || node is Enum<*>) return null
-            if (node is View) {
-                if (node is ViewGroup) {
-                    for (i in 0 until node.childCount) {
-                        walk(node.getChildAt(i), depth + 1)?.let { return it }
-                    }
-                }
-                return null
-            }
-            var owner: Class<*>? = node.javaClass
-            var ownerDepth = 0
-            while (owner != null && owner != Any::class.java && ownerDepth++ < 6) {
-                for (field in runCatching { owner.declaredFields.toList() }.getOrDefault(emptyList())) {
-                    if (java.lang.reflect.Modifier.isStatic(field.modifiers) || field.type.isPrimitive) continue
-                    val typeName = field.type.name
-                    if (typeName.startsWith("java.") || typeName.startsWith("kotlin.") ||
-                        typeName.startsWith("androidx.") || typeName.startsWith("android.")) continue
-                    val child = runCatching {
-                        field.isAccessible = true
-                        field.get(node)
-                    }.getOrNull() ?: continue
-                    walk(child, depth + 1)?.let { return it }
-                }
-                owner = runCatching { owner!!.superclass }.getOrNull()
-            }
-            return null
-        }
-        return walk(root, 0)
     }
 
     internal fun registerShortSeriesFragment(fragment: Any?) {
@@ -4983,7 +5187,7 @@ object Hooks {
             if (!isInsideCurrentActivityDecor(view) || !view.isShown || view.width <= 0 || view.height <= 0 ||
                 !view.getGlobalVisibleRect(rect)) continue
             val area = rect.width().toLong() * rect.height()
-            if (area * 4L < view.width.toLong() * view.height || area < bestArea) continue
+            if (area * 2L <= view.width.toLong() * view.height || area < bestArea) continue
             bestArea = area
             best = entry
         }
@@ -5030,21 +5234,20 @@ object Hooks {
             source.javaClass.name == gNames.rightViewAgency -> rightViewAgencyRoot(source)
             else -> playbackValue(source, "getRootView") as? View
         }
-        if (root != null && (!isInsideCurrentActivityDecor(root) || !root.isShown)) return
+        if (root != null && (!root.isAttachedToWindow || !isInsideCurrentActivityDecor(root))) return
         val current = currentShortVideoHolder()
-        if (root == null && source != null) {
-            val owners = synchronized(holderPlayers) {
-                holderPlayers.entries.filter { it.value.get() === source }.map { it.key }
-            }
-            if (owners.isNotEmpty() && owners.none { it === current?.first }) return
-        }
         if (holder && current?.first !== source) return
-        if (root != null && current != null) {
-            val currentRoot = shortVideoHolderRoot(current.first)
-            if (currentRoot != null && !isDescendantOf(root, currentRoot) && !isDescendantOf(currentRoot, root)) return
-        }
-        if (root != null) setVideoPaused(paused, reason)
-        refreshVideoPauseState(reason, if (root != null || current == null) paused else null)
+        val currentRoot = current?.first?.let(::shortVideoHolderRoot)
+        val ownsVisiblePage = currentRoot != null && root != null &&
+            (isDescendantOf(root, currentRoot) || isDescendantOf(currentRoot, root))
+        if (root != null && currentRoot != null && !ownsVisiblePage) return
+        val owners = if (root == null && source != null) synchronized(holderPlayers) {
+            holderPlayers.entries.filter { it.value.get() === source }.map { it.key }
+        } else emptyList()
+        val ownsPlayer = current != null && owners.any { it === current.first }
+        if (owners.isNotEmpty() && !ownsPlayer) return
+        val hasFallback = ownsVisiblePage || ownsPlayer || current == null && root?.isShown == true
+        refreshVideoPauseState(reason, paused.takeIf { hasFallback })
     }
 
     internal fun shouldForceShortVideoCleanMask(): Boolean {
@@ -5072,6 +5275,7 @@ object Hooks {
     internal fun restoreForcedShortVideoMask(holder: Any) {
         try {
             val mask = findFieldValue(holder, gNames.shortMaskField) as? View ?: return
+            if (isVideoRenderNode(mask)) return
             val original = synchronized(gForcedShortMaskVisibility) {
                 gForcedShortMaskVisibility.remove(mask)
             } ?: return
@@ -5346,12 +5550,153 @@ object Hooks {
     private val pauseRecovery = PlaybackRecoveryState()
     private var videoStateRefresh: Runnable? = null
     private var videoStateFallback: Boolean? = null
+    private var videoStateFallbackHolder: java.lang.ref.WeakReference<Any>? = null
     private var pauseUiRetry: Runnable? = null
+
+    @Volatile private var gNativeSpeedHold = false
+    private var nativeSpeedHoldUntil = 0L
+    private var nativeSpeedRelease: Runnable? = null
+    private val speedUiRecovery = SpeedUiRecovery<View>()
+
+    internal fun nativeSpeedHoldActive(): Boolean {
+        if (!gNativeSpeedHold) return false
+        if (android.os.SystemClock.uptimeMillis() >= nativeSpeedHoldUntil) {
+            gNativeSpeedHold = false
+            return false
+        }
+        return true
+    }
+
+    private fun clearNativeSpeedHold() {
+        nativeSpeedRelease?.let { mainHandler.removeCallbacks(it) }
+        nativeSpeedRelease = null
+        gNativeSpeedHold = false
+        nativeSpeedHoldUntil = 0L
+        speedUiRecovery.clear()
+    }
+
+    private fun rememberNativeSpeedUi() {
+        val holder = currentShortVideoHolder()?.first ?: return
+        val identity = commentVideoIdentity(holder) ?: return
+        val root = shortVideoHolderRoot(holder) ?: return
+        if (!speedUiRecovery.begin(holder, identity)) return
+        val targets = LinkedHashSet<View>()
+        synchronized(gKnownVideoInfoViews) { targets.addAll(gKnownVideoInfoViews.keys) }
+        synchronized(gKnownRightControlViews) { targets.addAll(gKnownRightControlViews.keys) }
+        synchronized(gKnownRightRoots) { targets.addAll(gKnownRightRoots.keys) }
+        for (view in targets) {
+            if (!view.isAttachedToWindow || !isDescendantOf(view, root) || isNativeConditionalView(view)) continue
+            var node: View? = view
+            repeat(8) {
+                val current = node ?: return@repeat
+                if (current === root || isVideoRenderNode(current) || isNativeConditionalView(current)) {
+                    node = null
+                    return@repeat
+                }
+                val saved = synchronized(gSavedViewStates) { gSavedViewStates[current] }
+                val paused = synchronized(gPauseForcedStates) { gPauseForcedStates[current] }
+                speedUiRecovery.remember(current, saved?.visibility ?: paused?.nativeVisibility ?: current.visibility,
+                    saved?.alpha ?: paused?.nativeAlpha ?: current.alpha)
+                node = current.parent as? View
+            }
+        }
+    }
+
+    private fun restoreNativeSpeedUi(): Int {
+        val holder = currentShortVideoHolder()?.first ?: return 0
+        val identity = commentVideoIdentity(holder) ?: return 0
+        val root = shortVideoHolderRoot(holder) ?: return 0
+        var restored = 0
+        for ((view, state) in speedUiRecovery.snapshot(holder, identity)) {
+            if (!view.isAttachedToWindow || !isDescendantOf(view, root) || isNativeConditionalView(view) ||
+                state.visibility != View.VISIBLE || state.alpha <= 0f) continue
+            if (view.visibility == state.visibility && view.alpha == state.alpha) continue
+            internalViewMutation { view.visibility = state.visibility; view.alpha = state.alpha }
+            view.requestLayout()
+            view.invalidate()
+            restored++
+        }
+        return restored
+    }
+
+    internal fun onNativeSpeedSource(source: String, before: Boolean = false) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            val owner = java.lang.ref.WeakReference(gCurrentActivity)
+            mainHandler.post { if (owner.get() === gCurrentActivity) onNativeSpeedSource(source, before) }
+            return
+        }
+        val manual = source == "LONG_PRESS" || source == "HORIZONTAL_DRAG" || source == "SPEED_LOCK"
+        val release = source == "LONG_PRESS_RELEASE" || source == "PLAYER_RESTORE" || source == "SPEED_LOCK"
+        if (!manual && !release) return
+        if (!gMasterOn || !gUiActive) {
+            clearNativeSpeedHold()
+            return
+        }
+        if (manual && before) {
+            nativeSpeedRelease?.let { mainHandler.removeCallbacks(it) }
+            nativeSpeedRelease = null
+            rememberNativeSpeedUi()
+            gNativeSpeedHold = true
+            nativeSpeedHoldUntil = android.os.SystemClock.uptimeMillis() + 8000L
+            return
+        }
+        if (!release) return
+        nativeSpeedRelease?.let { mainHandler.removeCallbacks(it) }
+        val owner = java.lang.ref.WeakReference(gCurrentActivity)
+        val holder = java.lang.ref.WeakReference(currentShortVideoHolder()?.first)
+        val identity = holder.get()?.let(::commentVideoIdentity)
+        val session = pauseRecovery.session
+        val generation = speedUiRecovery.generation
+        var attempt = 0
+        val task = object : Runnable {
+            override fun run() {
+                if (nativeSpeedRelease !== this) return
+                val current = holder.get()
+                if (!gMasterOn || !gUiActive || owner.get() !== gCurrentActivity || session != pauseRecovery.session ||
+                    current == null || currentShortVideoHolder()?.first !== current || identity == null ||
+                    commentVideoIdentity(current) != identity || generation != speedUiRecovery.generation) {
+                    clearNativeSpeedHold()
+                    return
+                }
+                gNativeSpeedHold = false
+                nativeSpeedHoldUntil = 0L
+                val paused = detectPausedFromShortVideoHolders() ?: detectPausedFromVideoLayers()
+                if (paused != null) setVideoPaused(paused, "native-speed:$source/settled")
+                recomputeUiAfterNativeSpeed(source)
+                if (++attempt < 2) mainHandler.postDelayed(this, 450L) else {
+                    nativeSpeedRelease = null
+                    speedUiRecovery.clear()
+                }
+            }
+        }
+        nativeSpeedRelease = task
+        mainHandler.postDelayed(task, 350L)
+        LogUtil.info("原生长按倍速结束 | source=$source | paused=$gVideoPaused")
+    }
+
+    internal fun recomputeUiAfterNativeSpeed(source: String) {
+        if (!gMasterOn || !gUiActive || Looper.myLooper() != Looper.getMainLooper()) return
+        if (gVideoScrolling.keys.any { it.isAttachedToWindow }) return
+        val tracked = synchronized(gSavedViewStates) { gSavedViewStates.size }
+        val restored = restoreNativeSpeedUi()
+        if (gRestoreControlsOnPause && gVideoPaused) {
+            pauseRecovery.invalidate()
+            setVideoPaused(true, "native-speed:$source/repair")
+        } else performFullUiRefresh()
+        LogUtil.info("长按倍速后界面重算完成 | source=$source | paused=$gVideoPaused | tracked=$tracked | layers=$restored | retained=true")
+    }
+
+    internal fun onPlaybackHolderRebound(holder: Any) {
+        PreplayOverlayRecovery.onHolderRebound(holder)
+        if (videoStateFallbackHolder?.get() === holder) cancelVideoStateRefresh()
+        if (speedUiRecovery.owns(holder)) clearNativeSpeedHold()
+    }
 
     private fun cancelVideoStateRefresh() {
         videoStateRefresh?.let { mainHandler.removeCallbacks(it) }
         videoStateRefresh = null
         videoStateFallback = null
+        videoStateFallbackHolder = null
     }
 
     internal fun refreshVideoPauseState(reason: String, fallback: Boolean? = null) {
@@ -5367,7 +5712,10 @@ object Hooks {
             if (fallback != null) setVideoPaused(fallback, "$reason/inactive")
             return
         }
-        videoStateFallback = fallback
+        if (fallback != null) {
+            videoStateFallback = fallback
+            videoStateFallbackHolder = currentShortVideoHolder()?.first?.let { java.lang.ref.WeakReference(it) }
+        }
         videoStateRefresh?.let { mainHandler.removeCallbacks(it) }
         val owner = java.lang.ref.WeakReference(gCurrentActivity)
         var attempt = 0
@@ -5376,15 +5724,15 @@ object Hooks {
                 if (videoStateRefresh !== this || !gUiActive || owner.get() !== gCurrentActivity) return
                 val current = currentShortVideoHolder()
                 val live = current?.let { liveHolderPaused(it.first) } ?: detectPausedFromVideoLayers()
-                val detected = live ?: videoStateFallback ?:
-                    current?.second?.let { when (it) { 1 -> false; 2 -> true; else -> null } }
+                val hint = videoStateFallback?.takeIf {
+                    val target = videoStateFallbackHolder
+                    if (target == null) current == null else target.get()?.let { it === current?.first } == true
+                }
+                val detected = live ?: hint ?: current?.second?.let { when (it) { 1 -> false; 2 -> true; else -> null } }
                 setVideoPaused(detected ?: gVideoPaused, "$reason/reconcile-$attempt")
                 if (videoStateRefresh !== this) return
                 if (++attempt < 3) mainHandler.postDelayed(this, if (attempt == 1) 160L else 320L)
-                else {
-                    videoStateRefresh = null
-                    videoStateFallback = null
-                }
+                else cancelVideoStateRefresh()
             }
         }
         videoStateRefresh = task
@@ -5449,11 +5797,14 @@ object Hooks {
         if (gPauseCandidate != null) return
         val revision = ++gPauseRevision
         val owner = java.lang.ref.WeakReference(gCurrentActivity)
+        val candidateHolder = java.lang.ref.WeakReference(currentShortVideoHolder()?.first)
         val task = Runnable {
             gPauseCandidate = null
             if (revision != gPauseRevision || !gUiActive || owner.get() !== gCurrentActivity) return@Runnable
             if (gVideoScrolling.keys.any { it.isAttachedToWindow }) return@Runnable
-            val actual = currentShortVideoHolder()?.let { liveHolderPaused(it.first) } ?: detectPausedFromVideoLayers()
+            val current = currentShortVideoHolder()?.first
+            if (current !== candidateHolder.get()) return@Runnable
+            val actual = current?.let(::liveHolderPaused) ?: detectPausedFromVideoLayers()
             setVideoPaused(actual ?: true, "$reason/settled")
         }
         gPauseCandidate = task
@@ -5480,26 +5831,34 @@ object Hooks {
             restoreShortVideoNativeControls()
             setVideoToolbarsVisible(true)
             restoreKnownSeriesBarsForPause()
-            forcePauseRestoreControls()
+            forcePauseRestoreControls(force = true)
             restoreNativeBottomWindowColor(gCurrentActivity)
             forceRestoreBottomChrome("pause-restore")
             restoreFoldedBottomReserve()
-            requestUiRefresh()
             val revision = pauseRecovery.revision
             val owner = java.lang.ref.WeakReference(gCurrentActivity)
-            val task = Runnable {
-                pauseUiRetry = null
-                if (pauseRecovery.isCurrent(revision, true) && gUiActive && gMasterOn &&
-                    gRestoreControlsOnPause && gVideoPaused && owner.get() === gCurrentActivity) {
+            val holder = java.lang.ref.WeakReference(currentShortVideoHolder()?.first)
+            var retry = 0
+            val task = object : Runnable {
+                override fun run() {
+                    pauseUiRetry = null
+                    if (!pauseRecovery.isCurrent(revision, true) || !gUiActive || !gMasterOn ||
+                        !gRestoreControlsOnPause || !gVideoPaused || owner.get() !== gCurrentActivity ||
+                        holder.get() !== currentShortVideoHolder()?.first) return
+                    restoreShortVideoNativeControls()
                     restoreAllSavedViewsForPause()
                     restoreKnownSeriesBarsForPause()
-                    forcePauseRestoreControls()
+                    forcePauseRestoreControls(force = true)
                     restoreFoldedBottomReserve()
                     nudgePauseProgressLine()
+                    PlaybackRecoveryState.retryDelay(++retry)?.let {
+                        pauseUiRetry = this
+                        mainHandler.postDelayed(this, it)
+                    }
                 }
             }
             pauseUiRetry = task
-            mainHandler.postDelayed(task, 180L)
+            mainHandler.postDelayed(task, PlaybackRecoveryState.retryDelay(0)!!)
         } else {
             restorePauseForcedViews()
             if (gPlayerOn) setVideoToolbarsVisible(false)
@@ -5675,7 +6034,7 @@ object Hooks {
                 if (gMasterOn && gControlOn && !(gRestoreControlsOnPause && gVideoPaused)) scanTreeQuick(root)
                 else scanTreeRestore(root)
 
-                if (gMasterOn && (gHomeTabsOn || gHomeMenuOn || gHomeSearchOn || gVideoInfoOn || gDanmakuOn || gFullscreenWatchHideOn) &&
+                if (gMasterOn && (gHomeTabsOn || gHomeChannelsIndividual || gHomeMenuOn || gHomeSearchOn || gVideoInfoOn || gDanmakuOn || gFullscreenWatchHideOn) &&
                     !(gRestoreControlsOnPause && gVideoPaused)) {
                     scanTreeHomeCompact(root)
                 }
@@ -5691,13 +6050,13 @@ object Hooks {
             else if (!gRefreshOff) restoreRefreshAccessories()
             if (gMasterOn && gPlayerOn && !(gRestoreControlsOnPause && gVideoPaused)) for (root in allRoots) scanTreeFeedSeriesEntryBar(root)
             else restoreFeedSeriesEntryBars(false)
+            for (root in allRoots) scanTreeBottomTabs(root)
             syncShortVideoMasks()
             syncCnHomeFragmentMasks()
             refreshRightControlVisibility()
             reapplyOpacityTargets()
             restorePausedVideoInfo()
             if (gMasterOn && gControlOn && !(gRestoreControlsOnPause && gVideoPaused)) {
-                enforceNativeMainBottomHidden(gCurrentActivity)
                 enforceKnownFeedViewportBottomMargin()
             }
         } catch (e: Exception) {
@@ -5716,7 +6075,7 @@ object Hooks {
     }
     private var gUiFullRefresh = false
     private var gUiScheduled = false
-    private var gUiActive = false
+    internal var gUiActive = false
     private var gUiFrameRoot: java.lang.ref.WeakReference<View>? = null
     private var gUiOwner: java.lang.ref.WeakReference<Activity>? = null
     private var gUiFocusObserver: android.view.ViewTreeObserver? = null
@@ -5737,7 +6096,8 @@ object Hooks {
     }
 
     internal fun uiFeaturesEnabled(): Boolean = gMasterOn && (
-        gControlOn || gPlayerOn || gProgressOff || gHomeTabsOn || gHomeMenuOn ||
+        gControlOn || gPlayerOn || gProgressOff || gHomeTabsOn || gHomeChannelsIndividual || gBottomTabsOn ||
+            gBottomTabsIndividual || gHomeMenuOn ||
             gHomeSearchOn || gVideoInfoOn || gDanmakuOn || gFullscreenWatchHideOn || gRefreshOff || anyRightControlEnabled() ||
             qualityNoticeBlockingEnabled() || OpacityControl.entries.any(::opacityEnabled)
         )
@@ -5842,9 +6202,10 @@ object Hooks {
         try {
             if (!gUiResourcesReady) resolveUiResources(root)
             val restoring = gRestoreControlsOnPause && gVideoPaused
+            if (gBottomTabsOn || gBottomTabsIndividual) scanTreeBottomTabs(root)
             if (!restoring) {
                 if (gControlOn) scanTreeQuick(root)
-                if (gHomeTabsOn || gHomeMenuOn || gHomeSearchOn || gVideoInfoOn || gDanmakuOn || gFullscreenWatchHideOn) scanTreeHomeCompact(root)
+                if (gHomeTabsOn || gHomeChannelsIndividual || gHomeMenuOn || gHomeSearchOn || gVideoInfoOn || gDanmakuOn || gFullscreenWatchHideOn) scanTreeHomeCompact(root)
                 if (gPlayerOn) {
                     scanTreePlayer(root)
                     scanTreeFeedSeriesEntryBar(root)
@@ -5929,6 +6290,8 @@ object Hooks {
             resetManualSpeed()
             gVideoScrolling[view] = true
             gVideoTransitionUntil = android.os.SystemClock.uptimeMillis() + 300L
+            clearNativeSpeedHold()
+            cancelVideoStateRefresh()
             cancelPendingPause()
             if (gVideoPaused) commitVideoPaused(false, "video-scroll")
         } else {
@@ -5937,6 +6300,7 @@ object Hooks {
             enqueueUiRoot(view.parent as? View ?: view)
             guardUiFirstDraw(view)
             refreshVideoPauseState("video-scroll-idle")
+            PreplayOverlayRecovery.schedule()
         }
     }
 
@@ -5958,6 +6322,7 @@ object Hooks {
                 if (focused && gUiActive && gCurrentActivity === owner.get()) {
                     pauseRecovery.invalidate()
                     refreshVideoPauseState("window-focus")
+                    PreplayOverlayRecovery.schedule()
                 }
             }
             gUiFocusObserver = observer
@@ -5965,8 +6330,9 @@ object Hooks {
             observer.addOnWindowFocusChangeListener(listener)
         }
         val observed = currentShortVideoHolder()?.let { liveHolderPaused(it.first) } ?: detectPausedFromVideoLayers()
-        commitVideoPaused(observed ?: gVideoPaused, "ui-session-start")
+        commitVideoPaused(observed ?: (!changed && gVideoPaused), "ui-session-start")
         refreshVideoPauseState("ui-session-start")
+        PreplayOverlayRecovery.schedule()
         requestUiRefresh()
         if (changed) {
             val owner = java.lang.ref.WeakReference(activity)
@@ -5977,6 +6343,7 @@ object Hooks {
     }
 
     internal fun stopPeriodicScan() {
+        PreplayOverlayRecovery.onUiStopped()
         updateHomeTabReserves(null)
         for (layer in homeControlInsets.keys.toList()) forgetHomeControl(layer)
         if (isCnPlayerLayout()) for (pager in homeTabReserves.keys.toList()) pager.removeOnAttachStateChangeListener(homePagerDetach)
@@ -5988,6 +6355,7 @@ object Hooks {
         gUiFocusListener = null
         gUiActive = false
         pauseRecovery.stop()
+        clearNativeSpeedHold()
         cancelDefaultSpeedApply()
         cancelVideoStateRefresh()
         pauseUiRetry?.let { mainHandler.removeCallbacks(it) }
@@ -6002,6 +6370,8 @@ object Hooks {
         for (guard in guards) guard.run()
         gUiDrawGuards.clear()
         gVideoScrolling.clear()
+        gPlaybackControlTouches.clear()
+        gPlaybackControlTouchOwner = null
         cancelPendingPause()
     }
 
@@ -6030,6 +6400,8 @@ object Hooks {
             opacityControlForView(it) == OpacityControl.BASIC
         }
         applyViews(OpacityControl.BASIC, basic)
+        HomeChannelControls.refresh()
+        BottomTabControls.refresh()
     }
 
     internal fun applyToCurrent() {
@@ -6181,7 +6553,7 @@ object Hooks {
                         View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN.inv() and
                         View.SYSTEM_UI_FLAG_FULLSCREEN.inv() and
                         View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY.inv()
-                    NavigationBarLayout.apply(act, gMasterOn && gNavBarOff)
+                    applyNavigationBarPolicy(act)
                     window.statusBarColor = Color.TRANSPARENT
                     decor.windowInsetsController?.apply {
                         setSystemBarsAppearance(
@@ -6238,7 +6610,7 @@ object Hooks {
                 LogUtil.info("window mode -> ${if (windowed) "windowed" else "fullscreen"}, reason=$reason")
             }
             applyStatusBarPolicy(act)
-            if (gNavBarOff) applyNavBar(act) else showNavBar(act)
+            applyNavigationBarPolicy(act)
             if (refreshLayout) refreshShortVideoWindowLayout(act)
         }, delay)
     }
@@ -6272,7 +6644,7 @@ object Hooks {
             val decor = window.decorView
 
             if (Build.VERSION.SDK_INT >= 30) {
-                NavigationBarLayout.apply(act, gMasterOn && gNavBarOff)
+                applyNavigationBarPolicy(act)
             }
             if (Build.VERSION.SDK_INT >= 28) {
                 val attrs = window.attributes
@@ -6318,7 +6690,7 @@ object Hooks {
         if (act == null || NativeStatusBarState.creating) return
         try {
             NativeStatusBarState.capture(act)
-            NavigationBarLayout.apply(act, gMasterOn && gNavBarOff)
+            applyNavigationBarPolicy(act)
             NativeStatusBarState.restore(act)
             updateSeriesMallTopMargin(act, false)
         } catch (error: Exception) {
@@ -6326,22 +6698,15 @@ object Hooks {
         }
     }
 
-    internal fun applyBottomEdgeToEdge(act: Activity?, hideNavigationBar: Boolean) {
+    internal fun applyNavigationBarPolicy(act: Activity?) {
         if (act == null || NativeStatusBarState.creating) return
+        val hidden = NavigationBarPolicy.shouldHide(gMasterOn, gNavBarOff, isWindowedMode(act),
+            isFullscreenPlaybackActivity(act, landscapeOnly = true))
         try {
-            NavigationBarLayout.apply(act, hideNavigationBar)
-        } catch (e: Throwable) {
-            LogUtil.warn("系统导航栏布局应用失败: $e")
+            NavigationBarLayout.apply(act, hidden)
+        } catch (error: Throwable) {
+            LogUtil.error("系统导航栏策略应用失败 | activity=${act.javaClass.name} | hidden=$hidden", error)
         }
-    }
-
-    internal fun applyNavBar(act: Activity?) {
-        if (act == null || !gMasterOn || !gNavBarOff) return
-        applyBottomEdgeToEdge(act, true)
-    }
-
-    internal fun showNavBar(act: Activity?) {
-        applyBottomEdgeToEdge(act, false)
     }
 
     internal fun qualityNoticeBlockingEnabled(): Boolean {
@@ -6522,7 +6887,10 @@ object Hooks {
             gRightShareOn,
             gRightRelatedOn,
         ).count { it }
-        val controlsHidden = gControlOn || gPlayerOn || hiddenRightControls >= 4
+        val bottomChoices = BottomTabControls.choices()
+        val allBottomBlocked = gBottomTabsIndividual && bottomChoices.isNotEmpty() &&
+            bottomChoices.all { it.key in gHiddenBottomTabs }
+        val controlsHidden = gControlOn || gPlayerOn || gBottomTabsOn || allBottomBlocked || hiddenRightControls >= 4
         return gMasterOn && controlsHidden && !gRestoreControlsOnPause && !gNotificationMenuOn
     }
 
@@ -6719,7 +7087,7 @@ object Hooks {
             restoreNativePagerLayouts()
             restoreNativeSeriesProgressLayout()
             showStatusBar(activity)
-            showNavBar(activity)
+            applyNavigationBarPolicy(activity)
             decor.requestLayout()
             decor.requestApplyInsets()
             gMasterRestorePending = !activity.hasWindowFocus()
@@ -6743,6 +7111,7 @@ object Hooks {
         val revision = ++gMasterSwitchRevision
         gMasterRestorePending = !enabled
         cancelPendingPause()
+        if (!enabled) clearNativeSpeedHold()
         val activity = gCurrentActivity
         if (!enabled && activity != null) {
             restoreMasterDisabledUi(activity, reason)
@@ -6759,7 +7128,7 @@ object Hooks {
             if (gRestoreControlsOnPause && gVideoPaused) restoreAllControls(force = true)
             activity?.let {
                 applyStatusBarPolicy(it)
-                if (gNavBarOff) applyNavBar(it) else showNavBar(it)
+                applyNavigationBarPolicy(it)
             }
             if (gDefaultSpeedOn) scheduleDefaultSpeedApply("master-enabled")
         }
@@ -6807,7 +7176,7 @@ object Hooks {
                 surface = safeRgb(255, 255, 255),
                 surfaceAlt = safeRgb(241, 243, 246),
                 text = safeRgb(23, 25, 28),
-                textSecondary = safeRgb(108, 115, 126),
+                textSecondary = safeRgb(91, 99, 111),
                 accent = safeRgb(255, 90, 60),
                 accentSoft = safeRgb(255, 237, 232),
                 divider = safeArgb(20, 0, 0, 0),
@@ -6840,15 +7209,6 @@ object Hooks {
         }
     }
 
-    internal fun sectionTitle(ctx: Context, title: String, p: PanelPalette): TextView = TextView(ctx).apply {
-        text = title
-        textSize = 12f
-        setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-        setTextColor(p.textSecondary)
-        isAllCaps = false
-        setPadding(dp(ctx, 4f), dp(ctx, 18f), dp(ctx, 4f), dp(ctx, 5f))
-    }
-
     internal fun makePanelRow(
         ctx: Context,
         title: String,
@@ -6858,110 +7218,105 @@ object Hooks {
         emphasis: Boolean = false,
         hasSubmenu: Boolean = false,
     ): Pair<LinearLayout, Switch> {
-        val row = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(ctx, 15f), dp(ctx, 12f), dp(ctx, 12f), dp(ctx, 12f))
-            background = roundedBg(ctx, if (emphasis) p.accentSoft else p.surfaceAlt, 20f)
-            minimumHeight = dp(ctx, 64f)
-        }
-        val labels = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        labels.addView(TextView(ctx).apply {
-            text = title
-            textSize = 15f
-            setTypeface(Typeface.DEFAULT, if (emphasis) Typeface.BOLD else Typeface.NORMAL)
-            setTextColor(p.text)
-            includeFontPadding = false
-        })
-        labels.addView(TextView(ctx).apply {
-            text = description
-            textSize = 11.5f
-            setTextColor(p.textSecondary)
-            includeFontPadding = false
-            setPadding(0, dp(ctx, 4f), dp(ctx, 6f), 0)
-        })
-        row.addView(labels, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        if (hasSubmenu) {
-
-            val handle = LinearLayout(ctx).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER
-                setPadding(dp(ctx, 5f), 0, dp(ctx, 4f), 0)
-            }
-            val heights = floatArrayOf(13f, 19f, 15f)
-            for (height in heights) {
-                handle.addView(View(ctx).apply {
-                    background = roundedBg(ctx, p.textSecondary, 1.5f)
-                }, LinearLayout.LayoutParams(dp(ctx, 2f), dp(ctx, height)).apply {
-                    leftMargin = dp(ctx, 1.5f)
-                    rightMargin = dp(ctx, 1.5f)
-                })
-            }
-            row.addView(handle, LinearLayout.LayoutParams(dp(ctx, 28f), dp(ctx, 30f)))
-        }
-        val sw = Switch(ctx).apply {
-            isChecked = checked
-            setShowText(false)
-            setPadding(dp(ctx, 8f), 0, 0, 0)
-        }
-        styleSwitch(sw, p)
-        row.addView(sw, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        return row to sw
+        return PanelUi.row(ctx, title, description, checked, p, emphasis, hasSubmenu)
     }
 
     internal fun showOpacityEditor(act: Activity, p: PanelPalette, control: OpacityControl, onSaved: () -> Unit) {
         try {
             val dialog = SmoothDialog(act)
-            val root = LinearLayout(act).apply {
+            val channelsEditor = control == OpacityControl.HOME_TABS
+            val sheet = PanelSheet(act, p, if (channelsEditor) "首页频道" else "${control.label}透明度",
+                if (channelsEditor) "开启即屏蔽 · 已屏蔽频道暂停也不恢复" else "独立设置当前控件，不影响其他隐藏项")
+            val body = sheet.content
+            if (channelsEditor) {
+                scanTreeHomeCompact(act.window.decorView)
+                val (individualRow, individualSwitch) = makePanelRow(act, "逐个屏蔽频道", "关闭后不再应用下方的屏蔽名单",
+                    gHomeChannelsIndividual, p)
+                body.addView(individualRow)
+                val choices = HomeChannelControls.choices()
+                val channelGroup = PanelSection(act, "屏蔽名单", p, true)
+                body.addView(channelGroup, LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(act, 12f) })
+                val channelRows = ArrayList<Pair<LinearLayout, Switch>>()
+                if (choices.isEmpty()) channelGroup.addSetting(PanelUi.text(act,
+                    "尚未发现频道。请先返回首页加载，再打开本菜单。", 12f, p.textSecondary).apply {
+                    setPadding(dp(act, 8f), dp(act, 12f), dp(act, 8f), dp(act, 12f))
+                }) else for (channel in choices) {
+                    val (row, toggle) = makePanelRow(act, channel.title, "", channel.key in gHiddenHomeChannels, p)
+                    toggle.setOnCheckedChangeListener { _, hidden ->
+                        gHiddenHomeChannels = if (hidden) gHiddenHomeChannels + channel.key else gHiddenHomeChannels - channel.key
+                        gHomeChannelSelectionReady = true
+                        gPrefs?.edit()?.putString(HOME_CHANNEL_BLOCKED_PREF, HomeChannelPolicy.encode(gHiddenHomeChannels))?.apply()
+                        channelGroup.refreshSummary()
+                        scanTreeHomeCompact(act.window.decorView)
+                        applyToCurrent()
+                    }
+                    row.setOnClickListener { toggle.isChecked = !toggle.isChecked }
+                    channelGroup.addSetting(row, toggle)
+                    channelRows.add(row to toggle)
+                }
+                fun refreshChannels() {
+                    channelRows.forEach { (row, toggle) ->
+                        row.isEnabled = individualSwitch.isChecked
+                        row.alpha = if (individualSwitch.isChecked) 1f else 0.45f
+                        toggle.isEnabled = individualSwitch.isChecked
+                    }
+                }
+                individualSwitch.setOnCheckedChangeListener { _, enabled ->
+                    gHomeChannelsIndividual = enabled
+                    savePref(HOME_CHANNEL_MODE_PREF, enabled)
+                    refreshChannels()
+                    scanTreeHomeCompact(act.window.decorView)
+                    applyToCurrent()
+                }
+                individualRow.setOnClickListener { individualSwitch.isChecked = !individualSwitch.isChecked }
+                refreshChannels()
+                body.addView(PanelUi.text(act, "整条频道栏仍由「隐藏首页频道」与暂停恢复控制，不会强制显示原生隐藏内容。",
+                    12f, p.textSecondary).apply {
+                    setPadding(dp(act, 4f), dp(act, 12f), dp(act, 4f), dp(act, 4f))
+                })
+            }
+            val opacityGroup = PanelSection(act, if (channelsEditor) "频道栏透明度" else "透明显示", p, !channelsEditor)
+            body.addView(opacityGroup, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { if (channelsEditor) topMargin = dp(act, 16f) })
+            val (modeRow, modeSwitch) = makePanelRow(act, "透明显示",
+                if (channelsEditor) "仅调整整条频道栏，已屏蔽的频道不会出现" else "保留可点击区域，使用下方设置的透明度",
+                ControlOpacityStore.isEnabled(control), p)
+            opacityGroup.addSetting(modeRow, modeSwitch)
+            val sliderCard = LinearLayout(act).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(act, 18f), dp(act, 18f), dp(act, 18f), dp(act, 16f))
-                background = roundedBg(act, p.page, 26f, p.divider, 1f)
+                background = roundedBg(act, p.surfaceAlt, 14f)
+                setPadding(dp(act, 14f), dp(act, 12f), dp(act, 14f), dp(act, 12f))
             }
-            root.addView(TextView(act).apply {
-                text = "${control.label}透明度"
-                textSize = 20f
-                setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-                setTextColor(p.text)
-                includeFontPadding = false
-            })
-            root.addView(TextView(act).apply {
-                text = "开启后，该控件不再完全隐藏，而是始终显示并保持可点击。"
-                textSize = 11.5f
-                setTextColor(p.textSecondary)
-                includeFontPadding = false
-                setPadding(0, dp(act, 6f), 0, dp(act, 12f))
-            })
-            val (modeRow, modeSwitch) = makePanelRow(
-                act, "透明显示", "独立控制当前控件，不影响其他隐藏项",
-                ControlOpacityStore.isEnabled(control), p,
-            )
-            root.addView(modeRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            val value = TextView(act).apply {
-                textSize = 14f
-                setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-                setTextColor(p.accent)
-                includeFontPadding = false
-                gravity = Gravity.CENTER
-                setPadding(0, dp(act, 18f), 0, dp(act, 5f))
-            }
-            root.addView(value)
+            val value = PanelUi.text(act, "", 13f, p.text, true)
+            sliderCard.addView(value)
             val slider = SeekBar(act).apply {
                 max = 100
                 progress = ControlOpacityStore.percentage(control)
+                minimumHeight = dp(act, 48f)
                 progressTintList = ColorStateList.valueOf(p.accent)
                 thumbTintList = ColorStateList.valueOf(p.accent)
+                contentDescription = "${control.label}透明度"
             }
+            sliderCard.addView(slider, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ))
+            opacityGroup.addSetting(sliderCard)
             fun refreshEditor() {
                 slider.isEnabled = modeSwitch.isChecked
-                slider.alpha = if (slider.isEnabled) 1f else 0.45f
-                value.text = "${slider.progress}%"
+                sliderCard.alpha = if (modeSwitch.isChecked) 1f else 0.45f
+                value.text = "不透明度  ${slider.progress}%"
+                opacityGroup.refreshSummary()
             }
             slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    if (fromUser) { ControlOpacityStore.setPercentage(gPrefs, control, progress); value.text = "$progress%"; applyToCurrent() }
+                    if (fromUser) {
+                        ControlOpacityStore.setPercentage(gPrefs, control, progress)
+                        value.text = "不透明度  $progress%"
+                        applyToCurrent()
+                    }
                 }
                 override fun onStartTrackingTouch(seekBar: SeekBar?) {}
                 override fun onStopTrackingTouch(seekBar: SeekBar?) {}
@@ -6972,23 +7327,11 @@ object Hooks {
                 applyToCurrent()
             }
             modeRow.setOnClickListener { modeSwitch.isChecked = !modeSwitch.isChecked }
-            root.addView(slider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            val done = TextView(act).apply {
-                text = "完成"
-                textSize = 14f
-                gravity = Gravity.CENTER
-                setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-                setTextColor(Color.WHITE)
-                background = roundedBg(act, p.accent, 17f)
-                isClickable = true
-                isFocusable = true
-                setOnClickListener { dialog.dismissAfter(onSaved) }
-            }
-            root.addView(done, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(act, 46f)).apply { topMargin = dp(act, 14f) })
+            sheet.setAction { dialog.dismissAfter(onSaved) }
             refreshEditor()
-            dialog.setContentView(root)
+            dialog.setContentView(sheet)
             dialog.setCanceledOnTouchOutside(true)
-            dialog.configureWindow(widthFraction = 0.84f, dimAmount = 0.56f)
+            dialog.configureWindow(widthFraction = 0.90f, heightFraction = if (channelsEditor) 0.82f else 0.62f, dimAmount = 0.66f)
             dialog.show()
         } catch (e: Throwable) {
             LogUtil.error("透明度设置", e)
@@ -7212,60 +7555,6 @@ object Hooks {
         }
     }
 
-    internal fun installPanelWatermark(target: View, ctx: Context, color: Int) {
-        try {
-            val text = "免费模块倒卖死全家"
-            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-
-                this.color = Color.argb(24, Color.red(color), Color.green(color), Color.blue(color))
-                textSize = 12.5f * ctx.resources.displayMetrics.scaledDensity
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            }
-            val gapX = dp(ctx, 54f).toFloat()
-            val gapY = dp(ctx, 72f).toFloat()
-            val drawable = object : android.graphics.drawable.Drawable() {
-                override fun draw(canvas: android.graphics.Canvas) {
-                    val b = bounds
-                    if (b.width() <= 0 || b.height() <= 0) return
-                    val save = canvas.save()
-                    canvas.rotate(-24f, b.exactCenterX(), b.exactCenterY())
-                    val textW = paint.measureText(text)
-                    val stepX = textW + gapX
-                    var row = 0
-                    var y = -b.height().toFloat()
-                    val maxY = b.height() * 2f
-                    while (y < maxY) {
-                        var x = -b.width().toFloat() - if (row % 2 == 0) 0f else stepX / 2f
-                        val maxX = b.width() * 2f
-                        while (x < maxX) {
-                            canvas.drawText(text, x, y, paint)
-                            x += stepX
-                        }
-                        y += gapY
-                        row++
-                    }
-                    canvas.restoreToCount(save)
-                }
-
-                override fun setAlpha(alpha: Int) { paint.alpha = alpha.coerceIn(0, 255) }
-                override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) { paint.colorFilter = colorFilter }
-                @Suppress("DEPRECATION")
-                override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
-            }
-            target.overlay.add(drawable)
-            target.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
-                drawable.setBounds(0, 0, v.width, v.height)
-                drawable.invalidateSelf()
-            }
-            target.post {
-                drawable.setBounds(0, 0, target.width, target.height)
-                drawable.invalidateSelf()
-            }
-        } catch (e: Throwable) {
-            LogUtil.error("面板水印", e)
-        }
-    }
-
     internal fun targetCompatLabel(ctx: Context): String {
         try {
             @Suppress("DEPRECATION")
@@ -7283,56 +7572,25 @@ object Hooks {
     }
 
     internal fun showPanel(ctx: Context?) {
-
         val act: Activity = (ctx as? Activity) ?: gCurrentActivity ?: return
         try {
             val p = panelPalette(act)
-            val content = LinearLayout(act).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(act, 16f), dp(act, 8f), dp(act, 16f), dp(act, 18f))
+            val dialog = SmoothDialog(act)
+            val sheet = PanelSheet(act, p, "KEJIYU", "红果综合模块 · ${BuildConfig.VERSION_NAME} · 设置即时生效")
+            sheet.tag = "KEJIYU_PANEL_ROOT"
+            val content = sheet.content
+            val compatibility = PanelSection(act, "版本与兼容信息", p, emptySummary = "查看宿主版本与当前适配配置")
+            compatibility.addSetting(PanelUi.text(act, targetCompatLabel(act), 12f, p.textSecondary).apply {
+                setPadding(dp(act, 8f), dp(act, 8f), dp(act, 8f), dp(act, 12f))
+            })
+            content.addView(compatibility)
+            var section: PanelSection? = null
+            fun addSection(title: String) {
+                section = PanelSection(act, title, p, title == "核心")
+                content.addView(section, LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(act, 12f) })
             }
-
-            val header = LinearLayout(act).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(act, 6f), dp(act, 18f), dp(act, 6f), dp(act, 14f))
-            }
-            header.addView(TextView(act).apply {
-                text = "KEJIYU"
-                textSize = 25f
-                setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-                setTextColor(p.text)
-                includeFontPadding = false
-            })
-            header.addView(TextView(act).apply {
-                text = "红果综合模块  ·  ${BuildConfig.VERSION_NAME}"
-                textSize = 12f
-                setTextColor(p.textSecondary)
-                includeFontPadding = false
-                setPadding(0, dp(act, 5f), 0, 0)
-            })
-            content.addView(header)
-
-            content.addView(LinearLayout(act).apply {
-                orientation = LinearLayout.VERTICAL
-                background = roundedBg(act, p.surface, 22f, p.divider, 1f)
-                setPadding(dp(act, 15f), dp(act, 13f), dp(act, 15f), dp(act, 13f))
-                addView(TextView(act).apply {
-                    text = "当前兼容配置"
-                    textSize = 11f
-                    setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-                    setTextColor(p.accent)
-                    includeFontPadding = false
-                })
-                addView(TextView(act).apply {
-                    text = targetCompatLabel(act)
-                    textSize = 12.5f
-                    setTextColor(p.text)
-                    includeFontPadding = false
-                    setPadding(0, dp(act, 6f), 0, 0)
-                })
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(act, 4f)
-            })
 
             fun addSwitch(
                 title: String,
@@ -7344,24 +7602,25 @@ object Hooks {
                 onRowAction: (() -> Unit)? = null,
             ): Pair<LinearLayout, Switch> {
                 val (row, sw) = makePanelRow(act, title, description, getter(), p, emphasis, onRowAction != null)
+                val owner = section
                 sw.setOnCheckedChangeListener { _, v ->
                     setter(v)
                     if (saveKey != "master_on") {
                         savePref(saveKey, v)
                         if (saveKey != "ad_block") applyToCurrent()
                     }
+                    owner?.refreshSummary()
                 }
                 row.setOnClickListener {
                     if (onRowAction != null) onRowAction() else sw.isChecked = !sw.isChecked
                 }
-                content.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = dp(act, 7f)
-                })
+                owner?.addSetting(row, sw)
                 return row to sw
             }
 
             fun opacitySummary(control: OpacityControl): String =
-                if (ControlOpacityStore.isEnabled(control)) "透明显示 ${ControlOpacityStore.percentage(control)}%" else "透明显示关闭"
+                (if (control == OpacityControl.HOME_TABS && gHomeChannelsIndividual) "逐项模式 · " else "") +
+                    if (ControlOpacityStore.isEnabled(control)) "透明显示 ${ControlOpacityStore.percentage(control)}%" else "透明显示关闭"
 
             fun addHideSwitch(
                 title: String,
@@ -7398,17 +7657,17 @@ object Hooks {
                 sw = pair.second
             }
 
-            content.addView(sectionTitle(act, "核心", p))
+            addSection("核心")
             addSwitch("模块总开关", "所有功能的总控制；关闭后恢复模块修改的界面", { gMasterOn }, {
                 setMasterEnabled(it, act.applicationContext, "panel")
             }, "master_on", true)
 
-            content.addView(sectionTitle(act, "界面精简", p))
+            addSection("界面精简")
             addSwitch("隐藏状态栏", "视频页面沉浸显示", { gStatusOn }, { hidden ->
                 gStatusOn = hidden
                 if (isCnProfile()) applyStatusBarPolicy(act)
             }, "status_bar")
-            addHideSwitch("隐藏基础控件", "隐藏顶部/底部导航和作品信息，右侧互动由下方开关单独控制", { gControlOn }, {
+            addHideSwitch("隐藏基础控件", "隐藏视频基础控件和作品信息；底部 Tab 栏与右侧互动分别独立控制", { gControlOn }, {
                 gControlOn = it
             }, "control_hide", OpacityControl.BASIC, onDisabled = {
                 restoreAllSavedViews()
@@ -7419,15 +7678,20 @@ object Hooks {
                 mainHandler.postDelayed({ restoreShortVideoNativeControls(); scanAllWindows() }, 120L)
                 mainHandler.postDelayed({ forceRestoreBottomChrome("control-off-late") }, 200L)
             })
-            content.addView(sectionTitle(act, "右侧互动控件", p))
+            addSection("右侧互动控件")
             addHideSwitch("隐藏头像与关注", "只隐藏作者头像、关注和订阅入口", { gRightAuthorOn }, { gRightAuthorOn = it }, RIGHT_AUTHOR_PREF, OpacityControl.AUTHOR)
             addHideSwitch("隐藏点赞", "只隐藏点赞图标和点赞数量", { gRightLikeOn }, { gRightLikeOn = it }, RIGHT_LIKE_PREF, OpacityControl.LIKE)
             addHideSwitch("隐藏评论", "只隐藏评论入口，不影响双击打开评论区", { gRightCommentOn }, { gRightCommentOn = it }, RIGHT_COMMENT_PREF, OpacityControl.COMMENT)
             addHideSwitch("隐藏收藏", "只隐藏收藏、追剧或加入书架入口", { gRightFavoriteOn }, { gRightFavoriteOn = it }, RIGHT_FAVORITE_PREF, OpacityControl.FAVORITE)
             addHideSwitch("隐藏分享", "只隐藏分享和转发入口", { gRightShareOn }, { gRightShareOn = it }, RIGHT_SHARE_PREF, OpacityControl.SHARE)
             addHideSwitch("隐藏相关作品", "只隐藏视频页的相关作品和推荐入口", { gRightRelatedOn }, { gRightRelatedOn = it }, RIGHT_RELATED_PREF, OpacityControl.RELATED)
-            content.addView(sectionTitle(act, "首页与作品信息", p))
-            addHideSwitch("隐藏首页频道", "隐藏首页顶部频道及选中横杠，保留原布局位置", { gHomeTabsOn }, { gHomeTabsOn = it }, HOME_TABS_PREF, OpacityControl.HOME_TABS, onDisabled = { restoreOptionalViews(gKnownHomeTabViews) })
+            addSection("首页与作品信息")
+            addHideSwitch("隐藏首页频道", "播放时隐藏整条频道栏；暂停恢复仅显示未屏蔽项，扩展中开启即屏蔽单个频道", { gHomeTabsOn }, { gHomeTabsOn = it }, HOME_TABS_PREF, OpacityControl.HOME_TABS, onDisabled = { restoreOptionalViews(gKnownHomeTabViews) })
+            addSwitch("隐藏底部 Tab 栏", "整条隐藏；点此展开逐项屏蔽，入口按当前账号动态发现",
+                { gBottomTabsOn }, { enabled ->
+                    gBottomTabsOn = enabled
+                    if (!enabled) forceRestoreBottomChrome("bottom-tabs-off")
+                }, BOTTOM_TABS_HIDE_PREF, onRowAction = { BottomTabEditor.show(act, p) })
             addHideSwitch("隐藏首页左侧菜单", "隐藏首页左上角三横杠菜单入口", { gHomeMenuOn }, { gHomeMenuOn = it }, HOME_MENU_PREF, OpacityControl.HOME_MENU, onDisabled = { restoreOptionalViews(gKnownHomeMenuViews) })
             addHideSwitch("隐藏首页搜索", "隐藏首页右上角搜索入口和搜索栏", { gHomeSearchOn }, { gHomeSearchOn = it }, HOME_SEARCH_PREF, OpacityControl.HOME_SEARCH, onDisabled = { restoreOptionalViews(gKnownHomeSearchViews) })
             addHideSwitch("隐藏作品介绍", "隐藏标题、标签、简介、热评和作者声明，弹幕按钮单独控制", { gVideoInfoOn }, { gVideoInfoOn = it }, VIDEO_INFO_PREF, OpacityControl.VIDEO_INFO, onDisabled = { restoreOptionalViews(gKnownVideoInfoViews) })
@@ -7447,8 +7711,15 @@ object Hooks {
                 if (it) refreshVideoPauseState("switch-enabled", gVideoPaused)
                 else mainHandler.post { scanAllWindows() }
             }, "restore_controls_pause")
+            addSwitch("屏蔽个人上传视频", "从新加载的信息流中移除个人上传视频（PUGC），已有缓存需重启或重新加载", { gBlockPugcOn }, {
+                gBlockPugcOn = it
+                mainHandler.post { scanAllWindows() }
+            }, PUG_VIDEO_PREF)
+            addSwitch("屏蔽信息流直播推荐", "只移除刷视频时插入的直播卡片，不处理头像直播标记；已有缓存需重启或重新加载", { gBlockLiveOn }, {
+                gBlockLiveOn = it
+            }, LIVE_FEED_PREF)
 
-            content.addView(sectionTitle(act, "播放与手势", p))
+            addSection("播放与手势")
             addSwitch("横屏自动全屏", "遵循系统自动旋转：横放进入原生全屏，竖起退出；仅支持可横屏视频", { gAutoFullscreenOn }, { gAutoFullscreenOn = it }, AUTO_FULLSCREEN_PREF)
             if (gNames.resolutionController.isNotBlank() && gNames.resolutionModelMethods.isNotEmpty()) {
                 addSwitch("默认最高画质", "播放时自动选择当前视频支持的最高画质", { gMaxQualityOn }, {
@@ -7489,12 +7760,13 @@ object Hooks {
             }, "pull_refresh")
             addSwitch("顶部区域拦截下滑", "拦截屏幕顶部区域向下滑动手势", { gTopZoneOn }, { gTopZoneOn = it }, "top_zone")
 
-            content.addView(sectionTitle(act, "内容与账号", p))
+            addSection("内容与账号")
+            addSwitch("屏蔽评论区活动广告", "屏蔽评论顶部活动／奖励推广栏；开关后重启红果生效，不影响正常评论", { gCommentPromotionOn }, { gCommentPromotionOn = it }, "comment_promotion_hide")
             addSwitch("拦截广告 / 挂件", "拦截已适配的广告层、金宝箱和悬浮挂件", { gAdOn }, { gAdOn = it }, "ad_block")
             addSwitch("解锁 VIP", "启用已适配的 VIP 状态 Hook", { gVipOn }, { gVipOn = it }, "vip_unlock")
             addSwitch("显示 VIP 图标", "控制 VIP 图标相关显示逻辑", { gVipIconOn }, { gVipIconOn = it }, "vip_icon")
 
-            content.addView(sectionTitle(act, "实验性功能", p))
+            addSection("实验性功能")
             addSwitch("OLED 亮度拦截", "实验功能：仅在需要时手动开启", { gOledProtectOn }, { gOledProtectOn = it }, "oled_protect")
             addSwitch("通知栏快捷菜单", "在通知栏显示模块开关、面板和重启快捷操作。没有效果 记得打开红果的通知权限", { gNotificationMenuOn }, {
                 gNotificationMenuOn = it
@@ -7537,63 +7809,15 @@ object Hooks {
                 ).apply { topMargin = dp(act, 7f) })
             }
 
-            val scroll = ScrollView(act).apply {
-                isFillViewport = false
-                isVerticalScrollBarEnabled = false
-                overScrollMode = View.OVER_SCROLL_NEVER
-                clipToPadding = true
-                background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
-                addView(content, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            }
-
-            val dialog = SmoothDialog(act)
-            val shell = LinearLayout(act).apply {
-                orientation = LinearLayout.VERTICAL
-                background = roundedBg(act, p.page, 28f, p.divider, 1f)
-                tag = "KEJIYU_PANEL_ROOT"
-                clipToPadding = true
-                clipChildren = true
-                clipToOutline = true
-            }
-            shell.addView(scroll, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                0,
-                1f,
-            ))
-
-            val footer = LinearLayout(act).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(act, 16f), dp(act, 10f), dp(act, 16f), dp(act, 16f))
-            }
-            val done = TextView(act).apply {
-                text = "完成"
-                textSize = 14f
+            content.addView(PanelUi.text(act, "免费模块 · 请勿倒卖", 11f, p.textSecondary).apply {
                 gravity = Gravity.CENTER
-                setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-                setTextColor(Color.WHITE)
-                background = roundedBg(act, p.accent, 18f)
-                isClickable = true
-                isFocusable = true
-                minimumHeight = dp(act, 46f)
-                setOnClickListener {
-                    dialog.dismiss()
-                }
-            }
-            footer.addView(done, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(act, 46f),
-            ))
-            shell.addView(footer, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            ))
-
-            installPanelWatermark(shell, act, p.textSecondary)
-
-            dialog.setContentView(shell)
+                setPadding(0, dp(act, 20f), 0, dp(act, 4f))
+            })
+            sheet.setAction { dialog.dismiss() }
+            dialog.setContentView(sheet)
             dialog.setCanceledOnTouchOutside(true)
             dialog.setOnDismissListener { mainHandler.post { showRecoverySafetyWarning(act) } }
-            dialog.configureWindow(widthFraction = 0.90f, heightFraction = 0.86f, dimAmount = 0.56f)
+            dialog.configureWindow(widthFraction = 0.90f, heightFraction = 0.86f, dimAmount = 0.66f)
             dialog.show()
             LogUtil.info("模块面板已显示 | owner=${act.javaClass.simpleName}")
         } catch (e: Exception) {
@@ -8206,13 +8430,7 @@ internal fun Hooks.installInteractionHooks(module: MainHook, classLoader: ClassL
 
     try {
         val helperClass = Class.forName("com.dragon.read.component.shortvideo.impl.rightview.comment.CommentDialogHelper", false, classLoader)
-        hac(helperClass, "commentDialogHelperCtor") { chain ->
-            val result = chain.proceed()
-            registerCommentDialogHelper(chain.thisObject)
-            result
-        }
         ham(helperClass, "onShowCommentDialog", "commentDialogShow") { chain ->
-            registerCommentDialogHelper(chain.thisObject)
             val result = chain.proceed()
             syncCommentDialogState(chain.thisObject)
             result
@@ -8277,8 +8495,9 @@ internal fun Hooks.installInteractionHooks(module: MainHook, classLoader: ClassL
         }
 
         ham(agencyClass, gNames.rightViewAgencyEventMethod, "rightViewAgencyEvent") { chain ->
+            val result = chain.proceed()
             registerRightViewAgency(chain.thisObject)
-            chain.proceed()
+            result
         }
         LogUtil.info("  ✓ 评论区 Agency ${gNames.rightViewAgency}.${gNames.rightViewAgencyEventMethod}")
     } catch (e: Throwable) {
@@ -8286,10 +8505,17 @@ internal fun Hooks.installInteractionHooks(module: MainHook, classLoader: ClassL
     }
 
     try {
-        val rightViewClass = Class.forName("com.dragon.read.component.shortvideo.impl.rightview.ShortSeriesRightView", false, classLoader)
+        val rightViewClass = Class.forName(SHORT_SERIES_RIGHT_VIEW, false, classLoader)
         hac(rightViewClass, "rightViewCtor") { chain ->
             val result = chain.proceed()
-            applyRightControlRoot(chain.thisObject as? View)
+            val root = nativeRightViewRoot(chain.thisObject)
+            if (root != null) gKnownRightRoots[root] = true
+            enqueueUiRoot(root)
+            result
+        }
+        ham(rightViewClass, "onAttachedToWindow", "rightViewAttached") { chain ->
+            val result = chain.proceed()
+            enqueueUiRoot(nativeRightViewRoot(chain.thisObject))
             result
         }
         LogUtil.info("  ✓ 右侧互动视图追踪")
@@ -8299,7 +8525,11 @@ internal fun Hooks.installInteractionHooks(module: MainHook, classLoader: ClassL
 
     val doubleTapHookCount = intArrayOf(0)
     val doubleTapHookedMethods = mutableSetOf<String>()
-    val controlGestureTypes = if (pkg == TargetNames.CN_PACKAGE) runCatching {
+    val relayGestureType = ProfileInspector.load(if (pkg == TargetNames.CN_PACKAGE) "rb5.h" else "i25.h", classLoader)
+        ?.takeIf { type -> type.declaredConstructors.any { ctor ->
+            ctor.parameterTypes.singleOrNull()?.name == "com.dragon.read.component.shortvideo.impl.shortserieslayer.speed.VideoGestureDetectLayout"
+        } && android.view.GestureDetector.SimpleOnGestureListener::class.java.isAssignableFrom(type) }
+    val controlGestureTypes = runCatching {
         val adapter = Class.forName(gNames.speedController, false, classLoader)
         val listeners = ProfileInspector.fields(adapter).map { it.type }.filter { type ->
             android.view.GestureDetector.SimpleOnGestureListener::class.java.isAssignableFrom(type) &&
@@ -8307,7 +8537,7 @@ internal fun Hooks.installInteractionHooks(module: MainHook, classLoader: ClassL
                 type.declaredMethods.any { it.name == "onSingleTapConfirmed" }
         }
         (listeners + gNames.doubleTapHandlers.mapNotNull { ProfileInspector.load(it, classLoader) }).distinct()
-    }.onFailure { LogUtil.warn("按钮视频手势隔离定位失败: $it") }.getOrDefault(emptyList()) else emptyList()
+    }.onFailure { LogUtil.warn("按钮视频手势隔离定位失败: $it") }.getOrDefault(emptyList()) + listOfNotNull(relayGestureType)
     for ((typeIndex, type) in controlGestureTypes.withIndex()) {
         for ((methodIndex, method) in ProfileInspector.allMethods(type).filter {
             it.declaringClass.name.startsWith("android.").not() &&
@@ -8321,7 +8551,10 @@ internal fun Hooks.installInteractionHooks(module: MainHook, classLoader: ClassL
                     if (event != null && isPlaybackControlGesture(event)) {
                         LogUtil.incr("playbackControlCallbackBlocked")
                         if (method.returnType == Void.TYPE) null else true
-                    } else chain.proceed()
+                    } else {
+                        if (method.name == "onLongPress" && gMasterOn) onNativeSpeedSource("LONG_PRESS", before = true)
+                        chain.proceed()
+                    }
                 })
         }.onFailure { LogUtil.warn("按钮视频手势隔离未安装 | ${type.name}.${method.name}: $it") }
     }
@@ -8384,7 +8617,7 @@ internal fun Hooks.installInteractionHooks(module: MainHook, classLoader: ClassL
                             LogUtil.incr("doubleTapLikeBlocked")
                             return@Hooker true
                         }
-                        val opened = openCurrentCommentFromDoubleTap(chain.thisObject)
+                        val opened = openCurrentCommentFromDoubleTap()
                         LogUtil.incr(if (opened) "doubleTapOpenCommentOK" else "doubleTapOpenCommentNoAgency")
                         LogUtil.info("双击评论回调命中 | class=${method.declaringClass.name} | opened=$opened")
                         if (opened) {
@@ -8493,7 +8726,7 @@ internal fun Hooks.installInteractionHooks(module: MainHook, classLoader: ClassL
                         }
                         val event = chain.getArg(0) as? MotionEvent ?: return@Hooker chain.proceed()
                         if (isRightControlTouch(event)) return@Hooker chain.proceed()
-                        val opened = openCurrentCommentFromDoubleTap(chain.thisObject)
+                        val opened = openCurrentCommentFromDoubleTap()
                         LogUtil.incr(if (opened) "cnHolderDoubleTapOpenCommentOK" else "cnHolderDoubleTapOpenCommentFail")
                         LogUtil.info("国版视频 Holder 双击评论 | class=${method.declaringClass.name} | opened=$opened")
                         if (opened) null else chain.proceed()
@@ -8534,10 +8767,11 @@ internal fun Hooks.installInteractionHooks(module: MainHook, classLoader: ClassL
                     if (Looper.myLooper() == Looper.getMainLooper()) {
                         val ev = chain.getArg(0) as? MotionEvent
                         val detector = chain.thisObject as? android.view.GestureDetector
-                        if (detector != null && ev != null && isPlaybackControlGesture(ev)) {
+                        if (detector != null && ev != null && playbackControlGuardEnabled()) {
                             val listener = findFieldValue(detector, "mListener")
                             val doubleTapListener = findFieldValue(detector, "mDoubleTapListener")
-                            if (controlGestureTypes.any { it.isInstance(listener) || it.isInstance(doubleTapListener) }) {
+                            if (controlGestureTypes.any { it.isInstance(listener) || it.isInstance(doubleTapListener) } &&
+                                isPlaybackControlGesture(ev)) {
                                 if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
                                     val cancel = MotionEvent.obtain(ev)
                                     try {
@@ -8607,7 +8841,7 @@ internal fun Hooks.installInteractionHooks(module: MainHook, classLoader: ClassL
                             cancel.recycle()
                             detectors.clear()
                         }
-                        val opened = openCurrentCommentFromDoubleTap(activity)
+                        val opened = openCurrentCommentFromDoubleTap()
                         LogUtil.incr(if (opened) "globalDoubleTapOpenCommentOK" else "globalDoubleTapOpenCommentFail")
                         LogUtil.info("视频双击手势预拦截 | package=$gPkg | hooks=${doubleTapHookCount[0]} | opened=$opened")
                         return@Hooker true
@@ -8671,10 +8905,9 @@ internal fun Hooks.installInteractionHooks(module: MainHook, classLoader: ClassL
     if (gNames.doubleTapLikeView.isNotBlank()) {
         try {
             val likeViewClass = Class.forName(gNames.doubleTapLikeView, false, classLoader)
-            likeViewClass.declaredMethods.filter {
-                it.name == "a" && it.parameterCount == 1 &&
-                    it.parameterTypes[0].name == "kotlin.Pair" && it.returnType == Void.TYPE
-            }.forEachIndexed { index, method ->
+            val pairAction = QueryCandidateContracts.pairAction(likeViewClass)
+                ?: error("双击动画 Pair 入口不唯一")
+            listOf(pairAction).forEachIndexed { index, method ->
                 module.hook(method).setId("doubleTapDiggBlock_$index")
                     .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                     .intercept(Hooker { chain ->
@@ -8707,7 +8940,7 @@ internal fun Hooks.installInteractionHooks(module: MainHook, classLoader: ClassL
                             LogUtil.incr("doubleTapLikeBlocked")
                             return@Hooker true
                         }
-                        val opened = openCurrentCommentFromDoubleTap(chain.thisObject)
+                        val opened = openCurrentCommentFromDoubleTap()
                         LogUtil.incr(if (opened) "doubleTapOpenCommentOK" else "doubleTapOpenCommentNoAgency")
                         LogUtil.info("双击评论回调命中 | class=${method.declaringClass.name} | opened=$opened")
                         if (opened) {
@@ -8722,7 +8955,7 @@ internal fun Hooks.installInteractionHooks(module: MainHook, classLoader: ClassL
                 doubleTapHookCount[0]++
                 LogUtil.info("  ✓ 双击评论 ${method.declaringClass.name}.onDoubleTap")
             }
-            LogUtil.info("  ✓ 已确认双击后的点赞动作抑制 ${gNames.doubleTapLikeView}.a(Pair)")
+            LogUtil.info("  ✓ 已确认双击后的点赞动作抑制 ${gNames.doubleTapLikeView}.${pairAction.name}(Pair)")
         } catch (e: Throwable) {
             LogUtil.warn("  双击点赞动作兜底安装失败: $e")
         }
@@ -8758,28 +8991,18 @@ internal fun Hooks.installInteractionHooks(module: MainHook, classLoader: ClassL
 internal fun Hooks.installDoubleTapLikeEffectBlock(module: MainHook, classLoader: ClassLoader, pkg: String) {
     fun likeWindowActive(): Boolean = suppressConfirmedDoubleTapLike()
 
-    try {
+    if (gNames.doubleTapLikeView.isNotBlank()) try {
         val diggView = Class.forName(gNames.doubleTapLikeView, false, classLoader)
-        var hookCount = 0
-        for (method in diggView.declaredMethods) {
-            if (method.parameterCount == 0) continue
-            if (!java.lang.reflect.Modifier.isPublic(method.modifiers)) continue
-            if (method.returnType != Void.TYPE) continue
-            try {
-                module.hook(method).setId("seriesDiggDoubleTapBlock_$hookCount")
-                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                    .intercept(Hooker { chain ->
-                        if (likeWindowActive()) {
-                            LogUtil.incr("doubleTapDiggEffectBlocked")
-                            LogUtil.info("拦截双击点赞特效 | ${diggView.simpleName}.${method.name} | args=${chain.args.size}")
-                            return@Hooker null
-                        }
-                        chain.proceed()
-                    })
-                hookCount++
-            } catch (_: Throwable) {}
-        }
-        if (hookCount > 0) LogUtil.info("  ✓ 双击点赞特效拦截 ${diggView.name} | hooks=$hookCount")
+        val action = QueryCandidateContracts.pairAction(diggView) ?: error("双击动画 Pair 入口不唯一")
+        module.hook(action).setId("seriesDiggPairEffectBlock")
+            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+            .intercept(Hooker { chain ->
+                if (likeWindowActive()) {
+                    LogUtil.incr("doubleTapDiggEffectBlocked")
+                    null
+                } else chain.proceed()
+            })
+        LogUtil.info("  ✓ 双击点赞特效拦截 ${diggView.name}.${action.name}")
     } catch (e: Throwable) {
         LogUtil.warn("  双击点赞特效拦截安装失败: $e")
     }
@@ -8864,7 +9087,7 @@ internal fun Hooks.installLifecycleSettingsHooks(module: MainHook, classLoader: 
             try {
                 if (a != null) {
                     applyStatusBarPolicy(a)
-                    if (gMasterOn && gNavBarOff) applyNavBar(a) else showNavBar(a)
+                    applyNavigationBarPolicy(a)
                     createNotification(a)
                 }
             } catch (_: Exception) {}
@@ -8913,7 +9136,7 @@ internal fun Hooks.installLifecycleSettingsHooks(module: MainHook, classLoader: 
             try {
                 if (a != null) {
                     applyStatusBarPolicy(a)
-                    if (gMasterOn && gNavBarOff) applyNavBar(a) else showNavBar(a)
+                    applyNavigationBarPolicy(a)
                     createNotification(a)
                 }
             } catch (_: Exception) {}
@@ -8921,7 +9144,7 @@ internal fun Hooks.installLifecycleSettingsHooks(module: MainHook, classLoader: 
                 if (a != null && gCurrentActivity === a && !a.isFinishing && !a.isDestroyed) {
                     scanAllWindows()
                     applyStatusBarPolicy(a)
-                    if (gMasterOn && gNavBarOff) applyNavBar(a) else showNavBar(a)
+                    applyNavigationBarPolicy(a)
                 }
             }, 400)
             startPeriodicScan()
@@ -9075,6 +9298,10 @@ internal fun Hooks.installLifecycleSettingsHooks(module: MainHook, classLoader: 
     } catch (e: Exception) { LogUtil.warn("  ${gNames.oledBright} OLED 未找到: $e") }
 }
 
+internal fun Hooks.installPugcFilterHook(module: MainHook, classLoader: ClassLoader) {
+    PugcFilter.install(module, classLoader, gPkg)
+}
+
 internal fun Hooks.installPlaybackHooks(module: MainHook, classLoader: ClassLoader, pkg: String) {
     fun ham(clazz: Class<*>, methodName: String, hookId: String, block: (XposedInterface.Chain) -> Any?) {
         clazz.declaredMethods.filter { it.name == methodName }.forEachIndexed { i, m ->
@@ -9223,7 +9450,10 @@ internal fun Hooks.installPlaybackHooks(module: MainHook, classLoader: ClassLoad
             registerShortVideoHolder(chain.thisObject)
             result
         }
-        ham(c, "onBind", "shortHolderBind") { chain ->
+        val holderBase = Class.forName(gNames.holderBaseS1, false, classLoader)
+        val bindOwner = if (holderBase.declaredMethods.any { it.name == "onBind" && it.parameterCount == 2 }) holderBase else c
+        ham(bindOwner, "onBind", "shortHolderBind") { chain ->
+            if (Looper.myLooper() == Looper.getMainLooper()) onPlaybackHolderRebound(chain.thisObject)
             holderPlayers.remove(chain.thisObject)
             registerShortVideoHolder(chain.thisObject, 0)
             val result = chain.proceed()
@@ -10135,6 +10365,33 @@ internal fun Hooks.installSpeedHooks(module: MainHook, classLoader: ClassLoader,
     } catch (e: Exception) { LogUtil.warn("  UIKit StatusBarUtils 未找到: $e") }
 
     try {
+        val controllerClass = Class.forName(gNames.speedController, false, classLoader)
+        val sourceClass = Class.forName("com.dragon.read.component.shortvideo.api.controller.PlaybackSpeedChangeSource", false, classLoader)
+        val scopeName = gNames.speedControllerScopeMethod
+        val commitName = gNames.speedControllerCommitMethod
+        val sourceHooks = controllerClass.declaredMethods.filter {
+            (it.name == scopeName && DexMethodContracts.matches("speedControllerScopeMethod", it)) ||
+                (it.name == commitName && DexMethodContracts.matches("speedControllerCommitMethod", it))
+        }
+        val hasScopeHook = sourceHooks.any { it.name == scopeName }
+        for (method in sourceHooks) {
+            val reportsUi = method.name == scopeName || !hasScopeHook
+            module.hook(method).setId("manualSpeedSource_${method.name}")
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .intercept(Hooker { chain ->
+                    val source = (chain.args.firstOrNull { sourceClass.isInstance(it) } as? Enum<*>)?.name.orEmpty()
+                    if (reportsUi && source in setOf("LONG_PRESS", "HORIZONTAL_DRAG", "SPEED_LOCK")) onNativeSpeedSource(source, before = true)
+                    val result = withSpeedSource(chain.thisObject, source) { chain.proceed() }
+                    if (reportsUi && source in setOf("LONG_PRESS_RELEASE", "PLAYER_RESTORE", "SPEED_LOCK")) onNativeSpeedSource(source)
+                    result
+                })
+        }
+        LogUtil.info("  ✓ 原生长按倍速来源跟踪 | $pkg | hooks=${sourceHooks.size}")
+    } catch (e: Throwable) {
+        LogUtil.warn("原生长按倍速来源监听不可用: $e")
+    }
+
+    try {
         val isOversea = gPkg == TargetNames.OVERSEA_PACKAGE
         val percentPlayerClassName = gNames.speedPlayer.ifBlank { throw ClassNotFoundException("speedPlayer not resolved") }
         val controllerClassName = gNames.speedController
@@ -10184,22 +10441,6 @@ internal fun Hooks.installSpeedHooks(module: MainHook, classLoader: ClassLoader,
     
 
         val controllerClass = Class.forName(controllerClassName, false, classLoader)
-        val sourceClass = Class.forName("com.dragon.read.component.shortvideo.api.controller.PlaybackSpeedChangeSource", false, classLoader)
-        val scopeName = gNames.speedControllerScopeMethod
-        val commitName = gNames.speedControllerCommitMethod
-        val sourceHooks = controllerClass.declaredMethods.filter {
-            (it.name == scopeName && DexMethodContracts.matches("speedControllerScopeMethod", it)) ||
-                (it.name == commitName && DexMethodContracts.matches("speedControllerCommitMethod", it))
-        }
-        for (method in sourceHooks) {
-            module.hook(method).setId("manualSpeedSource_${method.name}")
-                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                .intercept(Hooker { chain ->
-                    val source = chain.args.firstOrNull { sourceClass.isInstance(it) } as? Enum<*>
-                    withSpeedSource(chain.thisObject, source?.name.orEmpty()) { chain.proceed() }
-                })
-        }
-        LogUtil.info("  ✓ 原生长按倍速来源跟踪 | $pkg | hooks=${sourceHooks.size}")
         hac(controllerClass, "defaultSpeedControllerCtor") { chain ->
             val result = chain.proceed()
             try {
@@ -10384,6 +10625,8 @@ object TargetNames {
         val playbackState: String,
         val adVideoEndShowMethod: String,
 
+        val commentPromotionStateClass: String,
+        val commentPromotionTextFields: List<String>,
         val pauseAdEntryClass: String,
         val pauseAdEntryMethod: String,
 
@@ -10500,6 +10743,8 @@ object TargetNames {
         topZoneTouch = "",
         playbackState = "com.ss.android.videoshop.mediaview.LayerHostMediaLayout",
         adVideoEndShowMethod = "",
+        commentPromotionStateClass = "",
+        commentPromotionTextFields = emptyList(),
         pauseAdEntryClass = "",
         pauseAdEntryMethod = "",
         resolutionController = "",
@@ -10535,7 +10780,7 @@ object TargetNames {
         kmpAcctService = emptyList(),
         kmpVipModel = "",
         hideIdNames = listOf("book_container"),
-        rightContainerIdNames = listOf("hen", "hlg"),
+        rightContainerIdNames = listOf("hlg"),
         progressIdNames = listOf("hli", "hsi"),
         doubleTapLikeView = "",
         doubleTapHolderLikeMethod = "",
@@ -10580,6 +10825,8 @@ object TargetNames {
         topZoneTouch = "",
         playbackState = "com.ss.android.videoshop.mediaview.LayerHostMediaLayout",
         adVideoEndShowMethod = "",
+        commentPromotionStateClass = "",
+        commentPromotionTextFields = emptyList(),
         pauseAdEntryClass = "",
         pauseAdEntryMethod = "",
         resolutionController = "",
@@ -10651,6 +10898,8 @@ object TargetNames {
             doubleTapLikeView = pickMiss("doubleTapLikeView", o.doubleTapLikeView, base.doubleTapLikeView),
             kmpVipModel = pickMiss("kmpVipModel", o.kmpVipModel, base.kmpVipModel),
             kmpAcctService = o.kmpAcctService ?: base.kmpAcctService,
+            commentPromotionStateClass = pickMiss("commentPromotionStateClass", o.commentPromotionStateClass, base.commentPromotionStateClass),
+            commentPromotionTextFields = o.commentPromotionTextFields.orEmpty(),
             pauseAdEntryClass = pickMiss("pauseAdEntryClass", o.pauseAdEntryClass, base.pauseAdEntryClass),
             pauseAdEntryMethod = pickMiss("pauseAdEntryMethod", o.pauseAdEntryMethod, base.pauseAdEntryMethod),
             rightViewAgencyEventMethod = pickMiss("rightViewAgencyEventMethod", o.rightViewAgencyEventMethod, base.rightViewAgencyEventMethod),
@@ -10772,7 +11021,7 @@ internal fun Hooks.installWindowBusinessHooks(module: MainHook, classLoader: Cla
                         }
                         if (a != null && !gMasterOn && gMasterRestorePending) restoreMasterDisabledUi(a, "window-focus")
                         applyStatusBarPolicy(a)
-                        if (gMasterOn && gNavBarOff) applyNavBar(a) else showNavBar(a)
+                        applyNavigationBarPolicy(a)
                     } catch (_: Exception) {}
                 }
                 result

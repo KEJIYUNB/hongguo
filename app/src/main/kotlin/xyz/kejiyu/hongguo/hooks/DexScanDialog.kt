@@ -32,8 +32,9 @@ internal class DexScanDialog(private val onClosed: () -> Unit) {
     private var later: TextView? = null
     private var acknowledged = false
     private var launching = false
+    private var backgroundAllowed = false
     private var restartError = ""
-    val pending: Boolean get() = state.phase != DexScanPhase.IDLE && !acknowledged
+    val pending: Boolean get() = state.promptRequired && !acknowledged
     private val tick = object : Runnable {
         override fun run() {
             if (dialog?.isShowing != true) return
@@ -63,14 +64,32 @@ internal class DexScanDialog(private val onClosed: () -> Unit) {
 
     fun render(snapshot: DexScanSnapshot) {
         state = snapshot
+        if (snapshot.phase == DexScanPhase.CACHE_HIT || snapshot.phase == DexScanPhase.SKIPPED) {
+            dismissForBackground()
+            return
+        }
+        if (snapshot.phase == DexScanPhase.IDLE) {
+            closeWindow()
+            return
+        }
         refresh()
     }
 
-    fun waiting(detail: String) {
-        if (state.phase == DexScanPhase.SCANNING) {
+    fun waiting(detail: String, allowClose: Boolean = false) {
+        if (state.phase == DexScanPhase.IDLE && allowClose) {
+            state = DexScanSnapshot(
+                phase = DexScanPhase.SCANNING,
+                title = "自动查询仍在后台准备",
+                detail = detail,
+                startedAt = System.nanoTime(),
+            )
+        } else if (state.phase == DexScanPhase.SCANNING) {
             state = state.copy(detail = detail)
-            refresh()
+        } else {
+            return
         }
+        backgroundAllowed = backgroundAllowed || allowClose
+        refresh()
     }
 
     private fun refresh() {
@@ -89,7 +108,7 @@ internal class DexScanDialog(private val onClosed: () -> Unit) {
         title?.text = state.title
         detail?.text = when {
             restartError.isNotBlank() -> restartError
-            success -> "适配结果已保存。建议重启红果，让启动阶段的 Hook 完整生效。\n${state.detail}"
+            success -> "已保存命中的适配结果，建议重启红果。未命中的入口不代表功能已生效。\n${state.detail}"
             state.phase == DexScanPhase.FAILED -> "未保存新的完整适配表，下次启动将重新查询。\n${state.detail}"
             else -> state.detail.ifBlank { "正在查询适配入口，请稍候…" }
         }
@@ -107,10 +126,14 @@ internal class DexScanDialog(private val onClosed: () -> Unit) {
             visibility = if (state.total == 0) View.GONE else View.VISIBLE
             setProgress(state.completed, true)
         }
-        actions?.visibility = if (running) View.GONE else View.VISIBLE
+        actions?.visibility = if (running && !backgroundAllowed) View.GONE else View.VISIBLE
         restart?.visibility = if (success) View.VISIBLE else View.GONE
-        later?.text = if (success) "稍后重启" else "关闭"
-        dialog?.setCancelable(state.terminal)
+        later?.text = when {
+            success -> "稍后重启"
+            running -> "后台运行"
+            else -> "关闭"
+        }
+        dialog?.setCancelable(state.terminal || backgroundAllowed)
         main.removeCallbacks(tick)
         tick.run()
     }
@@ -172,17 +195,21 @@ internal class DexScanDialog(private val onClosed: () -> Unit) {
         current.setContentView(root)
         current.setCanceledOnTouchOutside(false)
         current.setCancelable(false)
-        current.setOnCancelListener { if (state.terminal) acknowledge() }
+        current.setOnCancelListener { if (state.terminal || backgroundAllowed) acknowledge() }
         current.configureWindow(widthFraction = 0.90f, dimAmount = 0.56f)
         dialog = current
         current.show()
     }
 
-    private fun acknowledge() {
+    fun dismissForBackground() {
         if (acknowledged) return
         acknowledged = true
         closeWindow()
         onClosed()
+    }
+
+    private fun acknowledge() {
+        dismissForBackground()
     }
 
     private fun closeWindow() {

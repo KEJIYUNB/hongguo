@@ -1,5 +1,7 @@
 <resources>
     <string name="app_name">K</string>
+    <string name="join_qq_channel">加入 QQ 频道</string>
+    <string name="qq_channel_summary">前往 QQ 频道</string>
     <string name="tribute_title">致敬</string>
     <string name="tribute_entry_summary">开发者与开源同行者</string>
     <string name="tribute_intro_title">每一份热爱，都值得被看见。</string>

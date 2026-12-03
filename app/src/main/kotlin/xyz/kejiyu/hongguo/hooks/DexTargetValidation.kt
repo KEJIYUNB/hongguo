@@ -47,6 +47,8 @@ internal object DexTargetValidation {
         val clean = field("shortCleanManagerField", holder, o.shortCleanManagerField)
         method("shortCleanManagerMethod", clean, o.shortCleanManagerMethod, listOf("boolean"), "void")
         field("fullscreenDataField", holder, o.fullscreenDataField, AutoFullscreenContract.DATA_CLASS)
+        val likeView = load("doubleTapLikeView", o.doubleTapLikeView)
+        if (likeView != null && QueryCandidateContracts.pairAction(likeView) == null) failures += "doubleTapLikeView"
         val fullscreenWatch = load("fullscreenWatchClass", o.fullscreenWatchClass)
         if (fullscreenWatch != null && (!android.widget.LinearLayout::class.java.isAssignableFrom(fullscreenWatch) ||
                 fullscreenWatch.declaredConstructors.none {
@@ -82,6 +84,13 @@ internal object DexTargetValidation {
         val right = load("rightViewAgency", o.rightViewAgency)
         method("rightViewAgencyEventMethod", right, o.rightViewAgencyEventMethod, listOf("android.os.Bundle", "java.lang.String"), "void")
         field("rightContainerField", right, o.rightContainerField)
+        val commentState = load("commentPromotionStateClass", o.commentPromotionStateClass)
+        if (commentState != null && CommentPromotionContract.constructor(commentState) == null) failures += "commentPromotionStateClass"
+        if (!o.commentPromotionTextFields.isNullOrEmpty()) {
+            val model = commentState?.let(CommentPromotionContract::model)
+            val resolved = model?.let(CommentPromotionContract::textFields)?.map { it.name }
+            if (resolved == null || resolved != o.commentPromotionTextFields) failures += "commentPromotionTextFields"
+        }
         val pauseAd = load("pauseAdEntryClass", o.pauseAdEntryClass)
         method("pauseAdEntryMethod", pauseAd, o.pauseAdEntryMethod, result = "void")
         val oled = load("oledBright", o.oledBright)
@@ -101,6 +110,10 @@ internal object DexTargetValidation {
         method("qualityCapsuleFinishMethod", helper, o.qualityCapsuleFinishMethod, listOf("java.lang.String", "java.lang.String", "int", "int"), "void")
         val notice = load("qualityNoticeClass", o.qualityNoticeClass)
         field("qualityNoticeViewField", notice, o.qualityNoticeViewField)
+        if (notice != null && !o.qualityNoticeViewField.isNullOrBlank() &&
+            QueryCandidateContracts.qualityTextField(notice) {
+                android.widget.TextView::class.java.isAssignableFrom(it)
+            }?.name != o.qualityNoticeViewField) failures += "qualityNoticeViewField"
         method("qualityNoticeResolutionMethod", notice, o.qualityNoticeResolutionMethod, listOf("com.ss.ttvideoengine.Resolution", "com.ss.ttvideoengine.Resolution"), "void")
         method("qualityNoticeEventMethod", notice, o.qualityNoticeEventMethod, listOf("android.os.Bundle", "java.lang.String"), "void")
         val tip = load("playTipView", o.playTipView)
@@ -112,7 +125,11 @@ internal object DexTargetValidation {
         val download = load("downloadConfigClass", o.downloadConfigClass)
         if (!o.downloadLimitFields.isNullOrEmpty()) {
             if (o.downloadLimitFields.size != 3 || o.downloadLimitFields.distinct().size != 3) failures += "downloadLimitFields"
-            o.downloadLimitFields.forEach { field("downloadLimitFields", download, it, "int") }
+            o.downloadLimitFields.forEach { name ->
+                if (download?.declaredFields?.singleOrNull {
+                    it.name == name && it.type == Integer.TYPE && !Modifier.isStatic(it.modifiers)
+                } == null) failures += "downloadLimitFields"
+            }
         }
         for ((key, name) in listOf("shortPlayerClass" to o.shortPlayerClass, "speedPlayer" to o.speedPlayer,
             "progressBar" to o.progressBar, "progressBarAlt" to o.progressBarAlt, "topZoneTouch" to o.topZoneTouch,

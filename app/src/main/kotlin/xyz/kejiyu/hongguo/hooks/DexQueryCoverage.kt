@@ -31,6 +31,8 @@ internal fun TargetOverride.values(): Map<String, Any?> = linkedMapOf(
     "doubleTapLikeView" to doubleTapLikeView?.takeIf { it.isNotBlank() },
     "kmpVipModel" to kmpVipModel?.takeIf { it.isNotBlank() },
     "kmpAcctService" to kmpAcctService.takeIf { !it.isNullOrEmpty() },
+    "commentPromotionStateClass" to commentPromotionStateClass?.takeIf { it.isNotBlank() },
+    "commentPromotionTextFields" to commentPromotionTextFields.takeIf { !it.isNullOrEmpty() },
     "pauseAdEntryClass" to pauseAdEntryClass?.takeIf { it.isNotBlank() },
     "pauseAdEntryMethod" to pauseAdEntryMethod?.takeIf { it.isNotBlank() },
     "toolbarBase" to toolbarBase?.takeIf { it.isNotBlank() },

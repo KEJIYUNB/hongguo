@@ -1,6 +1,6 @@
 package xyz.kejiyu.hongguo.hooks
 
-internal enum class DexScanPhase { IDLE, SCANNING, SUCCESS, FAILED }
+internal enum class DexScanPhase { IDLE, SCANNING, SUCCESS, FAILED, CACHE_HIT, SKIPPED }
 
 internal data class DexScanSnapshot(
     val phase: DexScanPhase = DexScanPhase.IDLE,
@@ -12,7 +12,8 @@ internal data class DexScanSnapshot(
     val startedAt: Long = 0L,
 ) {
     val remaining: Int get() = (total - completed - skipped).coerceAtLeast(0)
-    val terminal: Boolean get() = phase == DexScanPhase.SUCCESS || phase == DexScanPhase.FAILED
+    val terminal: Boolean get() = phase == DexScanPhase.SUCCESS || phase == DexScanPhase.FAILED || phase == DexScanPhase.CACHE_HIT || phase == DexScanPhase.SKIPPED
+    val promptRequired: Boolean get() = phase == DexScanPhase.SCANNING || phase == DexScanPhase.SUCCESS || phase == DexScanPhase.FAILED
 }
 
 internal class DexScanProgress(private val observer: (DexScanSnapshot) -> Unit) {
@@ -25,8 +26,11 @@ internal class DexScanProgress(private val observer: (DexScanSnapshot) -> Unit) 
     }
 
     @Synchronized fun begin(detail: String) {
-        check(snapshot.phase == DexScanPhase.IDLE)
-        publish(DexScanSnapshot(DexScanPhase.SCANNING, "准备查询", detail, startedAt = System.nanoTime()))
+        when (snapshot.phase) {
+            DexScanPhase.IDLE -> publish(DexScanSnapshot(DexScanPhase.SCANNING, "准备查询", detail, startedAt = System.nanoTime()))
+            DexScanPhase.SCANNING -> publish(snapshot.copy(title = "准备查询", detail = detail))
+            else -> check(false) { "A completed query cannot be restarted" }
+        }
     }
 
     @Synchronized fun plan(total: Int) {
@@ -56,13 +60,35 @@ internal class DexScanProgress(private val observer: (DexScanSnapshot) -> Unit) 
         publish(snapshot.copy(skipped = snapshot.skipped + count, detail = detail))
     }
 
-    @Synchronized fun succeed(detail: String) {
+    @Synchronized fun succeed(detail: String, partial: Boolean = false) {
         check(snapshot.phase == DexScanPhase.SCANNING && snapshot.total > 0 && snapshot.remaining == 0)
-        publish(snapshot.copy(phase = DexScanPhase.SUCCESS, title = "查询完成", detail = detail))
+        publish(snapshot.copy(phase = DexScanPhase.SUCCESS, title = if (partial) "查询完成（部分入口未命中）" else "查询完成", detail = detail))
+    }
+
+    @Synchronized fun complete(detail: String) {
+        if (snapshot.terminal) return
+        val total = snapshot.total.coerceAtLeast(1)
+        publish(snapshot.copy(
+            phase = DexScanPhase.SUCCESS,
+            title = "查询完成",
+            detail = detail,
+            total = total,
+            completed = total - snapshot.skipped,
+        ))
+    }
+
+    @Synchronized fun finishFromCache(detail: String) {
+        if (snapshot.terminal) return
+        publish(snapshot.copy(phase = DexScanPhase.CACHE_HIT, title = "已使用已保存的适配表", detail = detail, total = 0, completed = 0, skipped = 0))
+    }
+
+    @Synchronized fun skipWithoutPrompt(detail: String) {
+        if (snapshot.terminal) return
+        publish(snapshot.copy(phase = DexScanPhase.SKIPPED, title = "本进程无需查询", detail = detail, total = 0, completed = 0, skipped = 0))
     }
 
     @Synchronized fun fail(detail: String) {
-        if (snapshot.phase == DexScanPhase.SCANNING) {
+        if (!snapshot.terminal) {
             publish(snapshot.copy(phase = DexScanPhase.FAILED, title = "查询未完成", detail = detail))
         }
     }

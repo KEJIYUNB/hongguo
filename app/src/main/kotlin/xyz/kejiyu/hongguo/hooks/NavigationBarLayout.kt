@@ -28,36 +28,29 @@ internal object NavigationBarLayout {
         if (activity.isFinishing || activity.isDestroyed) return
         val window = activity.window
         val decor = window.decorView
-        val state = states.getOrPut(window) { State(window).also { it.observe(decor) } }
-        state.hidden = hidden
+        if (!hidden) {
+            val state = states.remove(window) ?: return
+            state.release(window)
+            return
+        }
+        val state = states.getOrPut(window) { State(window).also { it.capture(window); it.observe(decor) } }
+        state.hidden = true
         val topMask = View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_FULLSCREEN
         val topFlags = decor.systemUiVisibility and topMask
-        if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(!hidden)
         var flags = (decor.systemUiVisibility and topMask.inv()) or topFlags
-        if (hidden) {
-            state.saveColors(window)
-            window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
-            window.navigationBarColor = Color.TRANSPARENT
-            window.isNavigationBarContrastEnforced = false
-            flags = flags or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
-                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-        } else {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION)
-            flags = flags and View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION.inv() and View.SYSTEM_UI_FLAG_HIDE_NAVIGATION.inv()
-            if (flags and View.SYSTEM_UI_FLAG_FULLSCREEN == 0) {
-                flags = flags and View.SYSTEM_UI_FLAG_IMMERSIVE.inv() and View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY.inv()
-            }
-            state.restoreColors(window)
-        }
+        state.saveColors(window)
+        window.navigationBarColor = Color.TRANSPARENT
+        window.isNavigationBarContrastEnforced = false
+        flags = flags or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
         if (decor.systemUiVisibility != flags) decor.systemUiVisibility = flags
         if (Build.VERSION.SDK_INT >= 30) {
             decor.windowInsetsController?.apply {
-                if (hidden) {
-                    hide(WindowInsets.Type.navigationBars())
-                    systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                } else show(WindowInsets.Type.navigationBars())
+                hide(WindowInsets.Type.navigationBars())
+                systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             }
         }
+        state.recordApplied(decor)
         state.update()
         decor.requestApplyInsets()
         state.schedule()
@@ -77,7 +70,56 @@ internal object NavigationBarLayout {
         private var applying = false
         private var savedColor: Int? = null
         private var savedContrast = true
+        private var savedUi = 0
+        private var appliedUi = 0
+        private var savedBehavior = 0
+        private var nativeHidden = false
+        private val uiMask = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
         var hidden = false
+
+        @Suppress("DEPRECATION")
+        fun capture(window: Window) {
+            val decor = window.decorView
+            savedUi = decor.systemUiVisibility and uiMask
+            nativeHidden = savedUi and View.SYSTEM_UI_FLAG_HIDE_NAVIGATION != 0 ||
+                Build.VERSION.SDK_INT >= 30 && decor.rootWindowInsets?.isVisible(WindowInsets.Type.navigationBars()) == false
+            if (Build.VERSION.SDK_INT >= 30) savedBehavior = decor.windowInsetsController?.systemBarsBehavior ?: 0
+        }
+
+        @Suppress("DEPRECATION")
+        fun recordApplied(decor: View) { appliedUi = decor.systemUiVisibility and uiMask }
+
+        @Suppress("DEPRECATION")
+        fun release(window: Window) {
+            val decor = window.decorView
+            observer?.takeIf { it.isAlive }?.removeOnGlobalLayoutListener(this)
+            observer = null
+            decor.removeOnAttachStateChangeListener(this)
+            decor.removeCallbacks(this)
+            queued = false
+            val content = contentRef?.get()
+            val lp = content?.layoutParams as? ViewGroup.MarginLayoutParams
+            if (lp != null) {
+                if (lp.leftMargin == lastLeft) lp.leftMargin -= extraLeft
+                if (lp.rightMargin == lastRight) lp.rightMargin -= extraRight
+                if (lp.bottomMargin == lastBottom) lp.bottomMargin -= extraBottom
+                content.layoutParams = lp
+            }
+            restoreColors(window)
+            val hostChanged = decor.systemUiVisibility and uiMask != appliedUi
+            if (!hostChanged) {
+                val flags = (decor.systemUiVisibility and uiMask.inv()) or savedUi
+                if (decor.systemUiVisibility != flags) decor.systemUiVisibility = flags
+                if (Build.VERSION.SDK_INT >= 30) decor.windowInsetsController?.apply {
+                    if (nativeHidden) hide(WindowInsets.Type.navigationBars()) else show(WindowInsets.Type.navigationBars())
+                }
+            }
+            if (Build.VERSION.SDK_INT >= 30) decor.windowInsetsController?.apply {
+                if (systemBarsBehavior == WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE) systemBarsBehavior = savedBehavior
+            }
+            decor.requestApplyInsets()
+        }
 
         fun observe(decor: View) {
             decor.addOnAttachStateChangeListener(this)
@@ -129,8 +171,8 @@ internal object NavigationBarLayout {
         @Suppress("DEPRECATION")
         fun restoreColors(window: Window) {
             val color = savedColor ?: return
-            window.navigationBarColor = color
-            window.isNavigationBarContrastEnforced = savedContrast
+            if (window.navigationBarColor == Color.TRANSPARENT) window.navigationBarColor = color
+            if (!window.isNavigationBarContrastEnforced) window.isNavigationBarContrastEnforced = savedContrast
             savedColor = null
         }
 

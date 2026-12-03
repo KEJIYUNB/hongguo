@@ -80,7 +80,7 @@ internal object DexBootstrap {
                     .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                     .intercept(XposedInterface.Hooker { chain ->
                         val result = chain.proceed()
-                        (chain.getArg(0) as? Context)?.let { accept(it) }
+                        ((chain.thisObject as? Application) ?: (chain.getArg(0) as? Context))?.let { accept(it) }
                         result
                     })
             } catch (e: Throwable) {
@@ -117,19 +117,16 @@ internal object DexBootstrap {
         fun accept(context: Context) {
             if (context.packageName != pkg || installed.get() || !started.compareAndSet(false, true)) return
             val app = context.applicationContext ?: context
+            progress.begin("正在准备后台适配任务")
             main.postDelayed({
-                if (progress.snapshot.phase == DexScanPhase.SCANNING) {
-                    ui.waiting("本次查询耗时较长，后台仍在查询。完成前不安装空配置，避免新结果被旧 Hook 覆盖。")
+                val snapshot = progress.snapshot
+                if (!installed.get() && !snapshot.terminal) {
+                    LogUtil.warn("DEX启动：查询超过20秒仍未返回，关闭等待弹窗但保留后台查询 | phase=${snapshot.phase} | stage=${snapshot.title} | completed=${snapshot.completed}/${snapshot.total}")
+                    ui.dismissForBackground()
                 }
             }, 20000L)
-            main.postDelayed({
-                if (!installed.get()) {
-                    ui.waiting("后台查询超过60秒，当前进程使用安全配置。查询完成后请重启红果。")
-                    install(null, "后台解析超过60秒，迟到结果仅供下次启动")
-                }
-            }, 60000L)
             worker.execute {
-                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+                runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) }
                 val begin = SystemClock.elapsedRealtime()
                 val base = TargetNames.namesFor(pkg, null, loader)
                 val resolved = try {

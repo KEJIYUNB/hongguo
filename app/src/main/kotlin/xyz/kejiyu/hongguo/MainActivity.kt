@@ -48,6 +48,9 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.btn_qq).setOnClickListener {
             UpdateChecker.openUrl(this, UpdateChecker.QQ_GROUP_URL)
         }
+        findViewById<View>(R.id.btn_qq_channel).setOnClickListener {
+            UpdateChecker.openUrl(this, UpdateChecker.QQ_CHANNEL_URL)
+        }
         findViewById<View>(R.id.btn_tribute).setOnClickListener {
             startActivity(Intent(this, TributeActivity::class.java))
         }

@@ -1,6 +1,14 @@
 package xyz.kejiyu.hongguo.hooks
 
 internal class PlaybackRecoveryState {
+    companion object {
+        fun retryDelay(attempt: Int): Long? = when (attempt) {
+            0 -> 360L
+            1 -> 440L
+            else -> null
+        }
+    }
+
     var revision: Long = 0L
         private set
     @Volatile var session: Long = 0L

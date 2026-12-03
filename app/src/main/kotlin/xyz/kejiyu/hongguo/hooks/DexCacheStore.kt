@@ -22,7 +22,7 @@ internal object DexCacheStore {
                     true,
                     DexKitCacheBridge.CacheFailurePolicy.QUERY_ONLY,
                 )
-                DexKitCacheBridge.init(Impl(context.applicationContext))
+                DexKitCacheBridge.init(Impl(context.applicationContext ?: context))
                 installed.set(true)
                 true
             } catch (e: Throwable) {
@@ -32,8 +32,8 @@ internal object DexCacheStore {
         }
     }
 
-    private const val SCHEMA = "s9"
-    private const val CN_SCHEMA = "s10"
+    private const val SCHEMA = "s11"
+    private const val CN_SCHEMA = "s12"
 
     fun tag(pkg: String, versionCode: Long): String =
         "hongguo:$pkg:$versionCode:${if (pkg == TargetNames.CN_PACKAGE) CN_SCHEMA else SCHEMA}"
@@ -72,8 +72,8 @@ internal object DexCacheStore {
 }
 
 internal object DexTargetStore {
-    private const val PREFS = "kejiyu_dex_target_v14"
-    private fun prefs(pkg: String) = if (pkg == TargetNames.CN_PACKAGE) "kejiyu_dex_target_cn_v16" else PREFS
+    private const val PREFS = "kejiyu_dex_target_v16"
+    private fun prefs(pkg: String) = if (pkg == TargetNames.CN_PACKAGE) "kejiyu_dex_target_cn_v18" else PREFS
     private const val SEP = "\u001F"
 
     fun load(context: Context, pkg: String, versionCode: Long): TargetOverride? {
@@ -109,6 +109,8 @@ internal object DexTargetStore {
             doubleTapLikeView = s("doubleTapLikeView"),
             kmpVipModel = s("kmpVipModel"),
             kmpAcctService = l("kmpAcctService"),
+            commentPromotionStateClass = s("commentPromotionStateClass"),
+            commentPromotionTextFields = l("commentPromotionTextFields"),
             pauseAdEntryClass = s("pauseAdEntryClass"),
             pauseAdEntryMethod = s("pauseAdEntryMethod"),
             toolbarBase = s("toolbarBase"),
@@ -213,6 +215,8 @@ internal object DexTargetStore {
         put("doubleTapLikeView", o.doubleTapLikeView)
         put("kmpVipModel", o.kmpVipModel)
         putList("kmpAcctService", o.kmpAcctService)
+        put("commentPromotionStateClass", o.commentPromotionStateClass)
+        putList("commentPromotionTextFields", o.commentPromotionTextFields)
         put("pauseAdEntryClass", o.pauseAdEntryClass)
         put("pauseAdEntryMethod", o.pauseAdEntryMethod)
         put("toolbarBase", o.toolbarBase)

@@ -38,11 +38,11 @@ internal object DownloadLimitSchema {
         val deserialize = serializer.javaClass.methods.single { it.name == "deserialize" && it.parameterTypes.contentEquals(arrayOf(decoderType)) }
         val sample = deserialize.invoke(serializer, decoder) ?: return null
         if (!type.isInstance(sample)) return null
-        val fields = ProfileInspector.fields(type).filter { !Modifier.isStatic(it.modifiers) && it.type == Int::class.javaPrimitiveType }
+        val fields = type.declaredFields.filter { !Modifier.isStatic(it.modifiers) && it.type == Int::class.javaPrimitiveType }
         if (fields.size != keys.size) return null
         keys.map { key ->
             val value = marks[names.indexOf(key)]
             fields.single { it.isAccessible = true; it.getInt(sample) == value }.name
         }.takeIf { it.distinct().size == keys.size }
-    }.getOrNull()
+    }.onFailure { xyz.kejiyu.hongguo.LogUtil.warn("下载字段序列化校验失败 | ${it.javaClass.simpleName}: ${it.message}") }.getOrNull()
 }

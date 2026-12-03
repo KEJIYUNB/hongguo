@@ -1,0 +1,103 @@
+package xyz.kejiyu.hongguo.hooks
+
+import java.lang.reflect.Modifier
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+
+open class ArtObjectFixture {
+    @JvmField var `shadow$_monitor_`:Int=0
+}
+class ArtDownloadFixture(@JvmField val c3:Int,@JvmField val a1:Int,@JvmField val b2:Int):ArtObjectFixture()
+class ArtDownloadSerializer {
+    fun getDescriptor():SerialDescriptor=FakeDescriptor(listOf("one_day_max_episode_limit","one_day_max_series_limit","total_max_series_limit"))
+    fun deserialize(decoder:Decoder):Any {
+        val d=getDescriptor();val c=decoder.beginStructure(d)
+        val episode=c.decodeIntElement(d,0);val series=c.decodeIntElement(d,1);val total=c.decodeIntElement(d,2)
+        return ArtDownloadFixture(total,episode,series)
+    }
+}
+class ObfuscatedPairView {
+    fun c(point:Pair<Float,Float>) {}
+    fun hide(value:Boolean) {}
+    fun release() {}
+}
+class ForeignPairView {
+    fun a(point:Pair<Float,Float>) {}
+}
+class TwoPairActions {
+    fun a(point:Pair<Float,Float>) {}
+    fun c(point:Pair<Float,Float>) {}
+}
+class NoPairAction { fun a(point:List<Float>) {} }
+open class QueryBaseView
+class QueryTextView:QueryBaseView()
+open class BaseNotice {
+    @JvmField val root=QueryBaseView()
+    @JvmField val inheritedText=QueryTextView()
+}
+class DefinitionNotice:BaseNotice() { @JvmField val tip=QueryTextView() }
+class TwoTextNotice:BaseNotice() { @JvmField val first=QueryTextView();@JvmField val second=QueryTextView() }
+class NoOwnNotice:BaseNotice()
+open class AdapterFixture
+class SpecificAdapter:AdapterFixture()
+class FragmentGetterFixture {
+    @JvmField val adapter=SpecificAdapter()
+    fun direct():SpecificAdapter=adapter
+    fun wrapper():SpecificAdapter=direct()
+    fun factory():AdapterFixture=SpecificAdapter()
+    fun unrelated():String=""
+    companion object { @JvmStatic fun staticGetter():AdapterFixture=SpecificAdapter() }
+}
+
+fun main() {
+    var count=0
+    fun verify(value:Boolean,reason:String) { check(value) {reason};count++ }
+    val allInts=ProfileInspector.fields(ArtDownloadFixture::class.java).filter { it.type==Int::class.javaPrimitiveType&&!Modifier.isStatic(it.modifiers) }
+    verify(allInts.size==4,"ART inherited monitor reproduces four-int old false negative")
+    verify(DownloadLimitSchema.resolve(ArtDownloadFixture::class.java,ArtDownloadSerializer())==listOf("a1","b2","c3"),"only model declared fields are mapped")
+    verify(QueryCandidateContracts.pairAction(ObfuscatedPairView::class.java)?.name=="c","CN Pair action not fixed to a")
+    verify(QueryCandidateContracts.pairAction(ForeignPairView::class.java)?.name=="a","overseas Pair action")
+    verify(QueryCandidateContracts.pairAction(TwoPairActions::class.java)==null,"two Pair actions fail closed")
+    verify(QueryCandidateContracts.pairAction(NoPairAction::class.java)==null,"wrong Pair signature rejected")
+    val text:(Class<*>)->Boolean={QueryTextView::class.java.isAssignableFrom(it)}
+    verify(QueryCandidateContracts.qualityTextField(DefinitionNotice::class.java,text)?.name=="tip","use own TextView not inherited base root")
+    verify(QueryCandidateContracts.qualityTextField(TwoTextNotice::class.java,text)==null,"ambiguous declared tip rejected")
+    verify(QueryCandidateContracts.qualityTextField(NoOwnNotice::class.java,text)==null,"only inherited tip not guessed")
+    val type=FragmentGetterFixture::class.java;val adapter=AdapterFixture::class.java
+    verify(QueryCandidateContracts.directGetter(type.getDeclaredMethod("direct"),adapter,true,false),"field getter selected")
+    verify(!QueryCandidateContracts.directGetter(type.getDeclaredMethod("wrapper"),adapter,false,false),"wrapper without field read rejected")
+    verify(!QueryCandidateContracts.directGetter(type.getDeclaredMethod("factory"),adapter,false,true),"adapter factory rejected")
+    verify(!QueryCandidateContracts.directGetter(type.getDeclaredMethod("factory"),adapter,true,true),"factory that also reads field rejected")
+    verify(!QueryCandidateContracts.directGetter(type.getDeclaredMethod("unrelated"),adapter,true,false),"wrong return rejected")
+    verify(!QueryCandidateContracts.directGetter(type.getDeclaredMethod("staticGetter"),adapter,true,false),"static getter rejected")
+    val loader=ArtDownloadFixture::class.java.classLoader
+    val artCache=TargetOverride(downloadConfigClass=ArtDownloadFixture::class.java.name,
+        downloadLimitFields=listOf("a1","b2","c3"))
+    verify(DexTargetValidation.problems(artCache,loader).isEmpty(),"declared download mapping validates")
+    verify("downloadLimitFields" in DexTargetValidation.problems(artCache.copy(
+        downloadLimitFields=listOf("a1","b2","shadow\$_monitor_")),loader),"ART monitor cannot pass cached mapping")
+    val recordedMisses=setOf("doubleTapLikeView","downloadLimitFields","fullscreenWatchClass","qualityNoticeClass",
+        "qualityNoticeEventMethod","qualityNoticeResolutionMethod","qualityNoticeViewField","seriesPagerGetter")
+    val constructor=TargetOverride::class.java.declaredConstructors.single { it.parameterCount==TARGET_FIELDS.size+1 }
+    val fields=TargetOverride::class.java.declaredFields.filter {it.name in TARGET_FIELDS}
+    val arguments=fields.map { f -> if(f.name in recordedMisses||f.name in UNUSED_TARGET_FIELDS) null
+        else if(f.name in TARGET_LIST_FIELDS) listOf("hit") else "hit" }.toMutableList<Any?>().apply {add(emptySet<String>())}.toTypedArray()
+    val recorded=(constructor.newInstance(*arguments) as TargetOverride).normalized()
+    verify(recorded.missed==recordedMisses,"screenshot eight retained in raw diagnostics")
+    val report=recorded.coverageReport("com.phoenix.read",74767L)
+    verify(report.hits==75&&report.unresolved.size==7&&report.nativePaths.size==1,"raw screenshot splits seven real misses from one native path")
+    verify("downloadLimitFields" in report.unresolved&&"fullscreenWatchClass" in report.nativePaths,"no real miss hidden")
+    verify(recorded.coverageReport("com.phoenix.read.oversea.gp",74332L).unresolved.size==8,"overseas full screen remains real miss")
+    verify(recorded.coverageReport("com.phoenix.read",74768L).nativePaths.isEmpty(),"other CN version not silently exempted")
+    val fixed=recorded.copy(doubleTapLikeView="View",downloadLimitFields=listOf("a","b","c"),
+        qualityNoticeClass="Notice",qualityNoticeEventMethod="event",qualityNoticeResolutionMethod="resolution",
+        qualityNoticeViewField="tip",seriesPagerGetter="direct").normalized()
+    val fixedReport=fixed.coverageReport("com.phoenix.read",74767L)
+    verify(fixedReport.hits==82&&fixedReport.unresolved.isEmpty()&&fixedReport.nativePaths.size==1,"all seven repaired does not fake independent CN class")
+    verify(fixed.missed==setOf("fullscreenWatchClass"),"raw empty slot still retained")
+    verify(report.summary().contains("未命中 7 项")&&report.summary().contains("downloadLimitFields"),"completion includes exact unresolved names")
+    verify(fixedReport.summary().contains("原生路径 1 项"),"completion distinguishes native control path")
+    val progress=DexScanProgress {};progress.begin("scan");progress.plan(26);progress.finish();progress.succeed(report.summary(),true)
+    verify(progress.snapshot.title=="查询完成（部分入口未命中）","partial success never claims all targets hit")
+    println("ALL $count EIGHT-MISS CONTRACT/ART/FIELD/STATISTICS TESTS PASSED")
+}
