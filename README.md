@@ -29,8 +29,8 @@
 | 项目 | 当前源码配置 |
 | :--- | :--- |
 | 模块包名 | `xyz.kejiyu.hongguo` |
-| 模块版本 | `1.0.6` |
-| Version Code | `20261130` |
+| 模块版本 | `1.0.7` |
+| Version Code | `20261203` |
 | 最低 Android 版本 | Android 10（API 29） |
 | Xposed 接口 | libxposed API 102 |
 
