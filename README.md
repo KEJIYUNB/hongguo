@@ -1,5 +1,9 @@
 <div align="center">
 
+[⭐ 如果喜欢该项目，欢迎 Star 🌟](https://github.com/KEJIYUNB/hongguo)
+
+[![GitHub stars](https://img.shields.io/github/stars/KEJIYUNB/hongguo?style=social)](https://github.com/KEJIYUNB/hongguo/stargazers)
+
 # 红果综合模块
 
 **让观看更专注，让界面更简洁。**
