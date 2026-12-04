@@ -12,6 +12,7 @@
 为红果短剧客户端提供界面精简、播放优化和个性化设置。
 
 [![GitHub](https://img.shields.io/badge/GitHub-KEJIYUNB%2Fhongguo-181717?style=flat-square&logo=github)](https://github.com/KEJIYUNB/hongguo)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 [![Release](https://img.shields.io/badge/Download-Release-2ea44f?style=flat-square&logo=github)](https://github.com/KEJIYUNB/hongguo/releases)
 [![Telegram](https://img.shields.io/badge/Telegram-Kmodify-26A5E4?style=flat-square&logo=telegram&logoColor=white)](https://t.me/Kmodify)
 [![Android](https://img.shields.io/badge/Android-10%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](#环境要求)
