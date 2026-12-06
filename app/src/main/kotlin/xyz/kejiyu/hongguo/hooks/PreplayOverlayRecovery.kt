@@ -14,7 +14,8 @@ import xyz.kejiyu.hongguo.LogUtil
 import xyz.kejiyu.hongguo.MainHook
 
 internal object PreplayOverlayRecovery {
-    private class Frame(val holder: WeakReference<Any>, val identity: CommentVideoIdentity)
+    private class Frame(val player: WeakReference<Any>, val engine: WeakReference<Any>,
+        val renderer: WeakReference<View>, val key: String, val identity: CommentVideoIdentity)
     private class DrawGuard(activity: Activity, root: View) : ViewTreeObserver.OnPreDrawListener {
         val owner = WeakReference(activity)
         private val root = WeakReference(root)
@@ -49,9 +50,19 @@ internal object PreplayOverlayRecovery {
     private val main = Handler(Looper.getMainLooper())
     private var manager: Any? = null
 
-    private fun call(owner: Any, name: String): Any? = owner.javaClass.getMethod(name).apply {
-        isAccessible = true
-    }.invoke(owner)
+    private fun call(owner: Any, name: String): Any? = PlaybackReflectionCache.call(owner, name)
+
+    private fun engine(player: Any): Any? = PlaybackReflectionCache.engine(player)
+
+    private fun mediaKey(engine: Any): String? {
+        val vid = call(engine, "getVideoID") as? String
+        if (!vid.isNullOrBlank()) return "vid:$vid"
+        return (call(engine, "getCurrentPlayPath") as? String)?.takeIf { it.isNotBlank() }?.let { "path:$it" }
+    }
+
+    private fun progressed(engine: Any): Boolean = call(engine, "isPrepared") == true &&
+        (call(engine, "getPlaybackState") as? Int) in listOf(1, 2) &&
+        (call(engine, "getCurrentPlaybackTime") as? Int ?: 0) > 0
 
     private fun reset() {
         pending.values.toList().forEach { it.close() }
@@ -74,9 +85,11 @@ internal object PreplayOverlayRecovery {
                 })
             val player = Class.forName(playerName, false, loader)
             val callbacks = player.declaredMethods.filter {
-                it.name in setOf("onRenderStart", "onVideoSecondFrame", "onFirstAVSyncFrame") &&
+                val progress = it.name in setOf("onCurrentPlaybackTimeUpdate", "onPlaybackStateChanged")
+                it.name in setOf("onPrepare", "onRenderStart", "onVideoSecondFrame", "onFirstAVSyncFrame", "onCurrentPlaybackTimeUpdate", "onPlaybackStateChanged") &&
                     !Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE &&
-                    it.parameterTypes.map { type -> type.name } == listOf("com.ss.ttvideoengine.TTVideoEngine")
+                    it.parameterTypes.map { type -> type.name } == if (progress)
+                        listOf("com.ss.ttvideoengine.TTVideoEngine", "int") else listOf("com.ss.ttvideoengine.TTVideoEngine")
             }
             require(callbacks.isNotEmpty()) { "原生首帧回调未查询到" }
             callbacks.forEachIndexed { index, method ->
@@ -84,10 +97,19 @@ internal object PreplayOverlayRecovery {
                     .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                     .intercept(XposedInterface.Hooker { chain ->
                         val result = chain.proceed()
-                        if (Looper.myLooper() == Looper.getMainLooper()) frameReady(chain.thisObject)
-                        else {
-                            val owner = WeakReference(chain.thisObject)
-                            main.post { owner.get()?.let(::frameReady) }
+                        val owner = chain.thisObject
+                        val target = chain.getArg(0)
+                        if (method.name == "onPrepare") {
+                            val invalidate = Runnable { rendered.entries.removeAll { it.value.player.get() === owner } }
+                            if (Looper.myLooper() == Looper.getMainLooper()) invalidate.run() else main.post(invalidate)
+                        } else {
+                            val frame = runCatching {
+                                if (method.parameterCount == 2 && (target == null || !progressed(target))) null
+                                else capture(owner, target)
+                            }.onFailure { LogUtil.warn("首帧预播证据采集跳过: ${it.javaClass.simpleName}: ${it.message}") }.getOrNull()
+                            if (frame != null) {
+                                if (Looper.myLooper() == Looper.getMainLooper()) frameReady(frame) else main.post { frameReady(frame) }
+                            }
                         }
                         result
                     })
@@ -96,18 +118,30 @@ internal object PreplayOverlayRecovery {
         }.onFailure { LogUtil.error("首帧预播残留保护未安装", it) }
     }
 
-    private fun frameReady(player: Any) {
+    private fun capture(player: Any?, target: Any?): Frame? {
+        if (!Hooks.gMasterOn || player == null || target == null || engine(player) !== target) return null
+        val identity = CommentTargetPolicy.boundIdentity(player) ?: return null
+        val key = mediaKey(target) ?: return null
+        val surface = call(player, "getSurfaceHolder") ?: return null
+        val renderer = call(surface, "getView") as? View ?: return null
+        if (!PreplayOverlayOwnership.isRenderer(renderer)) return null
+        return Frame(WeakReference(player), WeakReference(target), WeakReference(renderer), key, identity)
+    }
+
+    private fun validFrame(frame: Frame, view: View): Boolean {
+        val owner = frame.player.get() ?: return false
+        val target = frame.engine.get() ?: return false
+        return frame.renderer.get() === view && CommentTargetPolicy.boundIdentity(owner) == frame.identity &&
+            engine(owner) === target && mediaKey(target) == frame.key &&
+            call(owner, "getSurfaceHolder")?.let { call(it, "getView") } === view
+    }
+
+    private fun frameReady(frame: Frame) {
         if (!Hooks.gMasterOn) return
         runCatching {
-            val surface = call(player, "getSurfaceHolder") ?: return
-            val renderer = call(surface, "getView") as? View ?: return
-            if (!PreplayOverlayOwnership.isRenderer(renderer)) return
-            val owners = Hooks.shortVideoHolderSnapshot().map { it.first }.filter { holder ->
-                Hooks.shortVideoHolderRoot(holder)?.let { PreplayOverlayOwnership.contains(it, renderer) } == true
-            }
-            val holder = owners.singleOrNull() ?: return
-            val identity = Hooks.commentVideoIdentity(holder) ?: return
-            rendered[renderer] = Frame(WeakReference(holder), identity)
+            val renderer = frame.renderer.get() ?: return
+            if (!validFrame(frame, renderer)) return
+            rendered[renderer] = frame
             schedule()
         }.onFailure { LogUtil.warn("首帧预播残留校验失败: ${it.javaClass.simpleName}: ${it.message}") }
     }
@@ -115,10 +149,31 @@ internal object PreplayOverlayRecovery {
     private fun validActivity(activity: Activity): Boolean = Hooks.gMasterOn && Hooks.gUiActive &&
         activity === Hooks.gCurrentActivity && !activity.isFinishing && !activity.isDestroyed
 
+    private fun overlayContainers(activity: Activity): List<FrameLayout> {
+        val native = manager ?: return emptyList()
+        return PlaybackReflectionCache.weakReferenceFields(native.javaClass).mapNotNull { field ->
+            runCatching {
+                field.isAccessible = true
+                ((field.get(if (Modifier.isStatic(field.modifiers)) null else native) as? WeakReference<*>)?.get() as? FrameLayout)
+            }.getOrNull()
+        }.distinct().filter { container ->
+            container.rootView === activity.window.decorView &&
+                (0 until container.childCount).any { PreplayOverlayOwnership.isRenderer(container.getChildAt(it)) }
+        }
+    }
+
     fun schedule() {
-        if (Looper.myLooper() != Looper.getMainLooper() || !Hooks.gMasterOn || !Hooks.gUiActive || rendered.isEmpty()) return
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            main.post { schedule() }
+            return
+        }
+        if (!Hooks.gMasterOn || !Hooks.gUiActive || rendered.isEmpty()) return
         val activity = Hooks.gCurrentActivity ?: return
         if (!validActivity(activity)) return
+        if (overlayContainers(activity).isEmpty()) {
+            pending[activity]?.close()
+            return
+        }
         if (repairSafely(activity, "frame-ready")) {
             pending[activity]?.close()
             return
@@ -132,7 +187,8 @@ internal object PreplayOverlayRecovery {
 
     fun onHolderRebound(holder: Any) {
         if (Looper.myLooper() != Looper.getMainLooper()) return
-        rendered.entries.removeAll { it.value.holder.get() === holder }
+        val page = Hooks.shortVideoHolderRoot(holder)
+        rendered.entries.removeAll { page != null && PreplayOverlayOwnership.contains(page, it.key) }
         if (rendered.isEmpty()) pending.values.toList().forEach { it.close() }
     }
 
@@ -153,19 +209,11 @@ internal object PreplayOverlayRecovery {
         val page = Hooks.shortVideoHolderRoot(holder) ?: return false
         val identity = Hooks.commentVideoIdentity(holder) ?: return false
         val candidates = rendered.entries.filter { (view, frame) ->
-            frame.holder.get() === holder && frame.identity == identity &&
+            frame.identity == identity && validFrame(frame, view) &&
                 PreplayOverlayOwnership.contains(page, view) && PreplayOverlayOwnership.majorityVisible(view)
         }
         val active = candidates.singleOrNull()?.key ?: return false
-        val native = manager ?: return false
-        val containers = native.javaClass.declaredFields.filter {
-            WeakReference::class.java.isAssignableFrom(it.type)
-        }.mapNotNull { field ->
-            runCatching {
-                field.isAccessible = true
-                ((field.get(if (Modifier.isStatic(field.modifiers)) null else native) as? WeakReference<*>)?.get() as? FrameLayout)
-            }.getOrNull()
-        }.distinct().filter { it.rootView === activity.window.decorView }
+        val containers = overlayContainers(activity)
         val container = containers.filter { candidate ->
             candidate !== page && !PreplayOverlayOwnership.contains(page, candidate) &&
                 (0 until candidate.childCount).any { PreplayOverlayOwnership.isRenderer(candidate.getChildAt(it)) }

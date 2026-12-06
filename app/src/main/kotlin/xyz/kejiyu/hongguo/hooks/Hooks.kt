@@ -40,6 +40,10 @@ import xyz.kejiyu.hongguo.MainHook
 import xyz.kejiyu.hongguo.SmoothDialog
 import xyz.kejiyu.hongguo.UpdateChecker
 
+internal fun Hooks.installUpdateBlockHooks(module: MainHook, classLoader: ClassLoader) {
+    AppUpdateBlock.install(module, classLoader)
+}
+
 internal fun Hooks.installAdVipHooks(module: MainHook, classLoader: ClassLoader, pkg: String) {
     fun ham(clazz: Class<*>, methodName: String, hookId: String, block: (XposedInterface.Chain) -> Any?) {
         clazz.declaredMethods.filter { it.name == methodName }.forEachIndexed { i, m ->
@@ -144,10 +148,17 @@ internal fun Hooks.installAdVipHooks(module: MainHook, classLoader: ClassLoader,
 internal fun Hooks.installBusinessHooksInternal(module: MainHook, classLoader: ClassLoader, pkg: String, resolved: TargetNames.Names? = null) {
     installBusinessSetup(module, classLoader, pkg, resolved)
     installStartupUiHooks(module)
+    StatusScreenRules.install(module, classLoader)
+    StatusBarContrast.install(module)
+    VideoBackground.install(module, classLoader)
+    FullscreenComment.install(module, classLoader)
+    installUpdateBlockHooks(module, classLoader)
+    installAutoPlayBlockHooks(module, classLoader)
     installFeedHooks(module, classLoader, pkg)
     installInteractionHooks(module, classLoader, pkg)
     HomeChannelControls.install(module, classLoader)
     BottomTabControls.install(module, classLoader)
+    HistoryEditLayout.install(module, classLoader)
     installRightBindingFix(module, classLoader)
     installCommentCountLoading(module, classLoader)
     CommentPromotionHooks.install(module, classLoader, gNames.commentPromotionStateClass, gNames.commentPromotionTextFields)
@@ -858,8 +869,14 @@ object Hooks {
 
     internal var gPrefs: SharedPreferences? = null
 
-    internal var gMasterOn = false
+    @Volatile internal var gMasterOn = false
     internal var gStatusOn = false
+    internal var gStatusPauseShowOn = false
+    @Volatile internal var gStatusContrastOn = false
+    internal const val STATUS_CONTRAST_PREF = "status_bar_auto_contrast"
+    internal const val STATUS_PAUSE_SHOW_PREF = "status_bar_show_on_pause"
+    @Volatile internal var gBlockAppUpdate = false
+    internal const val BLOCK_APP_UPDATE_PREF = "block_app_update"
     internal var gControlOn = false
     internal var gRightAuthorOn = false
     internal var gRightLikeOn = false
@@ -874,6 +891,7 @@ object Hooks {
     internal var gDanmakuOn = false
     internal var gFullscreenWatchHideOn = false
     internal var gAutoFullscreenOn = false
+    @Volatile internal var gAutoPlayOff = false
     internal var gPlayerOn = false
     internal var gAdOn = false
     internal var gCommentPromotionOn = false
@@ -906,6 +924,8 @@ object Hooks {
     internal const val DEFAULT_SPEED_VALUE_PREF = "default_speed_value"
     internal val DEFAULT_SPEED_OPTIONS = floatArrayOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 3.0f)
     internal var gDoubleTapCommentOn = false
+    internal var gDoubleTapFullscreenOn = false
+    internal const val DOUBLE_TAP_FULLSCREEN_PREF = "double_tap_comment_fullscreen"
 
     internal const val RIGHT_CONTROL_SPLIT_PREF = "right_controls_split_v1"
     internal const val RIGHT_AUTHOR_PREF = "right_author_hide"
@@ -935,6 +955,7 @@ object Hooks {
     internal const val DANMAKU_PREF = "danmaku_button_hide"
     internal const val FULLSCREEN_WATCH_PREF = "fullscreen_watch_hide"
     internal const val AUTO_FULLSCREEN_PREF = "auto_landscape_fullscreen"
+    internal const val AUTO_PLAY_OFF_PREF = "auto_play_off"
 
     internal var gOledProtectOn = false
 
@@ -1197,6 +1218,8 @@ object Hooks {
         initPrefs(activity.applicationContext)
         if (gCurrentActivity !== activity) stopPeriodicScan()
         gCurrentActivity = activity
+        StatusScreenRules.changed()
+        AutoClose.bind(activity)
         startPeriodicScan()
         refreshVideoPauseState("lifecycle-ready")
         requestUiRefresh()
@@ -1209,9 +1232,15 @@ object Hooks {
         if (gPrefs == null) {
             gPrefs = ctx.getSharedPreferences("kejiyu", 0)
             ControlOpacityStore.load(gPrefs!!)
+            VideoBackgroundStore.load(gPrefs!!)
+            AutoCloseStore.load(gPrefs!!)
+            StatusScreenPolicy.load(gPrefs!!)
 
             gMasterOn = gPrefs!!.getBoolean("master_on", false)
             gStatusOn = gPrefs!!.getBoolean("status_bar", false)
+            gStatusPauseShowOn = gPrefs!!.getBoolean(STATUS_PAUSE_SHOW_PREF, false)
+            gStatusContrastOn = gPrefs!!.getBoolean(STATUS_CONTRAST_PREF, false)
+            gBlockAppUpdate = gPrefs!!.getBoolean(BLOCK_APP_UPDATE_PREF, false)
             gControlOn = gPrefs!!.getBoolean("control_hide", false)
             if (!gPrefs!!.contains(RIGHT_CONTROL_SPLIT_PREF)) {
                 gPrefs!!.edit()
@@ -1247,7 +1276,10 @@ object Hooks {
             gDanmakuOn = gPrefs!!.getBoolean(DANMAKU_PREF, false)
             gFullscreenWatchHideOn = gPrefs!!.getBoolean(FULLSCREEN_WATCH_PREF, false)
             gAutoFullscreenOn = gPrefs!!.getBoolean(AUTO_FULLSCREEN_PREF, false)
-            LogUtil.info("prefs dump | master=$gMasterOn control=$gControlOn tabs=$gHomeTabsOn menu=$gHomeMenuOn search=$gHomeSearchOn videoInfo=$gVideoInfoOn status=$gStatusOn player=$gPlayerOn ad=$gAdOn refresh=$gRefreshOff topZone=$gTopZoneOn blockPugc=$gBlockPugcOn")
+            gAutoPlayOff = gPrefs!!.getBoolean(AUTO_PLAY_OFF_PREF, false)
+            StartupHistory.enabled = gPrefs!!.getBoolean(StartupHistory.PREF, false)
+            CloudControlUnlock.enabled = gPrefs!!.getBoolean(CloudControlUnlock.PREF, false)
+            LogUtil.info("prefs dump | master=$gMasterOn control=$gControlOn tabs=$gHomeTabsOn menu=$gHomeMenuOn search=$gHomeSearchOn videoInfo=$gVideoInfoOn status=$gStatusOn player=$gPlayerOn ad=$gAdOn refresh=$gRefreshOff topZone=$gTopZoneOn blockPugc=$gBlockPugcOn autoPlayOff=$gAutoPlayOff blockAppUpdate=$gBlockAppUpdate")
             gPlayerOn = gPrefs!!.getBoolean("player_bar", false)
             gAdOn = gPrefs!!.getBoolean("ad_block", false)
             gCommentPromotionOn = gPrefs!!.getBoolean("comment_promotion_hide", false)
@@ -1267,6 +1299,7 @@ object Hooks {
             gDefaultSpeed = normalizeDefaultSpeed(gPrefs!!.getFloat(DEFAULT_SPEED_VALUE_PREF, 1.0f))
             gManualSpeedPriority = gPrefs!!.getBoolean(MANUAL_SPEED_PRIORITY_PREF, false)
             gDoubleTapCommentOn = gPrefs!!.getBoolean("double_tap_comment", false)
+            gDoubleTapFullscreenOn = gPrefs!!.getBoolean(DOUBLE_TAP_FULLSCREEN_PREF, false)
             gOledProtectOn = gPrefs!!.getBoolean("oled_protect", false)
             gNotificationMenuOn = gPrefs!!.getBoolean("notification_menu", false)
             gDownloadLimitUnlimitOn = gPrefs!!.getBoolean(DOWNLOAD_LIMIT_PREF, false)
@@ -1274,6 +1307,7 @@ object Hooks {
             gDownloadOneDaySeries = gPrefs!!.getInt(DOWNLOAD_LIMIT_SERIES_PREF, DOWNLOAD_LIMIT_DEFAULT_VALUE)
             gDownloadTotalSeries = gPrefs!!.getInt(DOWNLOAD_LIMIT_TOTAL_PREF, DOWNLOAD_LIMIT_DEFAULT_VALUE)
         }
+        AutoClose.bind(ctx)
     }
     internal fun opacityHideEnabled(control: OpacityControl): Boolean = when (control) {
         OpacityControl.BASIC -> gControlOn
@@ -2066,10 +2100,12 @@ object Hooks {
         }
         if (control != null && applyOpacity(view, control)) return
         clearOpacity(view, control)
+        val nativeVisibility = if (tracked === gKnownHomeTabViews) gSavedViewStates[view]?.visibility ?: view.visibility else View.VISIBLE
+        val desired = if (tracked === gKnownHomeTabViews && nativeVisibility != View.VISIBLE) nativeVisibility else hiddenVisibility
         try {
-            if (view.visibility != hiddenVisibility) {
+            if (view.visibility != desired) {
                 rememberViewState(view)
-                setModuleVisibility(view, hiddenVisibility)
+                setModuleVisibility(view, desired)
                 view.requestLayout()
                 (view.parent as? View)?.requestLayout()
                 LogUtil.incr(counter)
@@ -3129,9 +3165,12 @@ object Hooks {
         view.javaClass.name == "com.dragon.read.component.shortvideo.impl.v2.SingleViewPager2Container" &&
         viewEntryName(view) == "view_pager_container" && viewEntryName(view.parent as? View) == "touch_listen_view"
 
-    private fun shouldReleaseHomeTabReserve(tab: View?): Boolean = tab != null && bottomTabsHidden() &&
-        tab.visibility == View.GONE && gUiHiddenTargets[tab] == View.GONE &&
-        (!isCnPlayerLayout() || (viewEntryName(tab) == "apk" && gSavedViewStates[tab]?.visibility?.let { it != View.GONE } == true))
+    private fun shouldReleaseHomeTabReserve(tab: View?): Boolean {
+        if (tab == null || !gMasterOn || !gBottomTabsOn || !isInsideCurrentActivityDecor(tab) ||
+            currentShortVideoHolder() == null) return false
+        val native = gSavedViewStates[tab]?.visibility ?: gPauseForcedStates[tab]?.nativeVisibility ?: tab.visibility
+        return native != View.GONE && (!isCnPlayerLayout() || viewEntryName(tab) == "apk")
+    }
 
     internal fun syncHomeTabReserve(view: View, hostMargin: Int? = null) {
         val tab = findNativeMainBottomFrame(gCurrentActivity)?.takeIf { it.rootView === view.rootView }
@@ -3148,7 +3187,7 @@ object Hooks {
         val gap = if (release) 0 else cnPlayingGap(view, tab, native)
         val next = when {
             release && (native >= 0 || isCnPlayerLayout()) -> HomeReserve(native, 0, native, 0)
-            gap > 0 -> HomeReserve(native, native - gap, 0, gap)
+            gap > 0 -> HomeReserve(native, native, 0, gap)
             else -> null
         }
         homeTabReserves[view] = next
@@ -3171,7 +3210,7 @@ object Hooks {
     }
 
     internal fun collapseNativeMainBottomFrame(v: View?) {
-        if (v == null || !isNativeMainBottomFrame(v)) return
+        if (v == null || !isNativeMainBottomFrame(v) || !isInsideCurrentActivityDecor(v)) return
         if (!bottomTabsHidden()) {
             restoreView(v)
             updateHomeTabReserves(v)
@@ -3696,7 +3735,9 @@ object Hooks {
     }
 
     internal fun restoreBottomLayoutReclaim() {
-        internalViewMutation { CnSeriesBottomReserve.restore() }
+        if (!preserveCnSeriesViewportOnPause()) {
+            internalViewMutation { CnSeriesBottomReserve.restore() }
+        }
         val entries = synchronized(gSavedBottomLayoutStates) {
             val copy = gSavedBottomLayoutStates.entries.map { it.key to it.value }
             gSavedBottomLayoutStates.clear()
@@ -3750,12 +3791,16 @@ object Hooks {
         return true
     }
 
-    internal fun bottomTabsHidden(): Boolean = BottomTabPolicy.hideWhole(
-        gMasterOn, gBottomTabsOn, gRestoreControlsOnPause, gVideoPaused,
-    )
+    internal fun bottomTabsHidden(): Boolean {
+        if (!BottomTabPolicy.hideWhole(gMasterOn, gBottomTabsOn, gRestoreControlsOnPause, gVideoPaused)) return false
+        if (gCurrentActivity?.javaClass?.name == "com.dragon.read.pages.main.MainFragmentActivity" &&
+            currentShortVideoHolder() == null) return false
+        return true
+    }
 
     internal fun scanTreeBottomTabs(view: View?) {
         if (view == null || isModulePanelView(view)) return
+        if (isMainBottomNavContainer(view) && !isInsideCurrentActivityDecor(view)) return
         if (gMasterOn && gBottomTabsOn) {
             if (isAdaptedHomePager(view)) syncHomeTabReserve(view) else syncHomeControlLayer(view)
         }
@@ -3964,11 +4009,16 @@ object Hooks {
         !(gRestoreControlsOnPause && gVideoPaused) &&
         !opacityEnabled(if (gPlayerOn) OpacityControl.PLAYER else OpacityControl.BASIC) && !isCommentLayoutFrozen()
 
+    internal fun preserveCnSeriesViewportOnPause(): Boolean = isCnPlayerLayout() && gMasterOn &&
+        gRestoreControlsOnPause && gVideoPaused && (gPlayerOn || gControlOn) && !isCommentLayoutFrozen() &&
+        !ControlOpacityStore.isEnabled(if (gPlayerOn) OpacityControl.PLAYER else OpacityControl.BASIC)
+
     internal fun syncCnSeriesBottomReserve(view: View?) {
         if (view !is ViewGroup || !CnSeriesBottomReserve.isRoot(view) || !isCnPlayerLayout() ||
             Looper.myLooper() != Looper.getMainLooper()) return
         internalViewMutation {
-            CnSeriesBottomReserve.sync(view, cnSeriesBottomReserveActive(), ::syncCnSeriesBottomReserve)
+            CnSeriesBottomReserve.sync(view, cnSeriesBottomReserveActive(), ::syncCnSeriesBottomReserve,
+                preserveViewport = preserveCnSeriesViewportOnPause())
         }
     }
 
@@ -3988,7 +4038,8 @@ object Hooks {
     internal fun scanTreePlayerRestore(v: View?) {
         if (v == null) return
         if (v is ViewGroup && CnSeriesBottomReserve.isRoot(v) && !cnSeriesBottomReserveActive()) {
-            internalViewMutation { CnSeriesBottomReserve.restore(v) }
+            if (preserveCnSeriesViewportOnPause()) syncCnSeriesBottomReserve(v)
+            else internalViewMutation { CnSeriesBottomReserve.restore(v) }
         }
         val knownKind = synchronized(gKnownSeriesToolbars) { gKnownSeriesToolbars[v] ?: 0 }
         val kind = if (knownKind != 0) knownKind else seriesToolbarKind(v)
@@ -4417,7 +4468,7 @@ object Hooks {
             synchronized(gPauseForcedStates) {
                 if (!gPauseForcedStates.containsKey(v)) {
                     gPauseForcedStates[v] = PauseForcedState(
-                        v.visibility, v.alpha, v.translationX, v.translationY, nativeVisibility, alpha,
+                        v.visibility, v.alpha, v.translationX, PauseTopInsets.nativeTranslationY(v), nativeVisibility, alpha,
                     )
                 }
             }
@@ -4594,7 +4645,7 @@ object Hooks {
         val saved = gSavedViewStates[title]
         synchronized(gPauseForcedStates) {
             if (!gPauseForcedStates.containsKey(title)) gPauseForcedStates[title] = PauseForcedState(
-                title.visibility, title.alpha, title.translationX, title.translationY,
+                title.visibility, title.alpha, title.translationX, PauseTopInsets.nativeTranslationY(title),
                 saved?.visibility ?: title.visibility, saved?.alpha ?: title.alpha)
         }
         title.animate().cancel()
@@ -4661,8 +4712,10 @@ object Hooks {
                 val saved = synchronized(gSavedViewStates) { gSavedViewStates[v] }
                 if (!restoreHidden) gUiHiddenTargets.remove(v)
                 internalViewMutation {
-                    v.visibility = if (restoreHidden) state.visibility else saved?.visibility ?: state.nativeVisibility
-                    v.alpha = if (restoreHidden) state.alpha else saved?.alpha ?: state.nativeAlpha
+                    val rehide = restoreHidden && (!isMainBottomNavContainer(v) ||
+                        isInsideCurrentActivityDecor(v) && bottomTabsHidden())
+                    v.visibility = if (rehide) state.visibility else saved?.visibility ?: state.nativeVisibility
+                    v.alpha = if (rehide) state.alpha else saved?.alpha ?: state.nativeAlpha
                     v.translationX = state.translationX
                     v.translationY = state.translationY
                 }
@@ -4758,6 +4811,8 @@ object Hooks {
                 )
             }
         }
+        StartupPlaybackBlock.schedule()
+        PreplayOverlayRecovery.schedule()
     }
 
     internal fun shortVideoHolderSnapshot(): List<Pair<Any, Int>> = synchronized(gShortVideoHolders) {
@@ -5047,13 +5102,16 @@ object Hooks {
         return closedAt > 0L && android.os.SystemClock.uptimeMillis() - closedAt in 0L..1200L
     }
 
+    internal fun doubleTapCommentEnabledForCurrentPage(): Boolean = gMasterOn && gDoubleTapCommentOn &&
+        (!FullscreenComment.isFullscreenActivity(gCurrentActivity) || gDoubleTapFullscreenOn && FullscreenComment.available())
+
     internal fun suppressConfirmedDoubleTapLike(): Boolean =
-        gMasterOn && gDoubleTapCommentOn &&
+        doubleTapCommentEnabledForCurrentPage() &&
             ((!gRightControlGesture && android.os.SystemClock.uptimeMillis() < gSuppressDoubleTapLikeUntil) ||
                 isCommentDialogCloseGraceActive())
 
     internal fun isResidualDoubleTapSingleTapPause(): Boolean {
-        if (!gMasterOn || !gDoubleTapCommentOn) return false
+        if (!doubleTapCommentEnabledForCurrentPage()) return false
         if (android.os.SystemClock.uptimeMillis() >= gResidualTapPauseMuteUntil) return false
         return runCatching {
             Throwable().stackTrace.any { it.methodName == "onSingleTapConfirmed" }
@@ -5061,7 +5119,8 @@ object Hooks {
     }
 
     internal fun openCurrentCommentFromDoubleTap(): Boolean {
-        if (!gMasterOn || !gDoubleTapCommentOn || gRightControlGesture) return false
+        if (!doubleTapCommentEnabledForCurrentPage() || gRightControlGesture) return false
+        if (FullscreenComment.isFullscreenActivity(gCurrentActivity)) return FullscreenComment.open()
         refreshCommentDialogState()
         if (gCommentDialogShowing) return false
         val activity = gCurrentActivity ?: return false
@@ -5816,6 +5875,9 @@ object Hooks {
         gVideoPaused = paused
         gLastVideoStateAt = android.os.SystemClock.uptimeMillis()
         gLastVideoStateReason = reason
+        if (gUiActive && gMasterOn && gStatusOn && gStatusPauseShowOn) applyStatusBarPolicy(gCurrentActivity)
+        if (gUiActive && gStatusContrastOn) StatusBarContrast.refresh()
+        PauseTopInsets.refresh()
         if (!gUiActive || !gMasterOn || !gRestoreControlsOnPause) {
             pauseRecovery.invalidate()
             return
@@ -6025,6 +6087,7 @@ object Hooks {
         try {
             val activity = gCurrentActivity ?: return
             initPrefs(activity.applicationContext)
+            VideoBackground.refresh(activity.window.decorView)
             if (!uiFeaturesEnabled() && gSavedViewStates.isEmpty()) return
             val decor = activity.window.decorView
             resolveUiResources(decor)
@@ -6201,11 +6264,12 @@ object Hooks {
         gUiApplying.set(true)
         try {
             if (!gUiResourcesReady) resolveUiResources(root)
+            if (VideoBackgroundStore.enabled) VideoBackground.refresh(root)
             val restoring = gRestoreControlsOnPause && gVideoPaused
             if (gBottomTabsOn || gBottomTabsIndividual) scanTreeBottomTabs(root)
+            if (gHomeTabsOn || gHomeChannelsIndividual || gHomeMenuOn || gHomeSearchOn || gVideoInfoOn || gDanmakuOn || gFullscreenWatchHideOn) scanTreeHomeCompact(root)
             if (!restoring) {
                 if (gControlOn) scanTreeQuick(root)
-                if (gHomeTabsOn || gHomeChannelsIndividual || gHomeMenuOn || gHomeSearchOn || gVideoInfoOn || gDanmakuOn || gFullscreenWatchHideOn) scanTreeHomeCompact(root)
                 if (gPlayerOn) {
                     scanTreePlayer(root)
                     scanTreeFeedSeriesEntryBar(root)
@@ -6323,6 +6387,7 @@ object Hooks {
                     pauseRecovery.invalidate()
                     refreshVideoPauseState("window-focus")
                     PreplayOverlayRecovery.schedule()
+                    StartupPlaybackBlock.schedule()
                 }
             }
             gUiFocusObserver = observer
@@ -6331,8 +6396,10 @@ object Hooks {
         }
         val observed = currentShortVideoHolder()?.let { liveHolderPaused(it.first) } ?: detectPausedFromVideoLayers()
         commitVideoPaused(observed ?: (!changed && gVideoPaused), "ui-session-start")
+        StatusBarContrast.refresh(activity, invalidate = true)
         refreshVideoPauseState("ui-session-start")
         PreplayOverlayRecovery.schedule()
+        StartupPlaybackBlock.schedule()
         requestUiRefresh()
         if (changed) {
             val owner = java.lang.ref.WeakReference(activity)
@@ -6343,7 +6410,11 @@ object Hooks {
     }
 
     internal fun stopPeriodicScan() {
+        PauseTopInsets.stop()
+        StatusBarContrast.stop()
+        StartupPlaybackBlock.onUiStopped()
         PreplayOverlayRecovery.onUiStopped()
+        VideoBackground.restore()
         updateHomeTabReserves(null)
         for (layer in homeControlInsets.keys.toList()) forgetHomeControl(layer)
         if (isCnPlayerLayout()) for (pager in homeTabReserves.keys.toList()) pager.removeOnAttachStateChangeListener(homePagerDetach)
@@ -6405,6 +6476,8 @@ object Hooks {
     }
 
     internal fun applyToCurrent() {
+        VideoBackground.refresh()
+        StatusBarContrast.refresh(invalidate = true)
         AutoFullscreen.refresh()
         reapplyOpacityTargets()
         requestUiRefresh()
@@ -6444,8 +6517,17 @@ object Hooks {
         } || gNames.structuralFullscreenWatch && findFeedViewport(decor) != null
     }
 
+    internal fun shouldShowStatusBarOnPause(act: Activity?): Boolean {
+        if (act == null || act !== gCurrentActivity || NativeStatusBarState.creating) return false
+        return FullscreenStatusPolicy.shouldShowOnPause(
+            gMasterOn, gStatusOn, gStatusPauseShowOn, gVideoPaused,
+            isFullscreenPlaybackActivity(act) || currentShortVideoHolder() != null,
+            isWindowedMode(act),
+        )
+    }
+
     internal fun shouldHideStatusBar(act: Activity? = gCurrentActivity): Boolean {
-        if (!gMasterOn || NativeStatusBarState.creating) return false
+        if (!gMasterOn || NativeStatusBarState.creating || StatusScreenRules.keepVisible(act) || shouldShowStatusBarOnPause(act)) return false
         val fullscreen = isFullscreenPlaybackActivity(act)
         val domestic = isCnProfile()
         return FullscreenStatusPolicy.shouldHide(
@@ -6462,6 +6544,8 @@ object Hooks {
         if (act == null || NativeStatusBarState.creating) return
         NativeStatusBarState.capture(act)
         if (shouldHideStatusBar(act)) applyCleanTop(act) else showStatusBar(act)
+        PauseTopInsets.refresh(act)
+        StatusBarContrast.refresh(act)
     }
 
     internal fun updateSeriesMallTopMargin(act: Activity, statusHidden: Boolean) {
@@ -6498,14 +6582,14 @@ object Hooks {
         try {
             holder.javaClass.getMethod(gNames.shortConfigMethod, android.content.res.Configuration::class.java)
                 .invoke(holder, configuration)
-
-            holder.javaClass.getMethod(gNames.shortLayoutResetMethod).invoke(holder)
         } catch (_: Throwable) {}
         shortVideoHolderRoot(holder)?.requestLayout()
     }
 
     internal fun refreshShortVideoWindowLayout(act: Activity) {
+        if (act !== gCurrentActivity || act.isFinishing || act.isDestroyed) return
         val configuration = act.resources.configuration
+        val holders = LinkedHashSet<Any>()
 
         for (fragment in shortSeriesFragmentSnapshot().asReversed()) {
             if (activityFromFragment(fragment) !== act) continue
@@ -6517,14 +6601,15 @@ object Hooks {
                 val pager = fragment.javaClass.getMethod(gNames.seriesPagerGetter).invoke(fragment) ?: continue
                 val holder = pager.javaClass.getMethod(gNames.seriesHolderGetter).invoke(pager) ?: continue
                 registerShortVideoHolder(holder)
-                refreshOneShortVideoHolder(holder, configuration)
+                holders.add(holder)
             } catch (_: Throwable) {}
         }
 
         for ((holder, _) in shortVideoHolderSnapshot().asReversed()) {
-            if (!isShortVideoHolderVisible(holder)) continue
-            refreshOneShortVideoHolder(holder, configuration)
+            if (!isShortVideoHolderVisible(holder) || !isInsideCurrentActivityDecor(shortVideoHolderRoot(holder))) continue
+            holders.add(holder)
         }
+        for (holder in holders) refreshOneShortVideoHolder(holder, configuration)
     }
 
     internal fun applyWindowedTop(act: Activity) {
@@ -6603,7 +6688,7 @@ object Hooks {
     ) {
         if (act == null || !gMasterOn) return
         for (delay in longArrayOf(0L, 180L)) mainHandler.postDelayed({
-            if (act.isFinishing) return@postDelayed
+            if (act !== gCurrentActivity || act.isFinishing || act.isDestroyed) return@postDelayed
             val windowed = isWindowedMode(act)
             if (gLastWindowedMode != windowed) {
                 gLastWindowedMode = windowed
@@ -6623,8 +6708,7 @@ object Hooks {
         val act = owner as? Activity ?: activityFromFragment(owner) ?: return
         reapplyAfterWindowModeChange(act, reason, refreshLayout)
         mainHandler.postDelayed({
-            if (act.isFinishing) return@postDelayed
-            if (refreshLayout) refreshShortVideoWindowLayout(act)
+            if (act !== gCurrentActivity || act.isFinishing || act.isDestroyed) return@postDelayed
             if (gRestoreControlsOnPause) {
                 refreshVideoPauseState("series-window:$reason")
             }
@@ -6691,8 +6775,12 @@ object Hooks {
         try {
             NativeStatusBarState.capture(act)
             applyNavigationBarPolicy(act)
-            NativeStatusBarState.restore(act)
+            val keepVisible = StatusScreenRules.keepVisible(act)
+            val paused = shouldShowStatusBarOnPause(act)
+            NativeStatusBarState.restore(act, forceVisible = keepVisible || paused,
+                transparentOverlay = paused && !keepVisible && isFullscreenPlaybackActivity(act, landscapeOnly = true))
             updateSeriesMallTopMargin(act, false)
+            StatusBarContrast.refresh(act)
         } catch (error: Exception) {
             LogUtil.warn("原生顶部状态恢复失败: ${error.javaClass.simpleName}: ${error.message}")
         }
@@ -7067,6 +7155,9 @@ object Hooks {
         if (gMasterOn || gMasterRestoreApplying || activity.isFinishing || activity.isDestroyed || activity !== gCurrentActivity) return
         gMasterRestoreApplying = true
         try {
+            PauseTopInsets.stop()
+            HistoryEditLayout.stop()
+            StatusScreenRules.stopWatching()
             showStatusBar(activity)
             restoreNativeBottomWindowColor(activity)
             restoreWatchPlayerForComment()
@@ -7106,6 +7197,9 @@ object Hooks {
             return
         }
         gMasterOn = enabled
+        AutoClose.refresh()
+        VideoBackground.refresh()
+        StartupPlaybackBlock.refreshAudio()
         AutoFullscreen.refresh()
         savePref("master_on", enabled)
         val revision = ++gMasterSwitchRevision
@@ -7272,7 +7366,7 @@ object Hooks {
                 }
                 individualRow.setOnClickListener { individualSwitch.isChecked = !individualSwitch.isChecked }
                 refreshChannels()
-                body.addView(PanelUi.text(act, "整条频道栏仍由「隐藏首页频道」与暂停恢复控制，不会强制显示原生隐藏内容。",
+                body.addView(PanelUi.text(act, "播放时整栏按隐藏开关处理；开启暂停恢复后显示未勾选频道，已勾选频道仍隐藏。",
                     12f, p.textSecondary).apply {
                     setPadding(dp(act, 4f), dp(act, 12f), dp(act, 4f), dp(act, 4f))
                 })
@@ -7335,6 +7429,45 @@ object Hooks {
             dialog.show()
         } catch (e: Throwable) {
             LogUtil.error("透明度设置", e)
+        }
+    }
+
+    internal fun showStatusBarEditor(act: Activity, p: PanelPalette) {
+        try {
+            val dialog = SmoothDialog(act)
+            val sheet = PanelSheet(act, p, "隐藏状态栏", "暂停行为与按界面例外 · 开启即保留")
+            val body = sheet.content
+            val group = PanelSection(act, "暂停行为", p, true)
+            body.addView(group, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ))
+            val (pauseRow, pauseSwitch) = makePanelRow(
+                act,
+                "暂停时显示状态栏",
+                "开启后，播放时继续隐藏，暂停视频时显示状态栏",
+                gStatusPauseShowOn,
+                p,
+            )
+            group.addSetting(pauseRow, pauseSwitch)
+            pauseSwitch.setOnCheckedChangeListener { _, enabled ->
+                gStatusPauseShowOn = enabled
+                savePref(STATUS_PAUSE_SHOW_PREF, enabled)
+                refreshVideoPauseState("status-pause-switch")
+                applyStatusBarPolicy(act)
+                group.refreshSummary()
+            }
+            pauseRow.setOnClickListener { pauseSwitch.isChecked = !pauseSwitch.isChecked }
+            body.addView(PanelUi.text(act, "仅在“隐藏状态栏”开启、当前页面存在可见视频时生效；分屏和小窗不强制显示。", 12f, p.textSecondary).apply {
+                setPadding(dp(act, 4f), dp(act, 14f), dp(act, 4f), dp(act, 4f))
+            })
+            StatusScreenEditor.populate(act, sheet, p)
+            sheet.setAction { dialog.dismiss() }
+            dialog.setContentView(sheet)
+            dialog.setCanceledOnTouchOutside(true)
+            dialog.configureWindow(widthFraction = 0.90f, heightFraction = 0.84f, dimAmount = 0.66f)
+            dialog.show()
+        } catch (e: Throwable) {
+            LogUtil.error("状态栏扩展设置", e)
         }
     }
 
@@ -7574,6 +7707,8 @@ object Hooks {
     internal fun showPanel(ctx: Context?) {
         val act: Activity = (ctx as? Activity) ?: gCurrentActivity ?: return
         try {
+            initPrefs(act.applicationContext)
+            AutoClose.bind(act)
             val p = panelPalette(act)
             val dialog = SmoothDialog(act)
             val sheet = PanelSheet(act, p, "KEJIYU", "红果综合模块 · ${BuildConfig.VERSION_NAME} · 设置即时生效")
@@ -7663,10 +7798,22 @@ object Hooks {
             }, "master_on", true)
 
             addSection("界面精简")
-            addSwitch("隐藏状态栏", "视频页面沉浸显示", { gStatusOn }, { hidden ->
+            lateinit var backgroundRow: LinearLayout
+            fun backgroundDescription(): String = "视频上下及四周留白改为纯色 · " +
+                String.format(java.util.Locale.US, "#%06X", VideoBackgroundStore.color and 0xffffff)
+            backgroundRow = addSwitch("视频留白纯色背景", backgroundDescription(), { VideoBackgroundStore.enabled }, {
+                VideoBackgroundStore.setEnabled(gPrefs, it)
+                VideoBackground.refresh(act.window.decorView)
+            }, VideoBackgroundStore.ENABLED, onRowAction = {
+                VideoBackgroundEditor.show(act, p) {
+                    val labels = backgroundRow.getChildAt(0) as? ViewGroup
+                    (labels?.getChildAt(1) as? TextView)?.text = backgroundDescription()
+                }
+            }).first
+            addSwitch("隐藏状态栏", "点此设置暂停显示和剧场／我的／设置等界面例外", { gStatusOn }, { hidden ->
                 gStatusOn = hidden
-                if (isCnProfile()) applyStatusBarPolicy(act)
-            }, "status_bar")
+                applyStatusBarPolicy(act)
+            }, "status_bar", onRowAction = { showStatusBarEditor(act, p) })
             addHideSwitch("隐藏基础控件", "隐藏视频基础控件和作品信息；底部 Tab 栏与右侧互动分别独立控制", { gControlOn }, {
                 gControlOn = it
             }, "control_hide", OpacityControl.BASIC, onDisabled = {
@@ -7686,8 +7833,8 @@ object Hooks {
             addHideSwitch("隐藏分享", "只隐藏分享和转发入口", { gRightShareOn }, { gRightShareOn = it }, RIGHT_SHARE_PREF, OpacityControl.SHARE)
             addHideSwitch("隐藏相关作品", "只隐藏视频页的相关作品和推荐入口", { gRightRelatedOn }, { gRightRelatedOn = it }, RIGHT_RELATED_PREF, OpacityControl.RELATED)
             addSection("首页与作品信息")
-            addHideSwitch("隐藏首页频道", "播放时隐藏整条频道栏；暂停恢复仅显示未屏蔽项，扩展中开启即屏蔽单个频道", { gHomeTabsOn }, { gHomeTabsOn = it }, HOME_TABS_PREF, OpacityControl.HOME_TABS, onDisabled = { restoreOptionalViews(gKnownHomeTabViews) })
-            addSwitch("隐藏底部 Tab 栏", "整条隐藏；点此展开逐项屏蔽，入口按当前账号动态发现",
+            addHideSwitch("隐藏首页频道", "播放时隐藏整栏；暂停恢复未勾选频道，逐项勾选的频道始终隐藏", { gHomeTabsOn }, { gHomeTabsOn = it }, HOME_TABS_PREF, OpacityControl.HOME_TABS, onDisabled = { restoreOptionalViews(gKnownHomeTabViews) })
+            addSwitch("隐藏底部 Tab 栏", "播放时隐藏整栏；暂停恢复未勾选入口，点此设置逐项屏蔽",
                 { gBottomTabsOn }, { enabled ->
                     gBottomTabsOn = enabled
                     if (!enabled) forceRestoreBottomChrome("bottom-tabs-off")
@@ -7706,7 +7853,7 @@ object Hooks {
             addHideSwitch("隐藏视频进度条", "隐藏首页和连续播放页的进度线、独立圆点及进度条容器", { gProgressOff }, { gProgressOff = it }, "progress_off", OpacityControl.PROGRESS,
                 onDisabled = { for (root in collectAllWindows()) scanTreeProgressRestore(root) })
             addSwitch("隐藏底部小白条", "隐藏系统手势导航提示条", { gNavBarOff }, { gNavBarOff = it }, "nav_bar_off")
-            addSwitch("暂停后恢复所有控件", "暂停视频时临时恢复控件，继续播放后按规则隐藏", { gRestoreControlsOnPause }, {
+            addSwitch("暂停后恢复所有控件", "暂停时恢复播放控件及未屏蔽的顶／底栏入口；逐项勾选的入口不恢复", { gRestoreControlsOnPause }, {
                 gRestoreControlsOnPause = it
                 if (it) refreshVideoPauseState("switch-enabled", gVideoPaused)
                 else mainHandler.post { scanAllWindows() }
@@ -7721,6 +7868,10 @@ object Hooks {
 
             addSection("播放与手势")
             addSwitch("横屏自动全屏", "遵循系统自动旋转：横放进入原生全屏，竖起退出；仅支持可横屏视频", { gAutoFullscreenOn }, { gAutoFullscreenOn = it }, AUTO_FULLSCREEN_PREF)
+            addSwitch("打开后不自动播放", "冷启动保持暂停；点击此行设置暂停不入最近观看扩展；开启后重启生效", { gAutoPlayOff }, { enabled ->
+                gAutoPlayOff = enabled
+                StartupPlaybackBlock.arm()
+            }, AUTO_PLAY_OFF_PREF, onRowAction = { StartupPlaybackEditor.show(act, p) })
             if (gNames.resolutionController.isNotBlank() && gNames.resolutionModelMethods.isNotEmpty()) {
                 addSwitch("默认最高画质", "播放时自动选择当前视频支持的最高画质", { gMaxQualityOn }, {
                     gMaxQualityOn = it
@@ -7753,7 +7904,8 @@ object Hooks {
             )
             defaultSpeedRow = defaultSpeedPair.first
             defaultSpeedSwitch = defaultSpeedPair.second
-            addSwitch("双击打开评论区", "替换原双击点赞动作，双击直接打开评论", { gDoubleTapCommentOn }, { gDoubleTapCommentOn = it }, "double_tap_comment")
+            addSwitch("双击打开评论区", "替换双击点赞；点此展开全屏播放扩展", { gDoubleTapCommentOn },
+                { gDoubleTapCommentOn = it }, "double_tap_comment", onRowAction = { DoubleTapCommentEditor.show(act, p) })
             addSwitch("禁用下拉刷新", "禁用下拉手势，并折叠下拉刷新提示区域", { gRefreshOff }, {
                 gRefreshOff = it
                 if (!it) restoreRefreshAccessories() else mainHandler.post { scanAllWindows() }
@@ -7762,11 +7914,47 @@ object Hooks {
 
             addSection("内容与账号")
             addSwitch("屏蔽评论区活动广告", "屏蔽评论顶部活动／奖励推广栏；开关后重启红果生效，不影响正常评论", { gCommentPromotionOn }, { gCommentPromotionOn = it }, "comment_promotion_hide")
+            addSwitch("屏蔽软件更新", "不显示红果自身的版本更新检查和更新弹窗", { gBlockAppUpdate }, { gBlockAppUpdate = it }, BLOCK_APP_UPDATE_PREF)
             addSwitch("拦截广告 / 挂件", "拦截已适配的广告层、金宝箱和悬浮挂件", { gAdOn }, { gAdOn = it }, "ad_block")
             addSwitch("解锁 VIP", "启用已适配的 VIP 状态 Hook", { gVipOn }, { gVipOn = it }, "vip_unlock")
             addSwitch("显示 VIP 图标", "控制 VIP 图标相关显示逻辑", { gVipIconOn }, { gVipIconOn = it }, "vip_icon")
 
             addSection("实验性功能")
+            addSwitch("解除云控", "强制启用国版评论和弹幕客户端开关；弹幕仍可手动关闭。切换后重启，服务端拒绝无法绕过", { CloudControlUnlock.enabled }, {
+                CloudControlUnlock.enabled = it
+                Toast.makeText(act, "解除云控设置已保存，请强行停止并重新打开红果；仅适配国版 7.4.7.67", Toast.LENGTH_LONG).show()
+            }, CloudControlUnlock.PREF)
+            fun addAutoClose(timed: Boolean) {
+                lateinit var row: LinearLayout
+                fun description(): String = "${AutoCloseStore.minutes(timed)} 分钟 · ${AutoClose.status(timed)} · 点击设置时间"
+                row = addSwitch(if (timed) "定时关闭软件" else "无触控自动关闭软件", description(),
+                    { if (timed) AutoCloseStore.timedEnabled else AutoCloseStore.idleEnabled },
+                    {
+                        AutoClose.bind(act)
+                        AutoCloseStore.setEnabled(gPrefs, timed, it)
+                        val labels = row.getChildAt(0) as? ViewGroup
+                        (labels?.getChildAt(1) as? TextView)?.text = description()
+                        Toast.makeText(act, AutoClose.status(timed), Toast.LENGTH_SHORT).show()
+                    },
+                    if (timed) AutoCloseStore.TIMED_ENABLED else AutoCloseStore.IDLE_ENABLED,
+                    onRowAction = {
+                        AutoCloseEditor.show(act, p, timed) {
+                            val labels = row.getChildAt(0) as? ViewGroup
+                            (labels?.getChildAt(1) as? TextView)?.text = description()
+                        }
+                    }).first
+            }
+            addAutoClose(true)
+            addAutoClose(false)
+            run {
+                val owner = section
+                val (row, toggle) = CrashTest.row(act, p) { owner?.refreshSummary() }
+                owner?.addSetting(row, toggle)
+            }
+            addSwitch("状态栏自动明暗", "按顶部背景切换黑白图标，修正暂停时看不清；不改变状态栏显隐", { gStatusContrastOn }, {
+                gStatusContrastOn = it
+                StatusBarContrast.refresh(act, invalidate = true)
+            }, STATUS_CONTRAST_PREF)
             addSwitch("OLED 亮度拦截", "实验功能：仅在需要时手动开启", { gOledProtectOn }, { gOledProtectOn = it }, "oled_protect")
             addSwitch("通知栏快捷菜单", "在通知栏显示模块开关、面板和重启快捷操作。没有效果 记得打开红果的通知权限", { gNotificationMenuOn }, {
                 gNotificationMenuOn = it
@@ -8580,6 +8768,8 @@ internal fun Hooks.installInteractionHooks(module: MainHook, classLoader: ClassL
         }
     }
 
+    var fullTapTarget: FullscreenComment.Target? = null
+
     fun installDoubleTapHandler(handlerName: String): Boolean {
         return try {
             val doubleTapClass = Class.forName(handlerName, false, classLoader)
@@ -8605,17 +8795,22 @@ internal fun Hooks.installInteractionHooks(module: MainHook, classLoader: ClassL
                 module.hook(method).setId("doubleTapComment_${method.declaringClass.name}")
                     .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                     .intercept(Hooker { chain ->
-                        if (!gMasterOn || !gDoubleTapCommentOn || !doubleTapClass.isInstance(chain.thisObject)) return@Hooker chain.proceed()
+                        if (!doubleTapCommentEnabledForCurrentPage() || !doubleTapClass.isInstance(chain.thisObject)) return@Hooker chain.proceed()
                         refreshCommentDialogState()
                         val event = chain.getArg(0) as? MotionEvent ?: return@Hooker chain.proceed()
                         if (gRightControlGesture || isRightControlTouch(event) ||
                             gCommentDialogShowing && !isCommentDialogCloseGraceActive()
                         ) return@Hooker chain.proceed()
+                        if (FullscreenComment.isFullscreenActivity(gCurrentActivity) && FullscreenComment.nativeGestureBlocked())
+                            return@Hooker chain.proceed()
                         val now = android.os.SystemClock.uptimeMillis()
                         if (now - gLastDoubleTapCommentAt <= 350L) {
                             LogUtil.incr("doubleTapDuplicateConsumed")
                             LogUtil.incr("doubleTapLikeBlocked")
                             return@Hooker true
+                        }
+                        if (FullscreenComment.isFullscreenActivity(gCurrentActivity)) {
+                            if (!FullscreenComment.isCurrent(fullTapTarget)) return@Hooker true
                         }
                         val opened = openCurrentCommentFromDoubleTap()
                         LogUtil.incr(if (opened) "doubleTapOpenCommentOK" else "doubleTapOpenCommentNoAgency")
@@ -8650,7 +8845,7 @@ internal fun Hooks.installInteractionHooks(module: MainHook, classLoader: ClassL
                 module.hook(method).setId("doubleTapCommentLongPress_${method.declaringClass.name}")
                     .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                     .intercept(Hooker { chain ->
-                        if (!gMasterOn || !gDoubleTapCommentOn || gRightControlGesture || !doubleTapClass.isInstance(chain.thisObject)) return@Hooker chain.proceed()
+                        if (!doubleTapCommentEnabledForCurrentPage() || gRightControlGesture || !doubleTapClass.isInstance(chain.thisObject)) return@Hooker chain.proceed()
                         val now = android.os.SystemClock.uptimeMillis()
                         if (now - gLastDoubleTapCommentAt <= 800L) {
                             LogUtil.incr("doubleTapLongPressBlocked")
@@ -8681,7 +8876,7 @@ internal fun Hooks.installInteractionHooks(module: MainHook, classLoader: ClassL
                 module.hook(method).setId("doubleTapSingleTapBlock_${method.declaringClass.name}")
                     .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                     .intercept(Hooker { chain ->
-                        if (!gMasterOn || !gDoubleTapCommentOn || !doubleTapClass.isInstance(chain.thisObject)) return@Hooker chain.proceed()
+                        if (!doubleTapCommentEnabledForCurrentPage() || !doubleTapClass.isInstance(chain.thisObject)) return@Hooker chain.proceed()
                         if (gLastDoubleTapCommentAt > 0L &&
                             android.os.SystemClock.uptimeMillis() - gLastDoubleTapCommentAt <= 800L
                         ) {
@@ -8721,7 +8916,7 @@ internal fun Hooks.installInteractionHooks(module: MainHook, classLoader: ClassL
                 module.hook(method).setId("cnHolderDoubleTapComment")
                     .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                     .intercept(Hooker { chain ->
-                        if (!gMasterOn || !gDoubleTapCommentOn || gRightControlGesture || gCommentDialogShowing) {
+                        if (!doubleTapCommentEnabledForCurrentPage() || gRightControlGesture || gCommentDialogShowing) {
                             return@Hooker chain.proceed()
                         }
                         val event = chain.getArg(0) as? MotionEvent ?: return@Hooker chain.proceed()
@@ -8758,6 +8953,7 @@ internal fun Hooks.installInteractionHooks(module: MainHook, classLoader: ClassL
         var tapCandidate = false
         var consumedDown = -1L
         var collectingDown = -1L
+        var pendingFullscreenTarget: FullscreenComment.Target? = null
         val detectors = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<android.view.GestureDetector, Boolean>())
         val detectorTouch = android.view.GestureDetector::class.java.getDeclaredMethod("onTouchEvent", MotionEvent::class.java)
         runCatching {
@@ -8799,22 +8995,44 @@ internal fun Hooks.installInteractionHooks(module: MainHook, classLoader: ClassL
                 val event = chain.getArg(0) as? MotionEvent ?: return@Hooker chain.proceed()
                 if (!gMasterOn || !gDoubleTapCommentOn && !playbackControlGuardEnabled()) return@Hooker chain.proceed()
                 val activity = chain.thisObject as? Activity ?: return@Hooker chain.proceed()
-                if (activity !== gCurrentActivity || activity.packageName != gPkg || !activity.hasWindowFocus()) return@Hooker chain.proceed()
+                if (activity !== gCurrentActivity || activity.packageName != gPkg) return@Hooker chain.proceed()
+                if (event.actionMasked != MotionEvent.ACTION_DOWN && consumedDown == event.downTime) {
+                    if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                        consumedDown = -1L
+                        val pending = pendingFullscreenTarget
+                        pendingFullscreenTarget = null
+                        if (event.actionMasked == MotionEvent.ACTION_UP && pending != null &&
+                            event.eventTime - event.downTime in 0L..android.view.ViewConfiguration.getLongPressTimeout().toLong())
+                            FullscreenComment.postOpen(pending)
+                    } else if (event.actionMasked == MotionEvent.ACTION_POINTER_DOWN || event.actionMasked == MotionEvent.ACTION_MOVE &&
+                        ((event.rawX - downX) * (event.rawX - downX) + (event.rawY - downY) * (event.rawY - downY) >
+                            android.view.ViewConfiguration.get(activity).scaledTouchSlop.toFloat().let { it * it })) {
+                        pendingFullscreenTarget = null
+                    }
+                    return@Hooker true
+                }
+                if (!activity.hasWindowFocus()) return@Hooker chain.proceed()
                 recordPlaybackControlTouch(activity, event)
-                if (!gDoubleTapCommentOn) return@Hooker chain.proceed()
+                if (!doubleTapCommentEnabledForCurrentPage() || FullscreenComment.nativeGestureBlocked()) {
+                    gLastManualTapAt = 0L
+                    tapCandidate = false
+                    consumedDown = -1L
+                    pendingFullscreenTarget = null
+                    fullTapTarget = null
+                    detectors.clear()
+                    return@Hooker chain.proceed()
+                }
                 val config = android.view.ViewConfiguration.get(activity)
                 refreshCommentDialogState()
                 if (tapOwner?.get() !== activity) {
                     tapOwner = java.lang.ref.WeakReference(activity)
+                    fullTapTarget = null
                     gLastManualTapAt = 0L
                     gRightControlGesture = false
                     tapCandidate = false
                     consumedDown = -1L
+                    pendingFullscreenTarget = null
                     detectors.clear()
-                }
-                if (event.actionMasked != MotionEvent.ACTION_DOWN && consumedDown == event.downTime) {
-                    if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) consumedDown = -1L
-                    return@Hooker true
                 }
                 if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                     val rightControl = isRightControlTouch(event)
@@ -8824,7 +9042,8 @@ internal fun Hooks.installInteractionHooks(module: MainHook, classLoader: ClassL
                     val slop = config.scaledDoubleTapSlop.toFloat()
                     val timeout = android.view.ViewConfiguration.getDoubleTapTimeout().toLong()
                     val nearFirstTap = gLastManualTapAt > 0L && elapsed in 1L..timeout && dx * dx + dy * dy <= slop * slop
-                    val inVideoPage = nearFirstTap && !rightControl && (currentCommentHolder() != null ||
+                    val inVideoPage = nearFirstTap && !rightControl && if (FullscreenComment.isFullscreenActivity(activity))
+                        FullscreenComment.isCurrent(fullTapTarget) else (currentCommentHolder() != null ||
                         rightViewAgencySnapshot().any { isAgencyInCurrentActivityWindow(it) && isRightViewAgencyVisible(it) })
                     val isDoubleTap = inVideoPage && event.pointerCount == 1
                     val dialogBlocked = gCommentDialogShowing && !isCommentDialogCloseGraceActive()
@@ -8841,9 +9060,17 @@ internal fun Hooks.installInteractionHooks(module: MainHook, classLoader: ClassL
                             cancel.recycle()
                             detectors.clear()
                         }
-                        val opened = openCurrentCommentFromDoubleTap()
-                        LogUtil.incr(if (opened) "globalDoubleTapOpenCommentOK" else "globalDoubleTapOpenCommentFail")
-                        LogUtil.info("视频双击手势预拦截 | package=$gPkg | hooks=${doubleTapHookCount[0]} | opened=$opened")
+                        downX = event.rawX
+                        downY = event.rawY
+                        pendingFullscreenTarget = if (FullscreenComment.isFullscreenActivity(activity)) fullTapTarget else null
+                        if (pendingFullscreenTarget != null) {
+                            LogUtil.incr("globalDoubleTapCommentPendingUp")
+                            LogUtil.info("全屏双击手势已接管 | 等待第二次抬手后请求当前评论列表 | opened=pending")
+                        } else {
+                            val opened = openCurrentCommentFromDoubleTap()
+                            LogUtil.incr(if (opened) "globalDoubleTapOpenCommentOK" else "globalDoubleTapOpenCommentFail")
+                            LogUtil.info("视频双击手势预拦截 | package=$gPkg | hooks=${doubleTapHookCount[0]} | opened=$opened")
+                        }
                         return@Hooker true
                     } else if (!rightControl && gLastManualTapAt > 0L && elapsed in 40L..900L &&
                         dx * dx + dy * dy <= slop * slop
@@ -8854,6 +9081,7 @@ internal fun Hooks.installInteractionHooks(module: MainHook, classLoader: ClassL
                         )
                     }
                     consumedDown = -1L
+                    pendingFullscreenTarget = null
                     detectors.clear()
                     gRightControlGesture = rightControl
                     if (gRightControlGesture) {
@@ -8870,10 +9098,12 @@ internal fun Hooks.installInteractionHooks(module: MainHook, classLoader: ClassL
                     val slop = config.scaledTouchSlop.toFloat()
                     if (dx * dx + dy * dy > slop * slop) {
                         tapCandidate = false
+                        fullTapTarget = null
                         gLastManualTapAt = 0L
                     }
                 } else if (event.actionMasked == MotionEvent.ACTION_CANCEL || event.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
                     tapCandidate = false
+                    fullTapTarget = null
                     gLastManualTapAt = 0L
                 }
                 if (event.actionMasked == MotionEvent.ACTION_UP) {
@@ -8885,6 +9115,7 @@ internal fun Hooks.installInteractionHooks(module: MainHook, classLoader: ClassL
                         gLastManualTapAt = 0L
                         return@Hooker chain.proceed()
                     }
+                    fullTapTarget = if (FullscreenComment.isFullscreenActivity(activity)) FullscreenComment.snapshot() else null
                     gLastManualTapAt = event.eventTime
                     gLastManualTapX = event.rawX
                     gLastManualTapY = event.rawY
@@ -8928,17 +9159,22 @@ internal fun Hooks.installInteractionHooks(module: MainHook, classLoader: ClassL
                 module.hook(method).setId("doubleTapLikeViewOnDoubleTap_$index")
                     .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                     .intercept(Hooker { chain ->
-                        if (!gMasterOn || !gDoubleTapCommentOn) return@Hooker chain.proceed()
+                        if (!doubleTapCommentEnabledForCurrentPage()) return@Hooker chain.proceed()
                         refreshCommentDialogState()
                         val event = chain.getArg(0) as? MotionEvent ?: return@Hooker chain.proceed()
                         if (gRightControlGesture || isRightControlTouch(event) ||
                             gCommentDialogShowing && !isCommentDialogCloseGraceActive()
                         ) return@Hooker chain.proceed()
+                        if (FullscreenComment.isFullscreenActivity(gCurrentActivity) && FullscreenComment.nativeGestureBlocked())
+                            return@Hooker chain.proceed()
                         val now = android.os.SystemClock.uptimeMillis()
                         if (now - gLastDoubleTapCommentAt <= 350L) {
                             LogUtil.incr("doubleTapDuplicateConsumed")
                             LogUtil.incr("doubleTapLikeBlocked")
                             return@Hooker true
+                        }
+                        if (FullscreenComment.isFullscreenActivity(gCurrentActivity)) {
+                            if (!FullscreenComment.isCurrent(fullTapTarget)) return@Hooker true
                         }
                         val opened = openCurrentCommentFromDoubleTap()
                         LogUtil.incr(if (opened) "doubleTapOpenCommentOK" else "doubleTapOpenCommentNoAgency")
@@ -9043,7 +9279,8 @@ internal fun Hooks.installCnSeriesBottomReserveHooks(module: MainHook) {
                 if (view != null && Looper.myLooper() == Looper.getMainLooper() && gInternalViewMutation.get() != true &&
                     CnSeriesBottomReserve.isTracked(view)) {
                     CnSeriesBottomReserve.onNativeLayoutParams(view, chain.getArg(0) as? ViewGroup.LayoutParams,
-                        cnSeriesBottomReserveActive())
+                        cnSeriesBottomReserveActive(),
+                        preserveViewport = preserveCnSeriesViewportOnPause())
                 }
                 chain.proceed()
             })
@@ -9106,6 +9343,7 @@ internal fun Hooks.installLifecycleSettingsHooks(module: MainHook, classLoader: 
             val a = chain.thisObject as? Activity
             if (gCurrentActivity !== a) stopPeriodicScan()
             gCurrentActivity = a
+            StatusScreenRules.changed()
 
             scheduleSettingsEntryInjection(a)
 
@@ -9173,7 +9411,11 @@ internal fun Hooks.installLifecycleSettingsHooks(module: MainHook, classLoader: 
         LogUtil.info("  ✓ onStop")
     } catch (e: Exception) { LogUtil.error("lifecycle", e) }
 
-    if (pkg == TargetNames.CN_PACKAGE || pkg == TargetNames.OVERSEA_PACKAGE) installRootSettingsEntry(module, classLoader)
+    if (pkg == TargetNames.CN_PACKAGE || pkg == TargetNames.OVERSEA_PACKAGE) {
+        installRootSettingsEntry(module, classLoader)
+        runCatching { SidebarSettingsEntry.install(module, classLoader) }
+            .onFailure { LogUtil.warn("首页侧栏模块设置入口未安装: ${it.javaClass.simpleName}") }
+    }
     val settingsSpec = nativeSettingsSpec()
     var nativeSettingsListHookCount = 0
     for ((classIndex, settingsClassName) in listOf(
@@ -9300,6 +9542,10 @@ internal fun Hooks.installLifecycleSettingsHooks(module: MainHook, classLoader: 
 
 internal fun Hooks.installPugcFilterHook(module: MainHook, classLoader: ClassLoader) {
     PugcFilter.install(module, classLoader, gPkg)
+}
+
+internal fun Hooks.installAutoPlayBlockHooks(module: MainHook, classLoader: ClassLoader) {
+    StartupPlaybackBlock.install(module, classLoader, gNames.shortPlayerClass)
 }
 
 internal fun Hooks.installPlaybackHooks(module: MainHook, classLoader: ClassLoader, pkg: String) {
@@ -9691,7 +9937,7 @@ internal fun Hooks.installPlaybackHooks(module: MainHook, classLoader: ClassLoad
                 val result = chain.proceed()
                 try {
                     LogUtil.info("短视频播放器暂停命中 | class=${playerClass.name}")
-                    if (gMasterOn && gDoubleTapCommentOn &&
+                    if (doubleTapCommentEnabledForCurrentPage() &&
                         android.os.SystemClock.uptimeMillis() - gLastDoubleTapCommentAt <= 2000L
                     ) {
                         val frames = Throwable().stackTrace
@@ -11106,7 +11352,7 @@ internal fun Hooks.installWindowBusinessHooks(module: MainHook, classLoader: Cla
                 reapplySeriesPageState(
                     chain.thisObject,
                     "$className#$methodName",
-                    refreshLayout = methodName != gNames.seriesFragmentRefreshMethod,
+                    refreshLayout = methodName == "onConfigurationChanged",
                 )
                 result
             }
@@ -11127,8 +11373,12 @@ internal fun Hooks.installWindowBusinessHooks(module: MainHook, classLoader: Cla
             result
         }
         ham(c, "hideStatusBar", "sbH") { chain ->
-            val activity = chain.args.firstOrNull { it is Activity } as? Activity
-            if (!shouldHideStatusBar(activity)) {
+            val activity = StatusScreenRules.owner(chain.args) ?: chain.args.firstOrNull { it is Activity } as? Activity
+            if (StatusScreenRules.keepVisible(activity) || shouldShowStatusBarOnPause(activity)) {
+                val result = chain.proceed()
+                applyStatusBarPolicy(activity)
+                result
+            } else if (!shouldHideStatusBar(activity)) {
                 chain.proceed()
             } else try {
                 if (chain.args.size >= 2 && chain.getArg(1) is Boolean && !(chain.getArg(1) as Boolean)) {
@@ -11139,6 +11389,12 @@ internal fun Hooks.installWindowBusinessHooks(module: MainHook, classLoader: Cla
             } catch (_: Exception) { chain.proceed() }
         }
 
+        ham(c, "hideSystemBar", "statusScreenSystemBar") { chain ->
+            val activity = StatusScreenRules.owner(chain.args)
+            val result = chain.proceed()
+            if (StatusScreenRules.keepVisible(activity)) applyStatusBarPolicy(activity)
+            result
+        }
         ham(c, "getStatusHeight", "sbHeight") { chain ->
             if (shouldHideStatusBar()) 0 else chain.proceed()
         }

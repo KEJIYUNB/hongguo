@@ -17,6 +17,7 @@ def main():
     files['Hooks.kt'] = files['Hooks.kt'].replace('fun isMainBottomNavContainer(view:View?)=view?.javaClass?.name=="com.dragon.read.widget.BottomTabBarLayout"',
         'fun isMainBottomNavContainer(view:View?)=view?.javaClass?.name in setOf("com.dragon.read.widget.BottomTabBarLayout","com.dragon.read.widget.BottomTabFrameLayout","com.dragon.read.widget.BottomTabScaleLayout")')
     files['View.kt'] = files['View.kt'].replace('fun requestLayout(){layouts++}', 'fun requestLayout(){layouts++};var nativeBottomMask=false;var height=148;var measuredHeight=148')
+    files['View.kt'] += '\nfun android.view.View.invalidate() {}\n'
     files['Activity.kt'] = """package android.app
 open class Activity(val frame:android.view.View) {
     var isFinishing=false
@@ -49,6 +50,10 @@ internal object TargetNames {const val OVERSEA_PACKAGE="com.phoenix.read.oversea
     var gOriginalMainBottomHeightPx=0
     val mainHandler=android.os.Handler(Looper.getMainLooper())
     var reserveUpdates=0
+    var visibleVideo=true
+    var uiRefreshes=0
+    fun currentShortVideoHolder():Any?=if(visibleVideo) this else null
+    fun restorePauseForcedViewsForTest() {restorePauseForcedViews()}
     fun updateHomeTabReserves(view:View?) {reserveUpdates++}
     fun rememberNativeNavBarColor(activity:Activity?) {}
     fun applyNavigationBarPolicy(activity:Activity?) {}
@@ -85,6 +90,8 @@ __PRODUCTION_NATIVE_LIFECYCLE__
         val classLoader=module.javaClass.classLoader
 __PRODUCTION_NATIVE_HEIGHT__
 """)
+    bridge = bridge.replace('    fun requestUiRefresh() {}', '    fun requestUiRefresh() {uiRefreshes++}')
+    bridge = bridge.replace('    fun bottomTabsHidden()=BottomTabPolicy.hideWhole(gMasterOn,gBottomTabsOn,gRestoreControlsOnPause,gVideoPaused)', '')
     files['Hooks.kt'] = bridge
     files['BottomHeight.kt'] = """package com.dragon.read.component
 import io.github.libxposed.api.Registry
@@ -149,6 +156,9 @@ class BottomTabBarLayout:ViewGroup() {
     }
     fun replace(tabs:List<TabContract>) {
         removeAll();buttons.clear();tabs.forEach(::addButton)
+    }
+    fun rebuild(tabs:List<TabContract>) {
+        removeAll();tabs.forEach(::addButton)
     }
 }
 '''
@@ -237,6 +247,44 @@ fun main() {
     BottomTabControls.refresh()
     verify(BottomTabControls.choices().isEmpty(),"ambiguous identities not guessed")
     verify(duplicateA.root.visibility==View.VISIBLE&&duplicateB.root.visibility==View.VISIBLE,"ambiguous candidates remain untouched")
+    val discovery=BottomTabBarLayout()
+    val menuHome=Tab(Type.Home,"首页");val menuWelfare=WelfareTab();val menuProfile=Tab(Type.MyProfile,"我的")
+    discovery.replace(listOf(menuHome,menuWelfare,menuProfile))
+    Hooks.gHiddenBottomTabs=setOf("type:LuckyBenefit");BottomTabControls.apply(discovery)
+    bar.inCurrentWindow=false;BottomTabControls.refresh()
+    val confirmed=BottomTabControls.choices()
+    verify(confirmed.map{it.title}==listOf("首页","福利","我的"),"menu starts from confirmed native list")
+    discovery.buttons.clear();BottomTabControls.apply(discovery)
+    verify(BottomTabControls.choices()==confirmed,"list/view mismatch retains confirmed menu choices")
+    verify(menuWelfare.root.visibility==View.GONE,"temporarily unavailable list does not reveal known blocked item")
+    Hooks.gHiddenBottomTabs=emptySet();BottomTabControls.refresh()
+    verify(menuWelfare.root.visibility==View.VISIBLE,"uncheck still works for known attached item during rebind")
+    Hooks.gHiddenBottomTabs=setOf("type:LuckyBenefit");BottomTabControls.refresh()
+    verify(menuWelfare.root.visibility==View.GONE,"recheck still works during temporary list clearing")
+    discovery.removeAll();BottomTabControls.apply(discovery)
+    verify(BottomTabControls.choices()==confirmed,"native clear during rebuild must not erase menu")
+    val emptySibling=BottomTabBarLayout();BottomTabControls.apply(emptySibling)
+    verify(BottomTabControls.choices()==confirmed,"empty sibling cannot overwrite already discovered entries")
+    discovery.inCurrentWindow=false;emptySibling.inCurrentWindow=false;BottomTabControls.refresh()
+    verify(BottomTabControls.choices()==confirmed,"settings window uses last confirmed list without live root")
+    discovery.inCurrentWindow=true
+    discovery.replace(listOf(menuHome,menuWelfare,menuProfile));BottomTabControls.apply(discovery)
+    verify(menuWelfare.root.visibility==View.GONE,"rebuilt root reapplies existing selected block")
+    val bubble=View();discovery.add(bubble);BottomTabControls.apply(discovery)
+    verify(BottomTabControls.choices()==confirmed,"temporary decorative child does not empty menu")
+    discovery.children.remove(bubble);bubble.parent=null
+    val emptyLabel=Tab(Type.Future,"")
+    discovery.replace(listOf(menuHome,emptyLabel,menuProfile));BottomTabControls.apply(discovery)
+    verify(BottomTabControls.choices()==confirmed,"labels not bound yet retain confirmed menu")
+    emptyLabel.rename("新入口");BottomTabControls.apply(discovery)
+    verify(BottomTabControls.choices().map{it.title}==listOf("首页","新入口","我的"),"completed replacement updates menu and removes absent welfare")
+    verify("type:LuckyBenefit" in Hooks.gHiddenBottomTabs,"discovery refresh never clears stored blocks")
+    emptySibling.inCurrentWindow=true
+    verify(BottomTabControls.choices().map{it.title}==listOf("首页","新入口","我的"),"empty native sibling cannot erase newer valid list")
+    discovery.inCurrentWindow=false;emptySibling.inCurrentWindow=false;bar.inCurrentWindow=true
+    BottomTabControls.refresh();BottomTabControls.apply(bar)
+    verify(BottomTabControls.choices().isEmpty(),"confirmed ambiguous identities remain empty instead of using stale menu")
+    Handler.drain()
     val fallback=BottomTabPolicy.discover(listOf("甲","乙"),listOf(null,null))
     verify(fallback.map{it?.key}==listOf("title:甲","title:乙"),"unique title fallback")
     verify(BottomTabPolicy.discover(listOf("福利","福利"),listOf(null,null)).all{java.util.Objects.isNull(it)},"duplicate unknown label not guessed")
@@ -377,6 +425,178 @@ fun main() {
     shell.visibility=View.INVISIBLE
     Hooks.enforceNativeMainBottomHidden(activity)
     verify(shell.visibility==View.INVISIBLE,"old activity delayed lifecycle work cannot target new window")
+    for(pkg in listOf(TargetNames.CN_PACKAGE,TargetNames.OVERSEA_PACKAGE)) {
+        Hooks.gPkg=pkg
+        Hooks.gCurrentActivity=activity
+        Hooks.gMasterOn=true
+        Hooks.gBottomTabsOn=true
+        Hooks.gRestoreControlsOnPause=true
+        Hooks.gVideoPaused=false
+        Hooks.visibleVideo=true
+        shell.inCurrentWindow=true
+        Hooks.gSavedViewStates.clear()
+        Hooks.gPauseForcedStates.clear()
+        Hooks.internalViewMutation {shell.visibility=View.VISIBLE;shell.alpha=0.7f}
+        Hooks.collapseNativeMainBottomFrame(shell)
+        verify(shell.visibility==View.GONE,"$pkg playing home feed hides whole bar")
+        Hooks.gVideoPaused=true
+        Hooks.forceOnePauseRestoreView(shell)
+        verify(shell.visibility==View.VISIBLE,"$pkg paused feed temporarily restores whole bar")
+        Hooks.gCurrentActivity=android.app.Activity(View())
+        shell.inCurrentWindow=false
+        Hooks.gVideoPaused=false
+        Hooks.restorePauseForcedViewsForTest()
+        verify(shell.visibility==View.VISIBLE&&shell.alpha==0.7f,"$pkg standalone playback never re-hides background main bar")
+        Hooks.collapseNativeMainBottomFrame(shell)
+        Hooks.scanTreeBottomTabs(shell)
+        shell.setBottomTabBackground()
+        verify(shell.visibility==View.VISIBLE,"$pkg background scan and native background callback leave bar alone")
+        Hooks.gCurrentActivity=activity
+        shell.inCurrentWindow=true
+        Hooks.visibleVideo=false
+        verify(!Hooks.bottomTabsHidden(),"$pkg returning to history ignores stale playing state")
+        Hooks.enforceNativeMainBottomHidden(activity)
+        verify(shell.visibility==View.VISIBLE,"$pkg returning history keeps whole bar")
+        verify(blockedTheatre.root.visibility==View.GONE&&keptHome.root.visibility==View.VISIBLE&&keptProfile.root.visibility==View.VISIBLE,"$pkg return preserves individual blocks")
+        Hooks.visibleVideo=true
+        Hooks.collapseNativeMainBottomFrame(shell)
+        verify(shell.visibility==View.GONE,"$pkg active home feed still hides whole bar")
+        Hooks.gVideoPaused=true
+        Hooks.forceOnePauseRestoreView(shell)
+        Hooks.visibleVideo=false
+        Hooks.gVideoPaused=false
+        Hooks.restorePauseForcedViewsForTest()
+        verify(shell.visibility==View.VISIBLE,"$pkg direct switch to mine restores native instead of hidden pause snapshot")
+        Hooks.enforceNativeMainBottomHidden(activity)
+        verify(shell.visibility==View.VISIBLE,"$pkg lifecycle after history return stays visible")
+        Hooks.visibleVideo=true
+        val refreshes=Hooks.uiRefreshes
+        returnedBar.selected(keptHome,true,false)
+        verify(Hooks.uiRefreshes>refreshes,"$pkg native tab switch requests event-driven reconciliation")
+        returnedBar.onMeasure(500,50)
+        verify(Hooks.uiRefreshes==refreshes+1,"$pkg measuring bar does not schedule recurring refresh")
+        Hooks.collapseNativeMainBottomFrame(shell)
+        verify(shell.visibility==View.GONE,"$pkg back to feed reapplies whole hide")
+        Hooks.visibleVideo=false
+        Hooks.collapseNativeMainBottomFrame(shell)
+        verify(shell.visibility==View.VISIBLE,"$pkg mine restores module-owned parent")
+        Hooks.gSavedViewStates.clear()
+        Hooks.gPauseForcedStates.clear()
+        Hooks.internalViewMutation {shell.visibility=View.INVISIBLE}
+        Hooks.enforceNativeMainBottomHidden(activity)
+        verify(shell.visibility==View.INVISIBLE,"$pkg unowned native invisible bar is never forced visible")
+        val unrelated=View()
+        Hooks.gPauseForcedStates[unrelated]=PauseForcedState(View.GONE,0.2f,0f,0f,View.VISIBLE,1f)
+        Hooks.restorePauseForcedViewsForTest()
+        verify(unrelated.visibility==View.GONE&&unrelated.alpha==0.2f,"$pkg non-navigation pause restore keeps existing semantics")
+    }
+    Hooks.gMasterOn=true;Hooks.gBottomTabsOn=true;Hooks.gRestoreControlsOnPause=true
+    Hooks.gBottomTabsIndividual=true;Hooks.gHiddenBottomTabs=setOf("type:Theatre")
+    Hooks.gCurrentActivity=activity;Hooks.visibleVideo=true;shell.inCurrentWindow=true
+    Hooks.gVideoPaused=false;Hooks.internalViewMutation {shell.visibility=View.VISIBLE}
+    Hooks.scanTreeBottomTabs(shell);Hooks.gVideoPaused=true
+    Hooks.forceOnePauseRestoreView(shell);BottomTabControls.refresh()
+    fun verifyPauseSelection(reason:String) {
+        verify(shell.visibility==View.VISIBLE,"pause restores bottom parent: $reason")
+        verify(keptHome.root.visibility==View.VISIBLE&&keptProfile.root.visibility==View.VISIBLE,"unchecked home/profile visible: $reason")
+        verify(blockedTheatre.root.visibility==View.GONE,"checked theatre stays gone: $reason")
+    }
+    verifyPauseSelection("play to pause")
+    blockedTheatre.root.visibility=View.VISIBLE;Handler.drain();verifyPauseSelection("native blocked setter")
+    for(view in listOf(shell,keptHome.root,blockedTheatre.root,keptProfile.root)) Hooks.forceOnePauseRestoreView(view)
+    verifyPauseSelection("generic pause restoration")
+    Hooks.gVideoPaused=false;Hooks.restorePauseForcedViewsForTest();Hooks.enforceNativeMainBottomHidden(activity)
+    verify(shell.visibility==View.GONE&&blockedTheatre.root.visibility==View.GONE,"resume re-hides parent without unblocking selected item")
+    Hooks.gVideoPaused=true;Hooks.forceOnePauseRestoreView(shell);verifyPauseSelection("pause again")
+    Hooks.gHiddenBottomTabs=emptySet();BottomTabControls.refresh()
+    verify(blockedTheatre.root.visibility==View.VISIBLE,"unchecking during pause restores bottom item")
+    Hooks.gHiddenBottomTabs=setOf("type:Theatre");BottomTabControls.refresh()
+    Hooks.gBottomTabsOn=false;Hooks.enforceNativeMainBottomHidden(activity);verifyPauseSelection("whole hide off")
+    Hooks.gBottomTabsIndividual=false;BottomTabControls.refresh()
+    verify(blockedTheatre.root.visibility==View.VISIBLE,"individual mode off restores item during pause")
+    Hooks.gBottomTabsIndividual=true;BottomTabControls.refresh();verifyPauseSelection("individual mode on")
+    Hooks.gMasterOn=false;BottomTabControls.refresh();Hooks.enforceNativeMainBottomHidden(activity)
+    verify(shell.visibility==View.VISIBLE&&blockedTheatre.root.visibility==View.VISIBLE,"master off restores parent and selected item")
+    bar.inCurrentWindow=false;returnedBar.inCurrentWindow=false
+    BottomTabControls.refresh()
+    for(pkg in listOf(TargetNames.CN_PACKAGE,TargetNames.OVERSEA_PACKAGE)) {
+        Hooks.gPkg=pkg;Hooks.gMasterOn=true;Hooks.gBottomTabsOn=false
+        Hooks.gBottomTabsIndividual=true;Hooks.gRestoreControlsOnPause=true;Hooks.gVideoPaused=false
+        val blockedKeys=setOf("type:Theatre","type:ShopMall","type:LuckyBenefit")
+        Hooks.gHiddenBottomTabs=blockedKeys
+        val retained=BottomTabBarLayout()
+        fun generation():List<Tab> = listOf(Tab(Type.Home,"首页"),Tab(Type.Theatre,"剧场"),
+            Tab(Type.ShopMall,"商城"),WelfareTab(),Tab(Type.MyProfile,"我的"))
+        var previous=generation()
+        retained.replace(previous);BottomTabControls.apply(retained)
+        verify(previous.slice(1..3).all {it.root.visibility==View.GONE},"$pkg initial generation blocks three entries")
+        for(round in 1..3) {
+            val current=generation()
+            retained.rebuild(current)
+            verify(retained.buttons.size==(round+1)*5&&retained.childCount==5,"$pkg rebuild retains historical list $round")
+            verify(current.slice(1..3).all {it.root.visibility==View.GONE},"$pkg newly attached entries immediately blocked $round")
+            retained.onMeasure(500,50);Handler.drain()
+            verify(current.slice(1..3).all {it.root.visibility==View.GONE},"$pkg measure and queued refresh keep blocks $round")
+            verify(current.first().root.visibility==View.VISIBLE&&current.last().root.visibility==View.VISIBLE,"$pkg home/profile remain visible $round")
+            verify(previous.all {it.root.visibility==View.VISIBLE&&!BottomTabControls.contains(it.root)},"$pkg detached generation released $round")
+            verify(BottomTabControls.choices().map {it.title}==listOf("首页","剧场","商城","福利","我的"),"$pkg menu contains only current generation $round")
+            Hooks.gVideoPaused=true
+            current.forEach {Hooks.forceOnePauseRestoreView(it.root)}
+            BottomTabControls.refresh()
+            verify(current.slice(1..3).all {it.root.visibility==View.GONE},"$pkg pause cannot reveal rebuilt blocked entries $round")
+            current.slice(1..3).forEach {it.root.visibility=View.VISIBLE}
+            Handler.drain()
+            verify(current.slice(1..3).all {it.root.visibility==View.GONE},"$pkg native setter cannot reveal rebuilt entries $round")
+            Hooks.gVideoPaused=false
+            verify(Hooks.gHiddenBottomTabs==blockedKeys,"$pkg rebuild preserves stored selection $round")
+            previous=current
+        }
+        val active=previous
+        val obsolete=Tab(Type.Future,"")
+        obsolete.root.parent=BottomTabBarLayout();retained.buttons.add(0,obsolete)
+        BottomTabControls.apply(retained)
+        verify(active.slice(1..3).all {it.root.visibility==View.GONE},"$pkg detached unbound historical entry ignored")
+        retained.buttons.add(active[1]);BottomTabControls.apply(retained)
+        verify(BottomTabControls.contains(active[1].root)&&active[1].root.visibility==View.GONE,"$pkg repeated same button object deduplicated")
+        verify(BottomTabControls.choices().size==5,"$pkg repeated reference does not duplicate menu")
+        val decor=View();retained.add(decor);BottomTabControls.apply(retained)
+        verify(!BottomTabControls.contains(decor)&&decor.visibility==View.VISIBLE,"$pkg decorative child is not a tab")
+        retained.children.remove(decor);decor.parent=null
+        retained.children.reverse();retained.onMeasure(500,50)
+        verify(BottomTabControls.choices().map {it.title}==listOf("我的","福利","商城","剧场","首页"),"$pkg discovery follows actual child order")
+        val conflict=Tab(Type.Future,"歧义入口",active[1].root)
+        retained.buttons.add(conflict);BottomTabControls.apply(retained)
+        verify(active[1].root.visibility==View.GONE&&BottomTabControls.choices().none {it.title=="歧义入口"},"$pkg distinct owners of same View not guessed")
+        retained.buttons.remove(conflict)
+        active[2].root.alpha=0.42f
+        Hooks.gBottomTabsIndividual=false;BottomTabControls.refresh()
+        verify(active.all {it.root.visibility==View.VISIBLE}&&active[2].root.alpha==0.42f,"$pkg disabling individual restores latest native values")
+        active[2].root.visibility=View.INVISIBLE
+        Hooks.gBottomTabsIndividual=true;BottomTabControls.refresh()
+        verify(active.slice(1..3).all {it.root.visibility==View.GONE},"$pkg individual re-enable hides current entries")
+        Hooks.gMasterOn=false;BottomTabControls.refresh()
+        verify(active[2].root.visibility==View.INVISIBLE&&active[2].root.alpha==0.42f,"$pkg master off preserves native invisible and alpha")
+        Hooks.gMasterOn=true;Hooks.gHiddenBottomTabs=blockedKeys-"type:ShopMall"
+        BottomTabControls.refresh()
+        verify(active[2].root.visibility==View.INVISIBLE&&active[1].root.visibility==View.GONE,"$pkg unchecking does not force native hidden entry visible")
+        active[2].root.visibility=View.VISIBLE
+        Hooks.gHiddenBottomTabs=blockedKeys;BottomTabControls.refresh()
+        val reduced=listOf(active[4],active[0])
+        retained.rebuild(reduced);retained.onMeasure(500,50);Handler.drain()
+        verify(BottomTabControls.choices().map {it.title}==listOf("我的","首页"),"$pkg removed tabs absent from current menu")
+        verify(active.slice(1..3).all {it.root.visibility==View.VISIBLE&&!BottomTabControls.contains(it.root)},"$pkg absent blocked entries released")
+        verify(Hooks.gHiddenBottomTabs==blockedKeys,"$pkg temporarily absent entries keep saved keys")
+        retained.rebuild(active);retained.onMeasure(500,50);Handler.drain()
+        verify(active.slice(1..3).all {it.root.visibility==View.GONE},"$pkg returning entries blocked with retained duplicate references")
+        retained.removeAll();BottomTabControls.apply(retained)
+        verify(BottomTabControls.choices().size==5,"$pkg transient empty child tree retains confirmed menu")
+        verify(active.all {it.root.visibility==View.VISIBLE&&!BottomTabControls.contains(it.root)},"$pkg transient empty tree releases detached ownership")
+        retained.rebuild(active);retained.onMeasure(500,50);Handler.drain()
+        verify(active.slice(1..3).all {it.root.visibility==View.GONE},"$pkg complete rebuild after empty tree reapplies blocks")
+        retained.inCurrentWindow=false;BottomTabControls.refresh();Handler.drain()
+        verify(active.all {it.root.visibility==View.VISIBLE}&&retained.listeners.isEmpty()&&retained.attachListeners.isEmpty(),"$pkg window exit releases rebuilt entries and listeners")
+        verify(Handler.tasks.isEmpty(),"$pkg rebuild does not start polling")
+    }
     println("ALL $count PRODUCTION BOTTOM TAB DISCOVERY/VIEW/SETTER/PAUSE/IDENTITY/LIFECYCLE TESTS PASSED")
 }
 '''
@@ -386,7 +606,7 @@ fun main() {
              'applyOpacity', 'clearOpacity', 'applyOptionalHide', 'restoreView', 'forceOnePauseRestoreView',
              'initializeHomeChannelSelection', 'syncHomeChannelRoot', 'collapseNativeMainBottomFrame',
              'collapseNativeVideoFeedBottomMask', 'enforceNativeMainBottomHidden', 'scanTreeBottomTabs',
-             'setModuleVisibility', 'blindView', 'scanTreeQuick']
+             'setModuleVisibility', 'blindView', 'scanTreeQuick', 'bottomTabsHidden', 'restorePauseForcedViews']
     production = '\n'.join(base.method(hooks, name) for name in names)
     start = hooks.index('    internal inline fun <T> internalViewMutation(')
     production += hooks[start:hooks.index('    internal fun rememberViewState(', start)]

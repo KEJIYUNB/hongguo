@@ -57,7 +57,7 @@ internal object BottomTabEditor {
             }
             modeRow.setOnClickListener { modeSwitch.isChecked = !modeSwitch.isChecked }
             body.addView(PanelUi.text(act,
-                "“福利”等入口只在当前账号实际加载后出现，不按第几个按钮识别。新入口默认不屏蔽；原有屏蔽名单在入口暂时消失后保留。\n\n整条栏受「隐藏底部 Tab 栏」和暂停恢复控制；逐项屏蔽暂停也不恢复。原「隐藏基础控件」仍可能隐藏整条栏。\n\n这里只隐藏入口，不删除页面，也不自动切换当前页面。若全部隐藏，可从宿主设置页的模块入口恢复。",
+                "“福利”等入口只在当前账号实际加载后出现，不按第几个按钮识别。新入口默认不屏蔽；原有屏蔽名单在入口暂时消失后保留。\n\n播放时按「隐藏底部 Tab 栏」隐藏整栏；开启暂停恢复后显示未勾选入口，逐项勾选的入口仍隐藏。「隐藏基础控件」不控制整条底栏。\n\n这里只隐藏入口，不删除页面，也不自动切换当前页面。若全部隐藏，可从宿主设置页的模块入口恢复。",
                 12f, p.textSecondary).apply {
                 setPadding(Hooks.dp(act, 4f), Hooks.dp(act, 14f), Hooks.dp(act, 4f), Hooks.dp(act, 4f))
             })

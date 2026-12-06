@@ -19,9 +19,9 @@ internal object CnSeriesBottomReserve {
     private fun direct(root: ViewGroup, name: String): View? =
         (0 until root.childCount).map { root.getChildAt(it) }.firstOrNull { entry(it) == name }
 
-    private fun hiddenCatalog(root: ViewGroup): Boolean {
-        val layer = direct(root, "i3y") as? ViewGroup ?: return false
-        val slot = direct(layer, "hg") as? FrameLayout ?: return false
+    private fun hiddenCatalog(root: ViewGroup): Boolean? {
+        val layer = direct(root, "i3y") as? ViewGroup ?: return null
+        val slot = direct(layer, "hg") as? FrameLayout ?: return null
         for (index in 0 until slot.childCount) {
             val content = slot.getChildAt(index) as? ViewGroup ?: continue
             val row = direct(content, "apl") as? LinearLayout ?: continue
@@ -31,7 +31,7 @@ internal object CnSeriesBottomReserve {
             return (row.visibility != View.VISIBLE || container.visibility != View.VISIBLE ||
                 catalog.visibility != View.VISIBLE) && operations?.isShown != true
         }
-        return false
+        return null
     }
 
     fun isRoot(view: View?): Boolean = view is FrameLayout &&
@@ -39,9 +39,10 @@ internal object CnSeriesBottomReserve {
 
     fun isTracked(view: View): Boolean = margins.containsKey(view)
 
-    fun sync(root: ViewGroup, collapse: Boolean, onLayout: (ViewGroup) -> Unit) {
+    fun sync(root: ViewGroup, collapse: Boolean, onLayout: (ViewGroup) -> Unit, preserveViewport: Boolean = false) {
         if (!isRoot(root)) return
-        if (!collapse || !hiddenCatalog(root)) {
+        val hidden = hiddenCatalog(root)
+        if (hidden == null || !collapse && !preserveViewport || hidden != true && !preserveViewport) {
             restore(root)
             return
         }
@@ -64,7 +65,7 @@ internal object CnSeriesBottomReserve {
         }
     }
 
-    fun onNativeLayoutParams(view: View, params: ViewGroup.LayoutParams?, collapse: Boolean) {
+    fun onNativeLayoutParams(view: View, params: ViewGroup.LayoutParams?, collapse: Boolean, preserveViewport: Boolean = false) {
         val state = margins[view] ?: return
         val owner = state.owner.get()
         val target = params as? FrameLayout.LayoutParams ?: return
@@ -72,7 +73,9 @@ internal object CnSeriesBottomReserve {
             margins.remove(view)
             return
         }
-        if (!collapse || !hiddenCatalog(owner) || target.height != ViewGroup.LayoutParams.MATCH_PARENT) {
+        val hidden = hiddenCatalog(owner)
+        if (hidden == null || !collapse && !preserveViewport || hidden != true && !preserveViewport ||
+            target.height != ViewGroup.LayoutParams.MATCH_PARENT) {
             if (target.bottomMargin == 0) target.bottomMargin = state.native
             margins.remove(view)
             return

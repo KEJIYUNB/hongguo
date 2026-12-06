@@ -48,7 +48,7 @@ def main():
         target = work / 'Targets.kt'
         target.write_text('package xyz.kejiyu.hongguo.hooks\n\n' + declarations[begin:end], encoding='utf-8')
         sources = [str(target)] + [str(path) for path in sorted(fixtures.glob('*.kt'))]
-        sources += [str(source / name) for name in ['DexQueryCoverage.kt', 'DexScanProgress.kt', 'DownloadLimitSchema.kt', 'DexCacheStore.kt', 'DexTargetValidation.kt', 'DexMethodContracts.kt', 'FullscreenStatusPolicy.kt', 'PullRefreshPolicy.kt', 'PugcFilterPolicy.kt', 'PugcHostContract.kt', 'PlaybackRecoveryState.kt', 'RightBindingRecovery.kt', 'CommentTargetPolicy.kt', 'PauseRestorePolicy.kt', 'SpeedUiRecovery.kt', 'NativeContentLoadScope.kt', 'NavigationBarPolicy.kt', 'FeedContentFilterPolicy.kt', 'HomeChannelPolicy.kt', 'CommentPromotionContract.kt', 'CommentPromotionHooks.kt', 'QueryCandidateContracts.kt', 'DexCoverageReport.kt', 'NativeAccountBridgeProtection.kt']]
+        sources += [str(source / name) for name in ['DexQueryCoverage.kt', 'DexScanProgress.kt', 'DownloadLimitSchema.kt', 'DexCacheStore.kt', 'DexTargetValidation.kt', 'DexMethodContracts.kt', 'FullscreenStatusPolicy.kt', 'PullRefreshPolicy.kt', 'PugcFilterPolicy.kt', 'PugcHostContract.kt', 'PlaybackRecoveryState.kt', 'RightBindingRecovery.kt', 'CommentTargetPolicy.kt', 'PlaybackReflectionCache.kt', 'PauseRestorePolicy.kt', 'SpeedUiRecovery.kt', 'NativeContentLoadScope.kt', 'NavigationBarPolicy.kt', 'FeedContentFilterPolicy.kt', 'HomeChannelPolicy.kt', 'CommentPromotionContract.kt', 'CommentPromotionHooks.kt', 'QueryCandidateContracts.kt', 'DexCoverageReport.kt', 'NativeAccountBridgeProtection.kt']]
         subprocess.run([
             args.java, '-cp', classpath, 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
             '-no-stdlib', '-no-reflect', '-classpath', stdlib, '-d', str(work / 'classes'),
@@ -77,6 +77,10 @@ def main():
 
         subprocess.run([
             args.java, '-cp', str(work / 'classes') + ':' + stdlib, 'xyz.kejiyu.hongguo.hooks.CommentTargetPolicyTestKt',
+        ], check=True)
+
+        subprocess.run([
+            args.java, '-cp', str(work / 'classes') + ':' + stdlib, 'xyz.kejiyu.hongguo.hooks.PlaybackReflectionCacheTestKt',
         ], check=True)
 
         subprocess.run([

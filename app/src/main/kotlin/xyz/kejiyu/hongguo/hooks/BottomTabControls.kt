@@ -20,6 +20,9 @@ internal object BottomTabControls {
     }
     private class Root {
         var signature = ""
+        var choices: List<BottomTab> = emptyList()
+        var confirmed = false
+        var issue = ""
         val layout = View.OnLayoutChangeListener { target, _, _, _, _, _, _, _, _ -> schedule(target) }
         val attach = object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) { schedule(v) }
@@ -41,9 +44,28 @@ internal object BottomTabControls {
         owner.javaClass.getMethod(name).apply { isAccessible = true }.invoke(owner)
     }.getOrNull()
 
+    private fun unavailable(bar: ViewGroup, reason: String): Snapshot? {
+        roots[bar]?.let { root ->
+            if (root.issue != reason) {
+                root.issue = reason
+                LogUtil.info("底部 Tab 列表暂未就绪，保留已发现入口 | reason=$reason | cached=${root.choices.size}")
+            }
+        }
+        return null
+    }
+
     private fun snapshot(bar: ViewGroup): Snapshot? {
-        val buttons = value(bar, "getTabButtonList") as? List<*> ?: return null
-        if (buttons.size != bar.childCount) return null
+        val buttons = value(bar, "getTabButtonList") as? List<*> ?: return unavailable(bar, "list_unreadable")
+        if (buttons.isEmpty()) return unavailable(bar, "list_empty")
+        val attached = java.util.IdentityHashMap<View, Any>()
+        for (button in buttons) {
+            if (button == null) return unavailable(bar, "button_null")
+            val view = value(button, "getView") as? View ?: return unavailable(bar, "view_unreadable")
+            if (view.parent !== bar) continue
+            val previous = attached.put(view, button)
+            if (previous != null && previous !== button) return unavailable(bar, "view_ambiguous")
+        }
+        if (attached.isEmpty()) return unavailable(bar, "list_view_mismatch")
         val contracts = generateSequence<Class<*>>(bar.javaClass) { it.superclass }.flatMap { it.declaredMethods.asSequence() }
             .flatMap { it.parameterTypes.asSequence() }.filter { candidate ->
             candidate.isInterface && candidate.methods.any { it.name == "getView" && it.parameterCount == 0 &&
@@ -52,11 +74,10 @@ internal object BottomTabControls {
         val views = ArrayList<View>()
         val names = ArrayList<String>()
         val types = ArrayList<String?>()
-        for (button in buttons) {
-            if (button == null) return null
-            val view = value(button, "getView") as? View ?: return null
-            if (view.parent !== bar || view in views) return null
-            val contract = contracts.singleOrNull { it.isInstance(button) } ?: return null
+        for (index in 0 until bar.childCount) {
+            val view = bar.getChildAt(index)
+            val button = attached[view] ?: continue
+            val contract = contracts.singleOrNull { it.isInstance(button) } ?: return unavailable(bar, "contract_ambiguous")
             val methods = contract.methods.filter { !Modifier.isStatic(it.modifiers) && it.parameterCount == 0 }
             val type = methods.singleOrNull { it.returnType.name == TYPE_CLASS && it.returnType.isEnum }?.let {
                 runCatching { it.isAccessible = true; it.invoke(button) as? Enum<*> }.getOrNull()
@@ -64,8 +85,10 @@ internal object BottomTabControls {
             val text = methods.singleOrNull { TextView::class.java.isAssignableFrom(it.returnType) }?.let {
                 runCatching { it.isAccessible = true; (it.invoke(button) as? TextView)?.text?.toString() }.getOrNull()
             }
+            val title = text?.trim().orEmpty()
+            if (title.isEmpty()) return unavailable(bar, "title_unbound")
             views.add(view)
-            names.add(text?.trim().orEmpty())
+            names.add(title)
             types.add(type?.name?.takeUnless { it.contains("Unknown", true) })
         }
         return Snapshot(views, BottomTabPolicy.discover(names, types))
@@ -99,29 +122,40 @@ internal object BottomTabControls {
         view.requestLayout()
     }
 
-    private fun update(bar: ViewGroup) {
-        if (!Hooks.isMainBottomNavContainer(bar) || !Hooks.isInsideCurrentActivityDecor(bar)) return
-        val data = snapshot(bar)
-        if (data == null) {
-            items.keys.filter { items[it]?.owner?.get() === bar }.forEach(::restore)
-            return
+    private fun applyItem(view: View, state: Item) {
+        val desired = if (blocked(view)) View.GONE else state.visibility
+        if (view.visibility != desired || view.alpha != state.alpha) {
+            Hooks.internalViewMutation { view.visibility = desired; view.alpha = state.alpha }
+            view.requestLayout()
+            (view.parent as? View)?.requestLayout()
         }
+    }
+
+    private fun update(bar: ViewGroup, publishChoices: Boolean) {
+        if (!Hooks.isMainBottomNavContainer(bar) || !Hooks.isInsideCurrentActivityDecor(bar)) return
         val root = roots.getOrPut(bar) {
             Root().also { bar.addOnLayoutChangeListener(it.layout); bar.addOnAttachStateChangeListener(it.attach) }
         }
-        lastTabs = data.tabs.filterNotNull()
+        val data = snapshot(bar)
+        if (data == null) {
+            for (child in items.keys.filter { items[it]?.owner?.get() === bar }) {
+                if (child.parent !== bar) restore(child) else items[child]?.let { state -> applyItem(child, state) }
+            }
+            return
+        }
+        root.issue = ""
+        if (publishChoices) {
+            root.confirmed = true
+            root.choices = data.tabs.filterNotNull()
+            lastTabs = root.choices
+        }
         items.keys.filter { items[it]?.owner?.get() === bar && it !in data.views }.forEach(::restore)
         for ((index, child) in data.views.withIndex()) {
             val tab = data.tabs[index]
             if (items[child]?.tab != tab) restore(child)
             if (tab == null) continue
             val state = items.getOrPut(child) { Item(bar, tab, child.visibility, child.alpha) }
-            val desired = if (blocked(child)) View.GONE else state.visibility
-            if (child.visibility != desired || child.alpha != state.alpha) {
-                Hooks.internalViewMutation { child.visibility = desired; child.alpha = state.alpha }
-                child.requestLayout()
-                bar.requestLayout()
-            }
+            applyItem(child, state)
         }
         val signature = data.tabs.joinToString { it?.let { tab -> "${tab.key}=${tab.title}" } ?: "unresolved" }
         if (signature != root.signature) {
@@ -130,10 +164,10 @@ internal object BottomTabControls {
         }
     }
 
-    fun apply(view: View) {
+    fun apply(view: View, publishChoices: Boolean = true) {
         if (applying || Looper.myLooper() != Looper.getMainLooper() || view !is ViewGroup || !isBar(view)) return
         applying = true
-        try { update(view) } finally { applying = false }
+        try { update(view, publishChoices) } finally { applying = false }
     }
 
     private fun release(bar: ViewGroup) {
@@ -153,9 +187,10 @@ internal object BottomTabControls {
 
     fun choices(): List<BottomTab> {
         refresh()
-        val current = roots.keys.filter { it.isAttachedToWindow && Hooks.isInsideCurrentActivityDecor(it) }
-        return if (current.isNotEmpty()) current.flatMap { snapshot(it)?.tabs.orEmpty().filterNotNull() }.distinctBy { it.key }
-            else lastTabs
+        val current = roots.entries.filter { (bar, root) ->
+            bar.isAttachedToWindow && Hooks.isInsideCurrentActivityDecor(bar) && root.confirmed
+        }
+        return if (current.isNotEmpty()) current.flatMap { it.value.choices }.distinctBy { it.key } else lastTabs
     }
 
     private fun schedule(view: View) {
@@ -185,7 +220,10 @@ internal object BottomTabControls {
                         val bar = chain.thisObject as? ViewGroup
                         if (bar != null && method.name == "onMeasure") apply(bar)
                         val result = chain.proceed()
-                        if (bar != null && method.name != "onMeasure") apply(bar)
+                        if (bar != null && method.name != "onMeasure") apply(bar,
+                            publishChoices = method.parameterTypes.none { it in buttonTypes })
+                        if (bar != null && method.parameterTypes.any { it in buttonTypes } &&
+                            Hooks.isInsideCurrentActivityDecor(bar)) Hooks.requestUiRefresh()
                         result
                     })
             }

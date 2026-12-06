@@ -110,6 +110,9 @@ class SlidingTabLayout:ViewGroup(){
     }
 }
 ''',
+    'PauseTop.kt': '''package xyz.kejiyu.hongguo.hooks
+internal object PauseTopInsets {fun nativeTranslationY(view:android.view.View)=view.translationY}
+''',
     'Hooks.kt': '''package xyz.kejiyu.hongguo.hooks
 
 import android.os.Looper
@@ -168,6 +171,7 @@ internal object Hooks {
     val OVERSEA_EPISODE_STRIP=1
     fun isHomeTopTab(view:View)=view in homeHeaders
     fun isInsideCurrentActivityDecor(view:View)=view.inCurrentWindow
+    fun requestUiRefresh() {}
     fun opacityEnabled(control:OpacityControl)=gMasterOn&&gHomeTabsOn&&transparent&&!(gRestoreControlsOnPause&&gVideoPaused)
     fun opacityHideEnabled(control:OpacityControl)=gHomeTabsOn
     fun opacityValue(control:OpacityControl)=0.3f
@@ -346,6 +350,71 @@ fun main() {
     tab.inCurrentWindow=false
     HomeChannelControls.refresh()
     verify(reused.visibility==View.VISIBLE&&tab.listeners.isEmpty(),"window exit clears listeners and restores item")
+    Hooks.gMasterOn=true;Hooks.gHomeTabsOn=true;Hooks.gVideoPaused=true;Hooks.gRestoreControlsOnPause=true
+    Hooks.transparent=false;Hooks.gHomeChannelsIndividual=true;Hooks.gHiddenHomeChannels=setOf("id:202")
+    val pausedNew=SlidingTabLayout();Hooks.homeHeaders.add(pausedNew)
+    pausedNew.setData(listOf("显示甲","屏蔽乙","显示丙"),listOf(201,202,203));Handler.drain()
+    val showA=pausedNew.tabs.getChildAt(0);val hideB=pausedNew.tabs.getChildAt(1);val showC=pausedNew.tabs.getChildAt(2)
+    fun verifySelectedOnly(reason:String) {
+        verify(pausedNew.visibility==View.VISIBLE,"pause restores parent: $reason")
+        verify(showA.visibility==View.VISIBLE&&showC.visibility==View.VISIBLE,"unchecked channels remain visible: $reason")
+        verify(hideB.visibility==View.GONE,"checked channel remains gone: $reason")
+    }
+    HomeChannelControls.refresh();verifySelectedOnly("new layout while paused")
+    hideB.visibility=View.VISIBLE;Handler.drain();verifySelectedOnly("native blocked setter")
+    for(view in listOf(pausedNew,showA,hideB,showC)) Hooks.forceOnePauseRestoreView(view)
+    verifySelectedOnly("generic pause restoration")
+    Hooks.gVideoPaused=false;HomeChannelControls.refresh()
+    verify(pausedNew.visibility==View.INVISIBLE&&hideB.visibility==View.GONE,"resume hides parent and keeps checked block")
+    Hooks.gVideoPaused=true;HomeChannelControls.refresh();verifySelectedOnly("pause again")
+    Hooks.transparent=true;HomeChannelControls.refresh()
+    verify(pausedNew.alpha==1f,"pause restores native opacity rather than play-time transparency")
+    verifySelectedOnly("opacity enabled while paused")
+    Hooks.gHiddenHomeChannels=emptySet();HomeChannelControls.refresh()
+    verify(hideB.visibility==View.VISIBLE,"unchecking during pause immediately restores item")
+    Hooks.gHiddenHomeChannels=setOf("id:202");HomeChannelControls.refresh()
+    Hooks.gHomeTabsOn=false;HomeChannelControls.refresh();verifySelectedOnly("parent hide off")
+    Hooks.gHomeChannelsIndividual=false;HomeChannelControls.refresh()
+    verify(hideB.visibility==View.VISIBLE,"individual mode off restores unblocked item during pause")
+    Hooks.gHomeChannelsIndividual=true;HomeChannelControls.refresh();verifySelectedOnly("individual mode on")
+    Hooks.gMasterOn=false;HomeChannelControls.refresh()
+    verify(pausedNew.visibility==View.VISIBLE&&hideB.visibility==View.VISIBLE,"master off restores parent and selected item")
+    Hooks.gMasterOn=true;Hooks.gHomeTabsOn=false;Hooks.transparent=false
+    for(master in listOf(false,true)) for(whole in listOf(false,true)) for(paused in listOf(false,true)) for(restore in listOf(false,true)) {
+        Hooks.gMasterOn=false;HomeChannelControls.refresh();pausedNew.visibility=View.VISIBLE
+        Hooks.gMasterOn=master;Hooks.gHomeTabsOn=whole;Hooks.gVideoPaused=paused;Hooks.gRestoreControlsOnPause=restore
+        HomeChannelControls.refresh()
+        val parentHidden=master&&whole&&!(paused&&restore)
+        verify(pausedNew.visibility==if(parentHidden) View.INVISIBLE else View.VISIBLE,"parent pause truth table $master/$whole/$paused/$restore")
+        verify(hideB.visibility==if(master) View.GONE else View.VISIBLE,"selection independent from parent $master/$whole/$paused/$restore")
+        verify(showA.visibility==View.VISIBLE&&showC.visibility==View.VISIBLE,"unchecked children untouched $master/$whole/$paused/$restore")
+    }
+    Hooks.gMasterOn=true;Hooks.gHomeTabsOn=false;Hooks.gVideoPaused=false;Hooks.gRestoreControlsOnPause=true
+    val menu=SlidingTabLayout();Hooks.homeHeaders.add(menu)
+    pausedNew.inCurrentWindow=false
+    menu.setData(listOf("找剧","推荐"),listOf(301,302));Handler.drain()
+    val confirmedMenu=HomeChannelControls.choices()
+    verify(confirmedMenu.map{it.title}==listOf("找剧","推荐"),"top menu starts from confirmed current root")
+    Hooks.gHiddenHomeChannels=setOf("id:302");HomeChannelControls.refresh()
+    val hiddenMenuChild=menu.tabs.getChildAt(1)
+    menu.rebind(emptyList(),emptyList());HomeChannelControls.refresh()
+    verify(HomeChannelControls.choices()==confirmedMenu,"top list/child mismatch retains menu")
+    verify(hiddenMenuChild.visibility==View.GONE,"transient channel list does not reveal selected blocked item")
+    Hooks.gHiddenHomeChannels=emptySet();HomeChannelControls.refresh()
+    verify(hiddenMenuChild.visibility==View.VISIBLE,"unchecking known channel works during transient list clearing")
+    menu.tabs.removeAll();HomeChannelControls.refresh()
+    verify(HomeChannelControls.choices()==confirmedMenu,"cleared channel root retains loaded menu")
+    val emptyHeader=SlidingTabLayout();Hooks.homeHeaders.add(emptyHeader)
+    HomeChannelControls.apply(emptyHeader)
+    verify(HomeChannelControls.choices()==confirmedMenu,"empty sibling header does not erase menu")
+    menu.inCurrentWindow=false;emptyHeader.inCurrentWindow=false;HomeChannelControls.refresh()
+    verify(HomeChannelControls.choices()==confirmedMenu,"settings window keeps confirmed channel snapshot")
+    menu.inCurrentWindow=true;menu.setData(listOf("找剧","新频道"),listOf(301,303));Handler.drain()
+    verify(HomeChannelControls.choices().map{it.title}==listOf("找剧","新频道"),"complete new channels replace stale snapshot")
+    menu.setData(listOf("找剧",""),listOf(301,303));Handler.drain()
+    verify(HomeChannelControls.choices().map{it.title}==listOf("找剧","新频道"),"temporarily blank labels do not erase confirmed channel menu")
+    menu.setData(listOf("重复","重复"),listOf(0,0));Handler.drain()
+    verify(HomeChannelControls.choices().isEmpty(),"ambiguous live channels do not fall back to stale menu")
     val channels=HomeChannelPolicy.discover(listOf("甲","乙","丙"),listOf(91,92,93)).filterNotNull()
     fun migrate(values:Map<String,String>):Set<String> {
         Hooks.gPrefs=Preferences().also { it.values.putAll(values) }

@@ -35,6 +35,41 @@ class PanelUiTest {
         return controller.get()
     }
 
+    @Test fun sidebarStateOwnerRecognitionMatchesObservedObfuscatedContracts() {
+        assertTrue(SidebarSettingsPolicy.isFunctionStateOwner("com.dragon.read.leftslidepage.q1", 8))
+        assertTrue(SidebarSettingsPolicy.isFunctionStateOwner("com.dragon.read.leftslidepage.a1", 8))
+        assertFalse(SidebarSettingsPolicy.isFunctionStateOwner("com.example.Unrelated", 8))
+        assertFalse(SidebarSettingsPolicy.isFunctionStateOwner("com.dragon.read.leftslidepage.q1", 7))
+    }
+
+    @Test fun sidebarNativeSettingsRowUsesIdentityAndKeepsOfflineCacheReachable() {
+        val settingsRow = String(charArrayOf('s', 'e', 't', 't', 'i', 'n', 'g', 's'))
+        val equivalentRow = String(charArrayOf('s', 'e', 't', 't', 'i', 'n', 'g', 's'))
+        val offlineCacheRow = Any()
+        val rows = arrayListOf<Any?>(Any(), offlineCacheRow)
+        assertTrue(SidebarSettingsPolicy.addAfterOfflineRow(rows, settingsRow, offlineCacheRow))
+        assertEquals(3, rows.size)
+        assertSame(offlineCacheRow, rows[1])
+        assertSame(settingsRow, rows[2])
+        assertFalse(SidebarSettingsPolicy.addAfterOfflineRow(rows, settingsRow, offlineCacheRow))
+        assertTrue(SidebarSettingsPolicy.addAfterOfflineRow(rows, equivalentRow, offlineCacheRow))
+        assertSame(equivalentRow, rows[2])
+        assertSame(settingsRow, rows[3])
+        val injectedRows = SidebarSettingsPolicy.identityWeakSet()
+        injectedRows.add(settingsRow)
+        assertTrue(SidebarSettingsPolicy.isSettingsEntry(settingsRow, listOf(String::class.java), injectedRows))
+        assertFalse(SidebarSettingsPolicy.isSettingsEntry(equivalentRow, listOf(String::class.java), injectedRows))
+        assertFalse(SidebarSettingsPolicy.isSettingsEntry(offlineCacheRow, listOf(Any::class.java), injectedRows))
+    }
+
+    @Test fun sidebarNativeSettingsRowAppendsWhenOfflineCacheIsAbsent() {
+        val settingsRow = Any()
+        val rows = arrayListOf<Any?>(Any(), Any())
+        assertTrue(SidebarSettingsPolicy.addAfterOfflineRow(rows, settingsRow, null))
+        assertSame(settingsRow, rows.last())
+        assertEquals(3, rows.size)
+    }
+
     @Before fun animationScale() {
         ReflectionHelpers.callStaticMethod<Unit>(ValueAnimator::class.java,"setDurationScale",
             ReflectionHelpers.ClassParameter.from(Float::class.javaPrimitiveType,1f))
@@ -48,6 +83,52 @@ class PanelUiTest {
         activities.clear()
         ReflectionHelpers.callStaticMethod<Unit>(ValueAnimator::class.java,"setDurationScale",
             ReflectionHelpers.ClassParameter.from(Float::class.javaPrimitiveType,1f))
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+    }
+
+    @Suppress("DEPRECATION")
+    @Test fun nativeStatusBarPauseOverrideRestoresOriginalFlagsAndKeepsNavigationState() {
+        val owner=activity()
+        val fullscreen=android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN
+        val decor=owner.window.decorView
+        owner.window.statusBarColor=android.graphics.Color.BLACK
+        owner.window.addFlags(fullscreen)
+        decor.systemUiVisibility=View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        NativeStatusBarState.capture(owner)
+        owner.window.clearFlags(fullscreen)
+        decor.systemUiVisibility=View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+        owner.window.statusBarColor=android.graphics.Color.RED
+        NativeStatusBarState.restore(owner, forceVisible=true)
+        assertEquals(0, owner.window.attributes.flags and fullscreen)
+        assertEquals(0, decor.systemUiVisibility and View.SYSTEM_UI_FLAG_FULLSCREEN)
+        assertTrue(decor.systemUiVisibility and View.SYSTEM_UI_FLAG_HIDE_NAVIGATION != 0)
+        assertEquals(android.graphics.Color.BLACK, owner.window.statusBarColor)
+        owner.window.clearFlags(fullscreen)
+        decor.systemUiVisibility=View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+        NativeStatusBarState.restore(owner)
+        assertTrue(owner.window.attributes.flags and fullscreen != 0)
+        assertTrue(decor.systemUiVisibility and View.SYSTEM_UI_FLAG_FULLSCREEN != 0)
+        assertTrue(decor.systemUiVisibility and View.SYSTEM_UI_FLAG_HIDE_NAVIGATION != 0)
+        assertEquals(android.graphics.Color.BLACK, owner.window.statusBarColor)
+    }
+
+    @Test fun statusBarExpansionOpensNestedPauseSwitchAndPersistsIt() {
+        val activity=activity()
+        Hooks.gPrefs=activity.getSharedPreferences("status-bar-test",0)
+        Hooks.gPrefs!!.edit().clear().commit()
+        Hooks.gStatusPauseShowOn=false
+        Hooks.showStatusBarEditor(activity,Hooks.panelPalette(activity))
+        val dialog=org.robolectric.shadows.ShadowDialog.getLatestDialog()
+        val pause=descendants(dialog.window!!.decorView).filterIsInstance<Switch>().single {
+            it.contentDescription=="暂停时显示状态栏"
+        }
+        assertFalse(pause.isChecked)
+        pause.performClick()
+        assertTrue(Hooks.gStatusPauseShowOn)
+        assertTrue(Hooks.gPrefs!!.getBoolean(Hooks.STATUS_PAUSE_SHOW_PREF,false))
+        assertTrue(descendants(dialog.window!!.decorView).any { it is TextView && it.text.toString().contains("暂停行为") })
+        dialog.dismiss()
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
     }
 
@@ -483,7 +564,16 @@ class PanelUiTest {
         fun begin(activity:Activity,container:android.widget.FrameLayout,content:View,bottom:Int,
             before:Any,after:Any) {}
     }
-    class NativePlayer(private val view:View) {
+    class NativePlayer(private val view:View):com.ss.ttvideoengine.VideoEngineCallback {
+        @JvmField var engine=com.ss.ttvideoengine.TTVideoEngine()
+        @JvmField var data=com.dragon.read.component.shortvideo.data.saas.video.SaasVideoData()
+        fun resume(){}
+        fun pause(){engine.pause()}
+        fun onPrepare(engine:com.ss.ttvideoengine.TTVideoEngine){}
+        fun onPrepared(engine:com.ss.ttvideoengine.TTVideoEngine){}
+        fun onPlaybackStateChanged(engine:com.ss.ttvideoengine.TTVideoEngine,state:Int){}
+        fun onCurrentPlaybackTimeUpdate(engine:com.ss.ttvideoengine.TTVideoEngine,time:Int){}
+        fun onFirstAVSyncFrame(engine:com.ss.ttvideoengine.TTVideoEngine){}
         class NativeHolder(private val view:View) { fun getView():View=view }
         fun getSurfaceHolder():NativeHolder=NativeHolder(view)
         fun onRenderStart(engine:com.ss.ttvideoengine.TTVideoEngine) {}
@@ -508,13 +598,14 @@ class PanelUiTest {
         measurePanel(scene.root)
         val module=xyz.kejiyu.hongguo.MainHook()
         PreplayOverlayRecovery.install(module,NativePlayer::class.java.classLoader,NativePlayer::class.java.name)
-        assertEquals(3,module.hooks.size)
+        assertEquals(7,module.hooks.size)
         val player=NativePlayer(scene.active)
+        player.data.vid="current-video"
         val method=NativePlayer::class.java.getDeclaredMethod("onRenderStart",com.ss.ttvideoengine.TTVideoEngine::class.java)
         var originalCalls=0
         val chain=object:io.github.libxposed.api.XposedInterface.Chain {
             override val thisObject:Any=player
-            override val args=listOf<Any?>(com.ss.ttvideoengine.TTVideoEngine())
+            override val args=listOf<Any?>(player.engine)
             override fun proceed():Any? { originalCalls++;return null }
         }
         PreplayOverlayRecovery.schedule()
@@ -577,9 +668,210 @@ class PanelUiTest {
     private fun firstFrame(value:StartupScene) {
         value.module.hooks.getValue(value.callback).intercept(object:io.github.libxposed.api.XposedInterface.Chain {
             override val thisObject:Any=value.player
-            override val args=listOf<Any?>(com.ss.ttvideoengine.TTVideoEngine())
+            override val args=listOf<Any?>(value.player.engine)
             override fun proceed():Any?=null
         })
+    }
+
+    @Test fun staleEngineFrameCannotRemoveOverlayAfterPlayerReusesRenderer() {
+        val value=startupScene()
+        val old=value.player.engine
+        value.player.engine=com.ss.ttvideoengine.TTVideoEngine()
+        value.module.hooks.getValue(value.callback).intercept(object:io.github.libxposed.api.XposedInterface.Chain {
+            override val thisObject:Any=value.player
+            override val args=listOf<Any?>(old)
+            override fun proceed():Any?=kotlin.run { null }
+        })
+        assertSame(value.scene.overlay,value.scene.stale.parent)
+        firstFrame(value)
+        assertNull(value.scene.stale.parent)
+    }
+
+    @Test fun firstFrameBeforeHolderRegistrationIsNotLost() {
+        val value=startupScene()
+        val holder=Hooks.frameHolder
+        Hooks.frameHolder=null
+        firstFrame(value)
+        assertSame(value.scene.overlay,value.scene.stale.parent)
+        Hooks.frameHolder=holder
+        PreplayOverlayRecovery.schedule()
+        assertNull(value.scene.stale.parent)
+    }
+
+    @Test fun progressAfterMissedRenderCallbackRecoversOldLayer() {
+        val value=startupScene()
+        startupHook(value.module,"onPlaybackStateChanged",value.player,listOf(value.player.engine,1))
+        assertSame(value.scene.overlay,value.scene.stale.parent)
+        value.player.engine.position=120
+        value.player.engine.prepared=false
+        startupHook(value.module,"onCurrentPlaybackTimeUpdate",value.player,listOf(value.player.engine,120))
+        assertSame(value.scene.overlay,value.scene.stale.parent)
+        value.player.engine.prepared=true
+        startupHook(value.module,"onCurrentPlaybackTimeUpdate",value.player,listOf(value.player.engine,120))
+        assertNull(value.scene.stale.parent)
+        assertSame(value.scene.page,value.scene.active.parent)
+    }
+
+    @Test fun frameEvidenceCannotSurviveEngineOrMediaReuseWhileWaitingForLayout() {
+        val value=startupScene()
+        value.scene.page.translationY=720f
+        firstFrame(value)
+        assertSame(value.scene.overlay,value.scene.stale.parent)
+        value.player.engine=com.ss.ttvideoengine.TTVideoEngine()
+        value.scene.page.translationY=0f
+        (value.scene.root.context as Activity).window.decorView.viewTreeObserver.dispatchOnPreDraw()
+        assertSame(value.scene.overlay,value.scene.stale.parent)
+        firstFrame(value)
+        assertNull(value.scene.stale.parent)
+    }
+
+    @Test fun mediaKeyReuseCannotClearOverlayUsingOldFrame() {
+        val value=startupScene()
+        value.scene.page.translationY=720f
+        firstFrame(value)
+        value.player.engine.vid="different-stream"
+        value.scene.page.translationY=0f
+        (value.scene.root.context as Activity).window.decorView.viewTreeObserver.dispatchOnPreDraw()
+        assertSame(value.scene.overlay,value.scene.stale.parent)
+        firstFrame(value)
+        assertNull(value.scene.stale.parent)
+    }
+
+    @Test fun prepareStartInvalidatesPreplayFrameEvenWithSameEngineAndContent() {
+        val value=startupScene()
+        value.scene.page.translationY=720f
+        firstFrame(value)
+        startupHook(value.module,"onPrepare",value.player,listOf(value.player.engine))
+        value.scene.page.translationY=0f
+        (value.scene.root.context as Activity).window.decorView.viewTreeObserver.dispatchOnPreDraw()
+        assertSame(value.scene.overlay,value.scene.stale.parent)
+        firstFrame(value)
+        assertNull(value.scene.stale.parent)
+    }
+
+    @Test fun asynchronousOldFrameCannotAcquireNewEngineOwnership() {
+        val value=startupScene()
+        val thread=Thread {firstFrame(value)}
+        thread.start();thread.join()
+        value.player.engine=com.ss.ttvideoengine.TTVideoEngine()
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertSame(value.scene.overlay,value.scene.stale.parent)
+        firstFrame(value)
+        assertNull(value.scene.stale.parent)
+    }
+
+    @Test fun startupPauseUsesRenderedOwnerWithoutHolderCallbackMapAndSurvivesLatePrepared() {
+        val value=startupScene()
+        Hooks.gAutoPlayOff=true
+        StartupPlaybackBlock.arm()
+        val module=xyz.kejiyu.hongguo.MainHook()
+        StartupPlaybackBlock.install(module,NativePlayer::class.java.classLoader,NativePlayer::class.java.name)
+        Hooks.holderPlayers.clear()
+        val engine=value.player.engine
+        startupHook(module,"onRenderStart",value.player,listOf(engine)) {firstFrame(value);kotlin.run { null }}
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        val activity=value.scene.root.context as Activity
+        activity.window.decorView.viewTreeObserver.dispatchOnPreDraw()
+        assertEquals(2,engine.state)
+        assertNull(value.scene.stale.parent)
+        startupHook(module,"onPrepared",value.player,listOf(engine))
+        var resumed=0
+        startupHook(module,"resume",value.player,emptyList()) {resumed++;engine.play();kotlin.run { null }}
+        startupHook(module,"play",engine,emptyList()) {resumed++;engine.play();kotlin.run { null }}
+        assertEquals(0,resumed)
+        assertEquals(2,engine.state)
+    }
+
+    @Test fun playbackProgressAfterHandoffDoesNotLeavePersistentDrawListeners() {
+        val value=startupScene()
+        firstFrame(value)
+        assertNull(value.scene.stale.parent)
+        value.player.engine.position=120
+        repeat(5) {
+            startupHook(value.module,"onCurrentPlaybackTimeUpdate",value.player,listOf(value.player.engine,120))
+        }
+        val pending=ReflectionHelpers.getField<java.util.WeakHashMap<*,*>>(PreplayOverlayRecovery,"pending")
+        assertTrue(pending.isEmpty())
+    }
+
+    @Test fun startupAudioIsMutedBeforeRenderAndRestoredOnFirstNativeTap() {
+        val value=startupScene()
+        Hooks.gAutoPlayOff=true
+        StartupPlaybackBlock.arm()
+        val module=xyz.kejiyu.hongguo.MainHook()
+        StartupPlaybackBlock.install(module,NativePlayer::class.java.classLoader,NativePlayer::class.java.name)
+        val engine=value.player.engine
+        startupHook(module,"setVideoEngineCallback",engine,listOf(value.player))
+        assertTrue(engine.isMute())
+        startupHook(module,"play",engine,emptyList()) {assertTrue(engine.isMute());engine.play();}
+        assertEquals(1,engine.state)
+        startupHook(module,"onRenderStart",value.player,listOf(engine)) {firstFrame(value);}
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        val activity=value.scene.root.context as Activity
+        activity.window.decorView.viewTreeObserver.dispatchOnPreDraw()
+        assertEquals(2,engine.state)
+        assertTrue(engine.isMute())
+        assertNull(value.scene.stale.parent)
+        val location=IntArray(2)
+        value.scene.page.getLocationOnScreen(location)
+        val now=android.os.SystemClock.uptimeMillis()
+        val x=location[0]+value.scene.page.width/2f
+        val y=location[1]+value.scene.page.height/2f
+        val down=android.view.MotionEvent.obtain(now,now,android.view.MotionEvent.ACTION_DOWN,x,y,0)
+        val up=android.view.MotionEvent.obtain(now,now+40,android.view.MotionEvent.ACTION_UP,x,y,0)
+        startupHook(module,"dispatchTouchEvent",activity,listOf(down))
+        startupHook(module,"dispatchTouchEvent",activity,listOf(up)) {assertFalse(engine.isMute());}
+        down.recycle();up.recycle()
+        startupHook(module,"resume",value.player,emptyList()) {assertFalse(engine.isMute());engine.play();}
+        assertEquals(1,engine.state)
+    }
+
+    @Test fun disabledStartupFeatureDoesNotWriteMuteWhileNativeFirstFrameStillCleansOverlay() {
+        val value=startupScene()
+        Hooks.gAutoPlayOff=false
+        StartupPlaybackBlock.arm()
+        val module=xyz.kejiyu.hongguo.MainHook()
+        StartupPlaybackBlock.install(module,NativePlayer::class.java.classLoader,NativePlayer::class.java.name)
+        val engine=value.player.engine
+        val writes=engine.muteWrites
+        startupHook(module,"setVideoEngineCallback",engine,listOf(value.player))
+        startupHook(module,"play",engine,emptyList()) {engine.play();}
+        startupHook(module,"onPrepared",value.player,listOf(engine))
+        startupHook(module,"onRenderStart",value.player,listOf(engine)) {firstFrame(value);}
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        val activity=value.scene.root.context as Activity
+        activity.window.decorView.viewTreeObserver.dispatchOnPreDraw()
+        assertEquals(1,engine.state)
+        assertFalse(engine.isMute())
+        assertEquals(writes,engine.muteWrites)
+        assertNull(value.scene.stale.parent)
+    }
+
+    @Test fun disablingAfterAsyncRearmRestoresOriginalAudioDespiteLateFrameCallbacks() {
+        val value=startupScene()
+        Hooks.gAutoPlayOff=true
+        StartupPlaybackBlock.arm()
+        val module=xyz.kejiyu.hongguo.MainHook()
+        StartupPlaybackBlock.install(module,NativePlayer::class.java.classLoader,NativePlayer::class.java.name)
+        val engine=value.player.engine
+        engine.asyncMute=true
+        startupHook(module,"setVideoEngineCallback",engine,listOf(value.player))
+        engine.drainMute()
+        assertTrue(engine.isMute())
+        repeat(3){StartupPlaybackBlock.arm()}
+        engine.drainMute()
+        Hooks.gAutoPlayOff=false
+        StartupPlaybackBlock.arm()
+        engine.drainMute()
+        assertFalse(engine.isMute())
+        val writes=engine.muteWrites
+        startupHook(module,"onPrepared",value.player,listOf(engine))
+        startupHook(module,"onRenderStart",value.player,listOf(engine)) {firstFrame(value);}
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        engine.drainMute()
+        assertFalse(engine.isMute())
+        assertEquals(writes,engine.muteWrites)
+        assertNull(value.scene.stale.parent)
     }
 
     @Test fun startupCleanupIsSynchronousAfterRealFrameRatherThanDelayed160ms() {
@@ -645,6 +937,117 @@ class PanelUiTest {
         assertSame(value.scene.overlay,value.scene.stale.parent)
         PreplayOverlayRecovery.onUiStopped()
         assertTrue(pending.isEmpty())
+    }
+
+    private fun startupHook(module:xyz.kejiyu.hongguo.MainHook,name:String,owner:Any,args:List<Any?>,action:()->Any?={kotlin.run { null }}) {
+        val method=module.hooks.keys.single {it.name==name}
+        module.hooks.getValue(method).intercept(object:io.github.libxposed.api.XposedInterface.Chain {
+            override val thisObject:Any=owner
+            override val args=args
+            override fun proceed():Any?=action()
+        })
+    }
+
+    @Test fun startupPauseAndPreplayHandoffRunAfterFrameNotBeforePreparation() {
+        val value=startupScene()
+        Hooks.gAutoPlayOff=true
+        StartupPlaybackBlock.arm()
+        val module=xyz.kejiyu.hongguo.MainHook()
+        StartupPlaybackBlock.install(module,NativePlayer::class.java.classLoader,NativePlayer::class.java.name)
+        Hooks.holderPlayers[Hooks.frameHolder!!]=java.lang.ref.WeakReference(value.player)
+        val engine=value.player.engine
+        startupHook(module,"setVideoEngineCallback",engine,listOf(value.player))
+        startupHook(module,"play",engine,emptyList()) {engine.play();kotlin.run { null }}
+        startupHook(module,"onPrepared",value.player,listOf(engine))
+        assertEquals(0,engine.pauseCalls)
+        assertSame(value.scene.overlay,value.scene.stale.parent)
+        startupHook(module,"onRenderStart",value.player,listOf(engine)) {firstFrame(value);kotlin.run { null }}
+        assertEquals(0,engine.pauseCalls)
+        assertNull(value.scene.stale.parent)
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        (value.scene.root.context as Activity).window.decorView.viewTreeObserver.dispatchOnPreDraw()
+        assertEquals(1,engine.pauseCalls)
+        assertEquals(2,engine.state)
+        assertSame(value.scene.page,value.scene.active.parent)
+        StartupPlaybackBlock.onUiStopped()
+        Hooks.gAutoPlayOff=false
+        Hooks.holderPlayers.clear()
+    }
+
+    @Test fun firstTapReleasesDuringLoadingAndLateFrameCannotRepause() {
+        val value=startupScene()
+        Hooks.gAutoPlayOff=true
+        StartupPlaybackBlock.arm()
+        val module=xyz.kejiyu.hongguo.MainHook()
+        StartupPlaybackBlock.install(module,NativePlayer::class.java.classLoader,NativePlayer::class.java.name)
+        val engine=value.player.engine
+        startupHook(module,"setVideoEngineCallback",engine,listOf(value.player))
+        startupHook(module,"onPrepared",value.player,listOf(engine))
+        val activity=value.scene.root.context as Activity
+        val page=value.scene.page
+        val location=IntArray(2)
+        page.getLocationOnScreen(location)
+        val now=android.os.SystemClock.uptimeMillis()
+        val x=location[0]+page.width/2f
+        val y=location[1]+page.height/2f
+        val down=android.view.MotionEvent.obtain(now,now,android.view.MotionEvent.ACTION_DOWN,x,y,0)
+        val up=android.view.MotionEvent.obtain(now,now+50,android.view.MotionEvent.ACTION_UP,x,y,0)
+        var originals=0
+        startupHook(module,"dispatchTouchEvent",activity,listOf(down)) {originals++;kotlin.run { null }}
+        startupHook(module,"dispatchTouchEvent",activity,listOf(up)) {originals++;assertFalse(StartupPlaybackBlock.holding());kotlin.run { null }}
+        down.recycle();up.recycle()
+        assertEquals(2,originals)
+        startupHook(module,"onRenderStart",value.player,listOf(engine)) {firstFrame(value);kotlin.run { null }}
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        activity.window.decorView.viewTreeObserver.dispatchOnPreDraw()
+        assertEquals(0,engine.pauseCalls)
+        assertNull(value.scene.stale.parent)
+        StartupPlaybackBlock.onUiStopped()
+        Hooks.gAutoPlayOff=false
+        Hooks.holderPlayers.clear()
+    }
+
+    @Test fun startupHoldRejectsNativeAutoplayUntilFirstRealTap() {
+        val value=startupScene()
+        Hooks.gAutoPlayOff=true
+        StartupPlaybackBlock.arm()
+        val module=xyz.kejiyu.hongguo.MainHook()
+        StartupPlaybackBlock.install(module,NativePlayer::class.java.classLoader,NativePlayer::class.java.name)
+        Hooks.holderPlayers[Hooks.frameHolder!!]=java.lang.ref.WeakReference(value.player)
+        val engine=value.player.engine
+        startupHook(module,"setVideoEngineCallback",engine,listOf(value.player))
+        startupHook(module,"onRenderStart",value.player,listOf(engine)) {firstFrame(value);kotlin.run { null }}
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        val activity=value.scene.root.context as Activity
+        activity.window.decorView.viewTreeObserver.dispatchOnPreDraw()
+        assertEquals(2,engine.state)
+        var calls=0
+        repeat(4) {
+            startupHook(module,"resume",value.player,emptyList()) {calls++;engine.play();kotlin.run { null }}
+            startupHook(module,"play",engine,emptyList()) {calls++;engine.play();kotlin.run { null }}
+        }
+        assertEquals(0,calls)
+        assertEquals(2,engine.state)
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
+        startupHook(module,"play",engine,emptyList()) {calls++;engine.play();kotlin.run { null }}
+        assertEquals(0,calls)
+        assertEquals(2,engine.state)
+        val location=IntArray(2)
+        value.scene.page.getLocationOnScreen(location)
+        val now=android.os.SystemClock.uptimeMillis()
+        val x=location[0]+value.scene.page.width/2f
+        val y=location[1]+value.scene.page.height/2f
+        val down=android.view.MotionEvent.obtain(now,now,android.view.MotionEvent.ACTION_DOWN,x,y,0)
+        val up=android.view.MotionEvent.obtain(now,now+40,android.view.MotionEvent.ACTION_UP,x,y,0)
+        startupHook(module,"dispatchTouchEvent",activity,listOf(down))
+        startupHook(module,"dispatchTouchEvent",activity,listOf(up))
+        down.recycle();up.recycle()
+        startupHook(module,"resume",value.player,emptyList()) {calls++;engine.play();kotlin.run { null }}
+        assertEquals(1,calls)
+        assertEquals(1,engine.state)
+        StartupPlaybackBlock.onUiStopped()
+        Hooks.gAutoPlayOff=false
+        Hooks.holderPlayers.clear()
     }
 
 }

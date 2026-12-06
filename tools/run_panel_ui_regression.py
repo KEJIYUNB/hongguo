@@ -1,4 +1,5 @@
 import argparse
+import importlib.util
 import os
 from pathlib import Path
 import subprocess
@@ -10,10 +11,63 @@ def main():
     parser = argparse.ArgumentParser(description='Robolectric 检查真实面板组件和频道编辑器，不安装 APK')
     parser.add_argument('--gradle-cache', type=Path, required=True)
     parser.add_argument('--repository', default='https://maven.aliyun.com/repository/public')
+    parser.add_argument('--minified', action='store_true')
+    parser.add_argument('--test-class', action='append', default=[])
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     source = root / 'app/src/main/kotlin/xyz/kejiyu/hongguo'
     hooks = (source / 'hooks/Hooks.kt').read_text()
+    spec = importlib.util.spec_from_file_location('viewport_source_reader', root / 'tools/run_home_channel_regression.py')
+    source_reader = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(source_reader)
+    entry = (source / 'MainHook.kt').read_text()
+    install = entry[entry.index('    override fun onPackageReady('):entry.index('    override fun onSystemServerStarting(')]
+    assert install.index('AutoClose.install(this, pkg, proc)') < install.index('Hooks.installBusinessHooks(')
+    prefs = hooks[hooks.index('    internal fun initPrefs('):hooks.index('    internal fun opacityHideEnabled(')]
+    assert prefs.index('AutoCloseStore.load(gPrefs!!)') < prefs.index('gMasterOn =') < prefs.index('AutoClose.bind(ctx)')
+    panel = hooks[hooks.index('    internal fun showPanel('):hooks.index('    internal fun openPanel(')]
+    assert panel.index('AutoClose.bind(act)') < panel.index('val p = panelPalette(act)')
+    assert 'AutoClose.status(timed)' in panel
+    startup = hooks[hooks.index('    internal fun scheduleStartupUiApply('):hooks.index('    internal fun initPrefs(')]
+    assert 'AutoClose.bind(activity)' in startup
+    master = hooks[hooks.index('    internal fun setMasterEnabled('):hooks.index('    internal fun doToggle(')]
+    assert master.index('gMasterOn = enabled') < master.index('AutoClose.refresh()')
+    print('PASS 7 automatic-close entry/prefs/startup/panel/master wiring checks')
+    assert install.index('StartupHistory.install(this, param.classLoader, pkg)') < install.index('Hooks.installBusinessHooks(')
+    assert 'StartupHistory.enabled = gPrefs!!.getBoolean(StartupHistory.PREF, false)' in prefs
+    assert 'AUTO_PLAY_OFF_PREF, onRowAction = { StartupPlaybackEditor.show(act, p) }' in panel
+    assert 'HostCrashReporter.install(this, currentProcessName.substringBefore' in entry
+    assert install.index('StartupManualPlayback.install(') < install.index('Hooks.installBusinessHooks(')
+    print('PASS crash capture and manual playback early-install wiring checks')
+    experimental = panel[panel.index('addSection("实验性功能")'):panel.index('"重新查询适配"')]
+    assert 'CrashTest.row(act, p)' in experimental
+    assert 'owner?.addSetting(row, toggle)' in experimental
+    crash_test = (source / 'hooks/CrashTest.kt').read_text()
+    assert 'SharedPreferences' not in crash_test and 'savePref(' not in crash_test
+    assert 'HostCrashStore.save' not in crash_test and 'HostCrashReporter.capture' not in crash_test
+    assert 'CrashTest.' not in entry
+    print('PASS 5 one-shot crash UI/no-persistence/no-startup/no-direct-save wiring checks')
+    print('PASS 3 startup-history early-install/persisted-setting/editor wiring checks')
+    fragment_tracker = hooks[hooks.index('        val className =\n            "com.dragon.read.component.shortvideo.impl.v2.ShortSeriesSingleFragment"', hooks.index('internal fun Hooks.installWindowBusinessHooks')):]
+    assert 'refreshLayout = methodName == "onConfigurationChanged"' in fragment_tracker
+    refresh = hooks[hooks.index('    internal fun refreshOneShortVideoHolder('):hooks.index('    internal fun applyWindowedTop(')]
+    assert 'getMethod(gNames.shortLayoutResetMethod)' not in refresh
+    assert 'val holders = LinkedHashSet<Any>()' in refresh
+    print('PASS series-entry avoids forced configuration/reset and deduplicates current-window holders')
+    assert 'HistoryEditLayout.install(module, classLoader)' in hooks
+    assert 'HistoryEditLayout.stop()' in hooks[hooks.index('    internal fun restoreMasterDisabledUi('):hooks.index('    internal fun setMasterEnabled(')]
+    history_gap = (source / 'hooks/HistoryEditLayout.kt').read_text()
+    assert 'SharedPreferences' not in history_gap and 'deleteSelected' not in history_gap and 'performClick' not in history_gap
+    print('PASS history-gap installer/master-cleanup/no-preferences/no-delete wiring')
+    assert 'StatusScreenRules.install(module, classLoader)' in hooks
+    assert 'StatusScreenPolicy.load(gPrefs!!)' in prefs
+    status_decision = hooks[hooks.index('    internal fun shouldHideStatusBar('):hooks.index('    internal fun applyStatusBarPolicy(')]
+    assert status_decision.index('StatusScreenRules.keepVisible(act)') < status_decision.index('FullscreenStatusPolicy.shouldHide(')
+    show = hooks[hooks.index('    internal fun showStatusBar('):hooks.index('    internal fun applyNavigationBarPolicy(')]
+    assert 'forceVisible = keepVisible || paused' in show
+    assert 'transparentOverlay = paused && !keepVisible && isFullscreenPlaybackActivity(act, landscapeOnly = true)' in show
+    assert 'StatusScreenEditor.populate(act, sheet, p)' in hooks
+    print('PASS status-screen prefs/install/priority/window-show/editor wiring')
     cache = args.gradle_cache / 'caches/modules-2/files-2.1'
 
     def jar(group, artifact, version):
@@ -43,7 +97,8 @@ tasks.register('testClasspath') {
     doLast { file('classpath.txt').text = configurations.testRuntimeClasspath.asPath }
 }
 """ % repository)
-        env = dict(os.environ, GRADLE_USER_HOME=str(args.gradle_cache))
+        env = dict(os.environ, GRADLE_USER_HOME=str(args.gradle_cache), JAVA_HOME=os.environ.get('JAVA_HOME', '/usr/lib/jvm/java-17-openjdk-arm64'), PATH=os.environ.get('PATH', ''))
+        env['PATH'] = str(Path(env['JAVA_HOME']) / 'bin') + ':' + env['PATH']
         subprocess.run(['sh', str(root / 'gradlew'), '-p', str(work), 'testClasspath', '--no-daemon'],
                        env=env, check=True)
         palette = hooks[hooks.index('internal data class PanelPalette('):hooks.index('internal data class NativeSettingsSpec(')]
@@ -71,23 +126,74 @@ import xyz.kejiyu.hongguo.SmoothDialog
 import xyz.kejiyu.hongguo.LogUtil
 """ + palette + """
 internal data class SavedViewState(var visibility:Int,val alpha:Float)
-internal data class CommentVideoIdentity(val seriesId:String,val vid:String,val postId:String)
 internal class FrameHolder(val root:View,var identity:CommentVideoIdentity)
 object Hooks {
 var gPkg="com.phoenix.read"
 var gTargetVersionCode=74767L
+internal data class Names(val holderBaseS1:String)
+internal val gNames=Names("fixture.HolderBase")
 var gMasterOn=true
+var gAutoPlayOff=false
+var gDoubleTapCommentOn=false
+var gDoubleTapFullscreenOn=false
+val DOUBLE_TAP_FULLSCREEN_PREF="double_tap_comment_fullscreen"
+var gRightControlGesture=false
+var gCommentDialogClosedAt=0L
+var gLastDoubleTapCommentAt=0L
+var gSuppressDoubleTapLikeUntil=0L
+var gResidualTapPauseMuteUntil=0L
+val gCommentOpenInFlight=java.util.concurrent.atomic.AtomicBoolean(false)
+""" + hooks[hooks.index('    internal fun doubleTapCommentEnabledForCurrentPage()'):hooks.index('    internal fun suppressConfirmedDoubleTapLike()')] + """
+fun refreshCommentDialogState() {}
+fun syncCommentDialogState(helper:Any) {
+ gCommentDialogShowing=helper.javaClass.getMethod("isCommentDialogShowing").invoke(helper)==true
+}
+var gLastManualTapAt=0L
+var gLastManualTapX=0f
+var gLastManualTapY=0f
+fun playbackControlGuardEnabled()=gMasterOn&&gDoubleTapCommentOn
+fun findFieldValue(owner:Any,name:String):Any?=runCatching {
+ generateSequence(owner.javaClass){it.superclass}.mapNotNull {runCatching{it.getDeclaredField(name).apply{isAccessible=true}}.getOrNull()}.first().get(owner)
+}.getOrNull()
+fun isPlaybackControlGesture(event:android.view.MotionEvent)=false
+fun recordPlaybackControlTouch(activity:Activity,event:android.view.MotionEvent) {}
+fun isCommentDialogCloseGraceActive()=false
+fun rightViewAgencySnapshot():List<Any> = emptyList()
+fun isAgencyInCurrentActivityWindow(value:Any)=false
+fun isRightViewAgencyVisible(value:Any)=false
+fun openCurrentCommentFromDoubleTap()=FullscreenComment.open()
+val holderPlayers=java.util.Collections.synchronizedMap(java.util.WeakHashMap<Any,java.lang.ref.WeakReference<Any>>())
+val knownRight=ArrayList<View>()
+fun isRightControlTouch(event:android.view.MotionEvent)=knownRight.any {view->val rect=android.graphics.Rect();view.getGlobalVisibleRect(rect)&&rect.contains(event.rawX.toInt(),event.rawY.toInt())}
+var gStatusOn=true
+var gStatusPauseShowOn=false
+var gStatusContrastOn=false
+var gVideoPaused=false
+fun isWindowedMode(activity:Activity?)=activity?.isInMultiWindowMode==true || activity?.isInPictureInPictureMode==true
+val STATUS_PAUSE_SHOW_PREF="status_bar_show_on_pause"
 var gUiActive=true
 var gCommentDialogShowing=false
 var gCurrentActivity:Activity?=kotlin.run { null }
 internal var frameHolder:FrameHolder?=kotlin.run { null }
 fun currentCommentHolder():Any?=frameHolder
-fun shortVideoHolderSnapshot():List<Pair<Any,Int>> = frameHolder?.let {listOf(it to 1)}?:emptyList()
-fun shortVideoHolderRoot(holder:Any):View?=(holder as? FrameHolder)?.root
+fun currentShortVideoHolder():Pair<Any,Int>?=frameHolder?.let {it to 2}
+val topNames=java.util.WeakHashMap<View,String>()
+fun shortVideoHolderSnapshot():List<Pair<Any,Int>> = windowHolders.map {it to 1} + (frameHolder?.let {listOf(it to 1)}?:emptyList())
+fun shortVideoHolderRoot(holder:Any):View?=(holder as? FrameHolder)?.root ?: runCatching {
+    holder.javaClass.getMethod("getRootView").invoke(holder) as? View
+}.getOrNull()
 internal fun commentVideoIdentity(holder:Any):CommentVideoIdentity?=(holder as? FrameHolder)?.identity
-fun viewEntryName(view:View)="native_preplay_container"
-fun <T> internalViewMutation(block:()->T):T=block()
+fun viewEntryName(view:View)=topNames[view]?:"native_preplay_container"
+inline fun <T> internalViewMutation(block:()->T):T=block()
 internal val gSavedViewStates=java.util.WeakHashMap<View,SavedViewState>()
+internal data class PauseSnapshot(val nativeVisibility:Int)
+internal val gPauseForcedStates=java.util.WeakHashMap<View,PauseSnapshot>()
+var gBottomTabsOn=false
+fun isCnPlayerLayout()=gPkg=="com.phoenix.read"
+fun reflectIntField(owner:Any?,name:String):Int?=runCatching{owner?.javaClass?.getField(name)?.getInt(owner)}.getOrNull()
+fun setReflectIntField(owner:Any?,name:String,value:Int):Boolean=runCatching{owner?.javaClass?.getField(name)?.setInt(owner,value);true}.getOrDefault(false)
+internal fun opacityEnabled(control:OpacityControl)=false
+
 var gIsNight=false
 fun safeRgb(r:Int,g:Int,b:Int)=Color.rgb(r,g,b)
 fun safeArgb(a:Int,r:Int,g:Int,b:Int)=Color.argb(a,r,g,b)
@@ -103,9 +209,42 @@ var gPrefs:android.content.SharedPreferences?=kotlin.run { null }
 val HOME_CHANNEL_BLOCKED_PREF="home_channels_blocked_v2"
 val HOME_CHANNEL_MODE_PREF="home_channels_individual"
 fun savePref(key:String,value:Boolean) { gPrefs?.edit()?.putBoolean(key,value)?.apply() }
+fun initPrefs(context:Context) {
+ if(gPrefs==kotlin.run { null }) {
+  gPrefs=context.getSharedPreferences("kejiyu",0)
+  gMasterOn=gPrefs!!.getBoolean("master_on",false)
+  gAutoPlayOff=gPrefs!!.getBoolean("auto_play_off",false)
+  StartupHistory.enabled=gPrefs!!.getBoolean(StartupHistory.PREF,false)
+ }
+}
+
+fun refreshVideoPauseState(reason:String) {pauseReconciliations++}
+var statusApplications=0
+var navigationApplications=0
+var pauseReconciliations=0
+var layoutScans=0
+var gRestoreControlsOnPause=true
+var gLastWindowedMode:Boolean?=false
+val mainHandler=android.os.Handler(android.os.Looper.getMainLooper())
+internal data class WindowNames(val shortConfigMethod:String="configure",val seriesPagerGetter:String="pager",val seriesHolderGetter:String="holder",val seriesLayoutFields:List<String> = emptyList())
+internal val windowNames=WindowNames()
+internal val windowHolders=ArrayList<Any>()
+internal val windowFragments=ArrayList<Any>()
+fun shortSeriesFragmentSnapshot():List<Any> = windowFragments.toList()
+fun activityFromFragment(fragment:Any?):Activity?=fragment?.javaClass?.getMethod("getActivity")?.invoke(fragment) as? Activity
+fun isShortVideoHolderVisible(holder:Any)=shortVideoHolderRoot(holder)?.isShown==true
+fun isInsideCurrentActivityDecor(view:View?)=view?.rootView===gCurrentActivity?.window?.decorView
+fun registerShortVideoHolder(holder:Any) {if(holder !in windowHolders) windowHolders.add(holder)}
+fun applyStatusBarPolicy(activity:Activity?) {statusApplications++}
+fun applyNavigationBarPolicy(activity:Activity?) {navigationApplications++}
+fun refreshVideoPauseState(reason:String,fallback:Boolean?=false) {pauseReconciliations++}
+fun scanAllWindows() {layoutScans++}
 fun scanTreeHomeCompact(view:View) {}
 fun applyToCurrent() {}
 """ + theme + editor + render_safety + """
+}
+internal object ProfileInspector {
+fun fields(type:Class<*>):List<java.lang.reflect.Field> = generateSequence(type) {it.superclass}.flatMap {it.declaredFields.asSequence()}.toList()
 }
 internal data class HomeChannel(val key:String,val title:String)
 internal data class BottomTab(val key:String,val title:String)
@@ -121,9 +260,142 @@ fun choices()=listOf(HomeChannel("id:1","社区"),HomeChannel("id:2","找剧"))
 }
 internal object HomeChannelPolicy { fun encode(keys:Set<String>)=keys.sorted().joinToString(",") }
 """
+        global_start = hooks.index('    try {\n        val activityClass = Class.forName("android.app.Activity", false, classLoader)\n        val dispatchMethod = activityClass.getDeclaredMethod("dispatchTouchEvent", MotionEvent::class.java)')
+        global_end = hooks.index('    if (gNames.doubleTapLikeView.isNotBlank())', global_start)
+        gesture = """package xyz.kejiyu.hongguo.hooks
+import android.app.Activity
+import android.os.Looper
+import android.view.MotionEvent
+import io.github.libxposed.api.XposedInterface
+import io.github.libxposed.api.XposedInterface.Hooker
+import xyz.kejiyu.hongguo.MainHook
+import xyz.kejiyu.hongguo.LogUtil
+import xyz.kejiyu.hongguo.hooks.Hooks.*
+internal fun installTestGesture(module:MainHook,classLoader:ClassLoader) {
+ var fullTapTarget:FullscreenComment.Target?=kotlin.run { null }
+ val doubleTapHookCount=intArrayOf(1)
+ val controlGestureTypes=emptyList<Class<*>>()
+""" + hooks[global_start:global_end] + "\n}\n"
+        gesture = gesture.replace('import xyz.kejiyu.hongguo.hooks.Hooks.*\n', '')
+        names = ['gMasterOn','gDoubleTapCommentOn','gRightControlGesture','gCommentDialogShowing','gCurrentActivity',
+                 'gPkg','gLastManualTapAt','gLastManualTapX','gLastManualTapY','gSuppressDoubleTapLikeUntil',
+                 'gLastDoubleTapCommentAt','playbackControlGuardEnabled','findFieldValue','isPlaybackControlGesture',
+                 'recordPlaybackControlTouch','doubleTapCommentEnabledForCurrentPage','refreshCommentDialogState',
+                 'isRightControlTouch','isCommentDialogCloseGraceActive','currentCommentHolder','rightViewAgencySnapshot',
+                 'isAgencyInCurrentActivityWindow','isRightViewAgencyVisible','openCurrentCommentFromDoubleTap']
+        import re
+        for name in names:
+            gesture = re.sub(r'\b' + name + r'\b', 'Hooks.' + name, gesture)
+        (work / 'FullscreenGesture.kt').write_text(gesture)
+        window_start = hooks.index('    internal fun refreshOneShortVideoHolder(')
+        window_refresh = hooks[window_start:hooks.index('    internal fun applyWindowedTop(', window_start)]
+        mode_start = hooks.index('    internal fun reapplyAfterWindowModeChange(')
+        window_refresh += hooks[mode_start:hooks.index('    internal fun applyCleanTop(', mode_start)]
+        window_refresh = window_refresh.replace('gNames.', 'windowNames.')
+        bridge = bridge.replace('fun scanTreeHomeCompact(view:View) {}', window_refresh + '\nfun scanTreeHomeCompact(view:View) {}')
+        reserve_start = hooks.index('    private data class HomeReserve(')
+        reserve_end = hooks.index('    private fun cnPlayingGap(', reserve_start)
+        reserve_source = hooks[reserve_start:reserve_end]
+        reserve_source = reserve_source.replace('    private ', '    internal ')
+        reserve_source += source_reader.method(hooks.replace('    private fun ', '    internal fun '), 'shouldReleaseHomeTabReserve')
+        reserve_source += source_reader.method(hooks.replace('    private fun ', '    internal fun '), 'applyHomeTabReserve')
+        bridge = bridge.replace('fun scanTreeHomeCompact(view:View) {}', reserve_source + """
+fun syncHomeTabReserve(view:View) {}
+fun updateHomeTabReserves(view:View?) {}
+var reserveGapForTest=0
+fun cnPlayingGap(pager:View,tab:View?,native:Int)=reserveGapForTest
+fun reserveForTest(pager:View,tab:View) {applyHomeTabReserve(pager,shouldReleaseHomeTabReserve(tab),kotlin.run { null },tab)}
+fun restoreReserveForTest(pager:View) {applyHomeTabReserve(pager,false,kotlin.run { null })}
+fun clearReserveForTest() {homeTabReserves.clear();homeControlInsets.clear()}
+fun forgetHomeControl(view:View) {}
+fun scanTreeHomeCompact(view:View) {}
+""")
+        status_rules = source_reader.method(hooks, 'shouldShowStatusBarOnPause') + source_reader.method(hooks, 'shouldHideStatusBar') + source_reader.method(hooks, 'showStatusBar')
+        bridge = bridge.replace('fun scanTreeHomeCompact(view:View) {}', status_rules + """
+fun isCnProfile()=gPkg=="com.phoenix.read"
+fun updateSeriesMallTopMargin(activity:Activity,hidden:Boolean) {}
+fun isFullscreenPlaybackActivity(activity:Activity?,landscapeOnly:Boolean=false):Boolean {
+ val owner=activity ?: return false
+ if(isWindowedMode(owner)) return false
+ val known=FullscreenStatusPolicy.knownPlaybackActivity(owner.javaClass.name)
+ if(known && !landscapeOnly) return true
+ val decor=owner.window.decorView
+ val landscape=owner.resources.configuration.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE || decor.width>decor.height
+ return landscape && (known || frameHolder?.root?.rootView===decor)
+}
+fun scanTreeHomeCompact(view:View) {}
+""")
         (work / 'Hooks.kt').write_text(bridge)
+        (work / 'ReserveRootFixture.kt').write_text("""package com.dragon.read.component.shortvideo.impl.shortserieslayer.progressbarlayer
+class ExpandSeekBarDragFrameLayout(context:android.content.Context):android.widget.FrameLayout(context)
+""")
+        (work / 'ReserveGestureFixture.kt').write_text("""package com.dragon.read.component.shortvideo.impl.shortserieslayer.speed
+class VideoGestureDetectLayout(context:android.content.Context):android.widget.FrameLayout(context)
+""")
+        (work / 'StatusScreenTabFixture.kt').write_text("""package com.dragon.read.rpc.model
+enum class BottomTabBarItemType {VideoSeriesFeedTab,BookStore,ShopMall,LuckyBenefit,MyProfile}
+""")
+        (work / 'StatusScreenFragmentFixture.kt').write_text("""package com.dragon.read.base
+open class AbsFragment(val activity:android.app.Activity,val root:android.view.View) {
+ var pageVisible=true
+ val manager=StatusManager()
+ fun getView():android.view.View=root
+ fun getTitle():String=javaClass.simpleName
+ fun isPageVisible()=pageVisible
+ fun isHidden()=false
+ fun isAdded()=true
+ fun getUserVisibleHint()=true
+ fun getChildFragmentManager()=manager
+ fun dispatchVisibilityInternal(visible:Boolean) {pageVisible=visible}
+ fun onDestroyView() {}
+}
+class StatusManager {val fragments=ArrayList<Any>();fun getFragments():List<Any> = fragments.toList()}
+""")
+        (work / 'StatusScreenMainFixture.kt').write_text("""package com.dragon.read.pages.main
+import com.dragon.read.rpc.model.BottomTabBarItemType
+class MainFragmentActivity:android.app.Activity() {
+ @JvmField var d=BottomTabBarItemType.VideoSeriesFeedTab
+ @JvmField var c=BottomTabBarItemType.VideoSeriesFeedTab
+ var selected:com.dragon.read.base.AbsFragment?=kotlin.run { null }
+ fun w1():com.dragon.read.base.AbsFragment?=selected
+ fun G1():com.dragon.read.base.AbsFragment?=selected
+ fun switched(old:BottomTabBarItemType,next:BottomTabBarItemType,reason:String) {d=next;c=next}
+}
+""")
+        (work / 'StatusScreenPlayerFixture.kt').write_text("""package com.dragon.read.component.shortvideo.impl
+class ShortSeriesActivity:android.app.Activity()
+""")
+        (work / 'StatusScreenSettingsFixture.kt').write_text("""package com.dragon.read.component.biz.impl.mine.settings
+class KmpRootSettingsActivity:android.app.Activity()
+""")
+        (work / 'HistoryGapMainFixture.kt').write_text("""package com.dragon.read.component.biz.impl.mine.widget
+class HongguoMineMainLayout(context:android.content.Context):android.widget.FrameLayout(context)
+""")
+        (work / 'HistoryGapFrameFixture.kt').write_text("""package com.dragon.read.widget
+class BottomTabFrameLayout(context:android.content.Context):android.widget.FrameLayout(context)
+""")
+        (work / 'HistoryGapContainerFixture.kt').write_text("""package com.dragon.read.compose
+class TreeLifecycleComposeContainer(context:android.content.Context):android.widget.FrameLayout(context)
+""")
+        (work / 'HistoryGapFragmentFixture.kt').write_text("""package com.dragon.read.component.biz.impl.bookshelf.minetab
+class BookshelfHistoryMineTabKMPFragment(@JvmField var content:android.view.View) {
+ @JvmField var title:com.dragon.read.compose.TreeLifecycleComposeContainer?=kotlin.run { null }
+ @JvmField var bottom:com.dragon.read.compose.TreeLifecycleComposeContainer?=kotlin.run { null }
+ fun getView():android.view.View=content
+ fun onDestroyView() {}
+ fun onInvisible() {}
+ fun onDetach() {}
+ class `observeEditState$1$a`(@JvmField val a:BookshelfHistoryMineTabKMPFragment) {
+  fun emit(value:Any, continuation:kotlin.coroutines.Continuation<Any?>?):Any?=value
+ }
+}
+""")
+        (work / 'NativeTitleFixture.kt').write_text("""package com.dragon.read.component.seriessdk.ui.titlebar
+open class CommonTitleBar(context:android.content.Context):android.widget.FrameLayout(context)
+""")
         (work / 'LogUtil.kt').write_text('''package xyz.kejiyu.hongguo
 object LogUtil {
+fun debug(text:String) {}
     fun error(message:String,error:Throwable) { throw AssertionError(message,error) }
     fun warn(message:String) {}
     fun info(message:String) {}
@@ -139,15 +411,35 @@ interface XposedInterface {
         val args:List<Any?>
         fun getArg(index:Int):Any?=args[index]
         fun proceed():Any?
+        fun proceed(args:Array<Any?>):Any?=proceed()
     }
 }
 """)
+        (work / 'BuildConfig.kt').write_text('''package xyz.kejiyu.hongguo
+object BuildConfig {const val VERSION_NAME="1.0.8";const val VERSION_CODE=20261206}
+''')
+        (work / 'LaunchArgs.kt').write_text('''package com.dragon.read.component.shortvideo.api.model
+class PageRecorder {val values=HashMap<String,java.io.Serializable>();fun getParam(name:String):java.io.Serializable?=values[name]}
+class ShortSeriesLaunchArgs {
+ @JvmField var context:android.content.Context?=kotlin.run { null }
+ @JvmField var seriesId="series"
+ @JvmField var isAutoEnter=false
+ @JvmField var pageRecorder:PageRecorder?=PageRecorder()
+}
+''')
+        (work / 'LaunchService.kt').write_text('''package com.dragon.read.component.shortvideo.impl
+class NsShortVideoImpl {fun openShortSeriesActivity(args:com.dragon.read.component.shortvideo.api.model.ShortSeriesLaunchArgs) {}}
+''')
         (work / 'MainHook.kt').write_text("""package xyz.kejiyu.hongguo
 import java.lang.reflect.Method
 import io.github.libxposed.api.XposedInterface
 class MainHook {
     val hooks=LinkedHashMap<Method,XposedInterface.Hooker>()
-    fun hook(method:Method)=Builder(method)
+    val rejected=HashSet<String>()
+    fun hook(method:Method):Builder {
+        if(method.name in rejected)throw IllegalStateException("simulated registration failure")
+        return Builder(method)
+    }
     inner class Builder(val method:Method) {
         fun setId(value:String)=this
         fun setExceptionMode(value:XposedInterface.ExceptionMode)=this
@@ -165,9 +457,306 @@ open class NsShortVideoApi {
     }
 }
 """)
-        (work / 'TTVideoEngine.kt').write_text("""package com.ss.ttvideoengine
-class TTVideoEngine
+        (work / 'HistoryFixture.kt').write_text("""package com.dragon.read.component.shortvideo.impl.videorecod
+interface HistoryProvider { fun getVideoData():com.dragon.read.component.shortvideo.data.saas.video.SaasVideoData }
+interface HistoryInput {fun getDataProvider():HistoryProvider}
+class RecordDataManager {
+ @JvmField var playWrites=0
+ @JvmField var pauseWrites=0
+ @JvmField val existing=ArrayList<String>()
+ fun insertVideoRecordOnPlay(input:HistoryInput,a:Boolean,b:Boolean) {playWrites++}
+ fun insertVideoRecordOnPause(input:HistoryInput) {pauseWrites++}
+}
 """)
+        (work / 'SaasVideoData.kt').write_text('''package com.dragon.read.component.shortvideo.data.saas.video
+class SaasVideoData(@JvmField var seriesId:String="series",@JvmField var vid:String="startup-current",@JvmField var postId:String="")
+''')
+        (work / 'TTVideoEngine.kt').write_text("""package com.ss.ttvideoengine
+interface VideoEngineCallback
+class TTVideoEngine {
+@JvmField var state=1
+@JvmField var vid="v02-stream-startup"
+@JvmField var pauseCalls=0
+@JvmField var muted=false
+@JvmField var muteWrites=0
+@JvmField var asyncMute=false
+private val muteQueue=java.util.ArrayDeque<Boolean>()
+fun isMute():Boolean=muted
+fun setIsMute(value:Boolean){muteWrites++;if(asyncMute)muteQueue.addLast(value) else muted=value}
+fun drainMute(){while(muteQueue.isNotEmpty())muted=muteQueue.removeFirst()}
+@JvmField var prepared=true
+@JvmField var position=0
+fun isPrepared():Boolean=prepared
+fun getCurrentPlaybackTime():Int=position
+fun play(){state=1}
+fun pause(){state=2;pauseCalls++}
+fun getPlaybackState():Int=state
+fun getVideoID():String=vid
+fun getCurrentPlayPath():String=""
+fun setVideoEngineCallback(callback:VideoEngineCallback?){}
+}
+""")
+        (work / 'SolidRoundFixture.kt').write_text("""package com.dragon.read.component.shortvideo.impl.v2.view.holder
+class RoundFrameLayout(ctx:android.content.Context):android.widget.FrameLayout(ctx) {
+ public override fun onAttachedToWindow(){super.onAttachedToWindow()}
+ public override fun onLayout(changed:Boolean,l:Int,t:Int,r:Int,b:Int){super.onLayout(changed,l,t,r,b)}
+}
+""")
+        (work / 'SolidHolderFixture.kt').write_text("""package fixture
+open class HolderBase(@JvmField val itemView:android.view.View) {
+ fun bind(data:com.dragon.read.component.shortvideo.data.saas.video.SaasVideoData){}
+}
+""")
+        for name, text in {
+            'FullscreenNative.kt': """package com.dragon.read.component.shortvideo.impl.fullscreen
+class ShortSeriesLandActivity:android.app.Activity() {override fun getPackageName()="com.phoenix.read"}
+class h {
+ @JvmField var a=false
+ companion object {@JvmField val state=h()}
+}
+class `h$a` {companion object {@JvmStatic fun a()=h.state}}
+class i(root:android.view.View):gd5.a(root) {
+ @JvmField var blocked=false
+ @JvmField var resizePrepared=false
+ @JvmField val resizeEvents=java.util.ArrayList<String>()
+ fun Pg(info:com.dragon.read.widget.dialog.AdaptedToDialogInfo){resizePrepared=true;resizeEvents.add("prepare")}
+ fun B0(show:Boolean){resizeEvents.add("show")}
+ fun L6(progress:Float,info:com.dragon.read.widget.dialog.AdaptedToDialogInfo?){
+  if(!resizePrepared||info==kotlin.run { null })return
+  val fraction=progress.coerceIn(0f,1f)
+  renderer.scaleX=1f+(0.6f-1f)*fraction
+  renderer.scaleY=renderer.scaleX
+  renderer.translationX=-getRootView().width*0.2f*fraction
+  resizeEvents.add("progress")
+ }
+ fun E0(info:com.dragon.read.widget.dialog.AdaptedToDialogInfo?){
+  if(!resizePrepared)return
+  resizePrepared=false;renderer.scaleX=1f;renderer.scaleY=1f;renderer.translationX=0f
+  resizeEvents.add("dismiss")
+ }
+ fun m3()=blocked
+ fun onBind(value:Any?,position:Int){}
+ fun onAppear(){}
+ fun release(){}
+}
+""",
+            'FullscreenBase.kt': """package gd5
+open class a(private val root:android.view.View):xv4.i {
+ @JvmField val renderer=android.view.View(root.context).also {
+  (root as android.view.ViewGroup).addView(it,android.widget.FrameLayout.LayoutParams(-1,-1))
+ }
+ @JvmField var i:zv4.a?=kt4.a(root.context as android.app.Activity)
+ @JvmField var k=com.dragon.read.component.shortvideo.data.saas.video.SaasVideoData()
+ @JvmField var calls=0
+ @JvmField var event=""
+ @JvmField var fail=false
+ @JvmField var onRequest:(()->Unit)?=kotlin.run { null }
+ fun getRootView()=root
+ fun e():com.dragon.read.component.shortvideo.data.saas.video.SaasVideoDetailModel?=kotlin.run { null }
+ fun h():com.dragon.read.component.shortvideo.data.ugc.AlbumDetailModel?=kotlin.run { null }
+ fun G(bundle:android.os.Bundle,name:String){event=name}
+
+}
+""",
+            'FullscreenRegistry.kt': """package zv4
+interface a
+class b(private val type:com.dragon.read.component.shortvideo.api.docker.viewmamanager.HandlerStyleType){fun getType()=type}
+""",
+            'FullscreenRegistryImpl.kt': """package kt4
+class a(activity:android.app.Activity):zv4.a {
+ @JvmField var a=ft4.b(activity)
+ @JvmField var g:iy4.d?=kotlin.run { null }
+ fun l(bundle:android.os.Bundle,event:String){}
+ fun z2()=zv4.b(com.dragon.read.component.shortvideo.api.docker.viewmamanager.HandlerStyleType.Special)
+}
+""",
+            'FullscreenProvider.kt': """package iy4
+interface d {fun getVideoData():com.dragon.read.component.shortvideo.data.saas.video.SaasVideoData}
+""",
+            'FullscreenBiz.kt': """package ft4
+class b(activity:android.app.Activity) {
+ @JvmField var helper:com.dragon.read.component.shortvideo.impl.rightview.comment.ICommentDialogHelperApi?=
+   com.dragon.read.component.shortvideo.impl.rightview.comment.CommentDialogHelper(this,activity)
+ fun r(type:Class<*>):Any?=helper?.takeIf {type.isInstance(it)}
+}
+""",
+            'FullscreenHelper.kt': """package com.dragon.read.component.shortvideo.impl.rightview.comment
+interface ICommentDialogHelperApi {fun isCommentDialogShowing():Boolean}
+class CommentDialogHelper(@JvmField var bizContext:ft4.b,@JvmField var activity:android.app.Activity):ICommentDialogHelperApi {
+ @JvmField var commentDialog:android.app.Dialog?=kotlin.run { null }
+ @JvmField var calls=0
+ @JvmField var disabled=false
+ @JvmField var lastData:com.dragon.read.component.shortvideo.data.saas.video.SaasVideoData?=kotlin.run { null }
+ @JvmField var landscape=false
+ @JvmField var curRightView:Any?=kotlin.run { null }
+ @JvmField var viewModel:com.dragon.community.kmp_video_comment.VideoCommentListViewModel?=kotlin.run { null }
+ @JvmField var lastSource=""
+ @JvmField var listedComments:List<String> = emptyList()
+ @JvmField var nativeDispatcher:((java.lang.reflect.Method,Any,List<Any?>,()->Any?)->Any?)?=kotlin.run { null }
+ fun onShowCommentDialog(data:com.dragon.read.component.shortvideo.data.saas.video.SaasVideoData,callback:b?,land:Boolean) {
+  show(data,land,callback)
+ }
+ override fun isCommentDialogShowing()=commentDialog?.isShowing==true
+ fun show(data:com.dragon.read.component.shortvideo.data.saas.video.SaasVideoData,land:Boolean,callback:b?=kotlin.run { null }) {
+  calls++;lastData=data;landscape=land
+  listedComments=if(curRightView is com.dragon.read.component.shortvideo.impl.rightview.ShortSeriesRightView)
+   listOf("native-comment-1","native-comment-2") else emptyList()
+  viewModel=com.dragon.community.kmp_video_comment.VideoCommentListViewModel(wu2.c(data.seriesId,data.vid),nativeDispatcher)
+  if(disabled)return
+  commentDialog=android.app.Dialog(activity).also {
+   it.setContentView(CommentList(activity,viewModel!!.a))
+   it.setOnShowListener {
+    callback?.onShow()
+    com.dragon.read.widget.dialog.h.j(1f,activity.hashCode())
+    if(listedComments.isEmpty())viewModel?.autoEmpty()
+   }
+   it.setOnDismissListener {callback?.onDismiss()}
+   it.show()
+  }
+ }
+ class CommentList(context:android.content.Context,private val param:wu2.c):android.widget.FrameLayout(context) {
+  fun getKmpVideoListParam()=param
+ }
+ interface b {fun onShow();fun onDismiss()}
+}
+class a {
+ companion object {
+  @JvmField val a=a()
+  @JvmStatic fun request(owner:a,source:String,secondary:seriessdk.com.dragon.read.saas.rpc.model.SecondaryInfo?,
+   map:Map<*,*>,position:Long?,text:String?,user:com.dragon.read.saas.ugc.model.UgcUserInfo?,time:Long,list:List<*>?,
+   activity:android.app.Activity,provider:iy4.d,detail:com.dragon.read.component.shortvideo.data.saas.video.SaasVideoDetailModel?,
+   album:com.dragon.read.component.shortvideo.data.ugc.AlbumDetailModel?,data:com.dragon.read.component.shortvideo.data.saas.video.SaasVideoData,
+   right:w95.d0?,holder:xv4.i,helper:ICommentDialogHelperApi,
+   style:com.dragon.read.component.shortvideo.api.docker.viewmamanager.HandlerStyleType?,landscape:Boolean,
+   callback:CommentDialogHelper.b?,clean:Boolean,extra:Map<*,*>?,mask:Int) {
+    val page=holder as gd5.a
+    page.calls++
+    if(page.fail)throw IllegalStateException("native failure")
+    check(mask==0&&landscape&&!clean&&right===kotlin.run { null })
+    check(data===provider.getVideoData())
+    check((helper as CommentDialogHelper).activity===activity)
+    helper.onShowCommentDialog(data,callback,landscape)
+    page.onRequest?.invoke()
+  }
+ }
+}
+""",
+            'FullscreenNativeButton.kt': """package s35
+class f(ctx:android.content.Context,@JvmField var a:ft4.b,@JvmField var b:xv4.i,@JvmField var e:iy4.d?):android.widget.FrameLayout(ctx) {
+ @JvmField var d:android.view.View=android.view.View(ctx)
+ @JvmField var nativeClicks=0
+ @JvmField var showCallbacks=0
+ @JvmField var dismissCallbacks=0
+ @JvmField var scaleNotified=false
+ @JvmField var onNativeOpen:(()->Unit)?=kotlin.run { null }
+ init {addView(d)}
+ companion object {
+  @JvmStatic fun i(component:f,view:android.view.View) {
+   check(view===component.d)
+   component.nativeClicks++
+   val holder=component.b as com.dragon.read.component.shortvideo.impl.fullscreen.i
+   val page=holder as gd5.a
+   page.calls++
+   if(page.fail)throw IllegalStateException("native click failure")
+   val data=component.e?.getVideoData()?:return
+   val helper=component.a.helper as? com.dragon.read.component.shortvideo.impl.rightview.comment.CommentDialogHelper?:return
+   helper.lastSource="legacy"
+   val callback=object:com.dragon.read.component.shortvideo.impl.rightview.comment.CommentDialogHelper.b {
+    override fun onShow(){component.showCallbacks++;com.dragon.read.widget.dialog.h.l(helper.activity.hashCode());component.scaleNotified=holder.resizePrepared}
+    override fun onDismiss(){component.dismissCallbacks++;com.dragon.read.widget.dialog.h.g(helper.activity.hashCode());component.scaleNotified=false}
+   }
+   val method=helper.javaClass.getMethod("onShowCommentDialog",data.javaClass,
+    com.dragon.read.component.shortvideo.impl.rightview.comment.CommentDialogHelper.b::class.java,Boolean::class.javaPrimitiveType)
+   val invoke={helper.onShowCommentDialog(data,callback,true);kotlin.run { null }}
+   if(helper.nativeDispatcher==kotlin.run { null })invoke() else helper.nativeDispatcher!!.invoke(method,helper,listOf(data,callback,true),invoke)
+   if(!helper.disabled)com.dragon.read.widget.dialog.h.a(holder,helper.activity.hashCode())
+   component.onNativeOpen?.invoke()
+   page.onRequest?.invoke()
+  }
+ }
+}
+""",
+            'FullscreenResize.kt': """package com.dragon.read.widget.dialog
+class AdaptedToDialogInfo
+object h {
+ private val pages=java.util.HashMap<Int,com.dragon.read.component.shortvideo.impl.fullscreen.i>()
+ private val infos=java.util.HashMap<Int,AdaptedToDialogInfo>()
+ fun a(holder:com.dragon.read.component.shortvideo.impl.fullscreen.i,owner:Int){
+  pages[owner]=holder
+  val info=AdaptedToDialogInfo();infos[owner]=info;holder.Pg(info)
+ }
+ fun l(owner:Int){pages[owner]?.B0(true)}
+ fun j(progress:Float,owner:Int){pages[owner]?.L6(progress,infos[owner])}
+ fun g(owner:Int){pages.remove(owner)?.E0(infos.remove(owner))}
+ fun reset(){pages.clear();infos.clear()}
+}
+""",
+            'FullscreenSelectedRight.kt': """package com.dragon.read.component.shortvideo.impl.rightview
+class ShortSeriesRightView(@JvmField val c:android.widget.FrameLayout,@JvmField var e:xv4.i,@JvmField var f:ft4.b,@JvmField var w:iy4.d?,
+ @JvmField var r:com.dragon.read.component.shortvideo.data.saas.video.SaasVideoData) {
+ @JvmField var n:com.dragon.read.component.shortvideo.ssbiz.rightinteraction.comment.ui.a=CommentHandle(c.context)
+ class CommentHandle(context:android.content.Context):com.dragon.read.component.shortvideo.ssbiz.rightinteraction.comment.ui.a {
+  val view=CommentView(context)
+  override fun asView():android.view.View=view
+ }
+ class CommentView(context:android.content.Context):android.view.View(context) {
+  var action:(()->Unit)?=kotlin.run { null }
+  private var callback:kotlin.jvm.functions.Function0<Any?>?=kotlin.run { null }
+  fun getOnClick():kotlin.jvm.functions.Function0<Any?>? {
+   if(callback==kotlin.run { null }&&action!=kotlin.run { null })callback=object:kotlin.jvm.functions.Function0<Any?>{override fun invoke():Any?{action?.invoke();return kotlin.run { null }}}
+   return callback
+  }
+ }
+}
+""",
+            'FullscreenSelectedHandle.kt': """package com.dragon.read.component.shortvideo.ssbiz.rightinteraction.comment.ui
+interface a {fun asView():android.view.View}
+""",
+            'FullscreenVmParam.kt': """package wu2
+class c(@JvmField var a:String,@JvmField var b:String)
+""",
+            'FullscreenViewModel.kt': """package com.dragon.community.kmp_video_comment
+class VideoCommentListViewModel(@JvmField var a:wu2.c,private val dispatcher:((java.lang.reflect.Method,Any,List<Any?>,()->Any?)->Any?)?) {
+ @JvmField var editorCalls=0
+ fun U1(){o2()}
+ fun o2():Boolean{editorCalls++;return true}
+ fun autoEmpty(){
+  val method=javaClass.getMethod("U1")
+  val original={U1();kotlin.run { null }}
+  if(dispatcher==kotlin.run { null })original() else dispatcher!!.invoke(method,this,emptyList(),original)
+ }
+}
+""",
+            'FullscreenDetail.kt': """package com.dragon.read.component.shortvideo.data.saas.video
+class SaasVideoDetailModel
+""",
+            'FullscreenAlbum.kt': """package com.dragon.read.component.shortvideo.data.ugc
+class AlbumDetailModel
+""",
+            'FullscreenHolderApi.kt': """package xv4
+interface i
+""",
+            'FullscreenRightApi.kt': """package w95
+interface d0
+""",
+            'FullscreenSecondary.kt': """package seriessdk.com.dragon.read.saas.rpc.model
+class SecondaryInfo
+""",
+            'FullscreenUser.kt': """package com.dragon.read.saas.ugc.model
+class UgcUserInfo
+""",
+            'FullscreenStyle.kt': """package com.dragon.read.component.shortvideo.api.docker.viewmamanager
+@Suppress("EnumEntryName")
+enum class HandlerStyleType {Inner,Outer,Special,Others}
+""",
+            'FullscreenScroll.kt': """package androidx.recyclerview.widget
+class RecyclerView(ctx:android.content.Context):android.widget.FrameLayout(ctx) {
+ @JvmField var state=0
+ fun getScrollState()=state
+}
+""",
+        }.items():
+            (work / name).write_text(text)
         dependencies = (work / 'classpath.txt').read_text().split(':')
         for index, value in enumerate(dependencies):
             if value.endswith('.aar'):
@@ -185,16 +774,67 @@ class TTVideoEngine
             jar('org.jetbrains.kotlinx', 'kotlinx-coroutines-core-jvm', '1.6.4'),
             jar('org.jetbrains', 'annotations', '13.0'),
         ])
-        files = [work / 'Hooks.kt', work / 'LogUtil.kt',
-                 root / 'tools/panel_ui_tests/PanelUiTest.kt', source / 'hooks/PanelComponents.kt', source / 'hooks/BottomTabEditor.kt',
-                 source / 'hooks/ControlOpacity.kt', source / 'hooks/PreplayOverlayOwnership.kt', source / 'hooks/PreplayOverlayRecovery.kt',
+        files = [work / 'BuildConfig.kt', work / 'LaunchArgs.kt', work / 'LaunchService.kt',
+                 source / 'HostCrashStore.kt', source / 'HostCrashReporter.kt', source / 'hooks/StartupManualPlayback.kt',
+                 source / 'hooks/CrashTest.kt', root / 'tools/panel_ui_tests/CrashTestTest.kt',
+                 source / 'hooks/CrashDialogs.kt', root / 'tools/panel_ui_tests/CrashDialogsTest.kt',
+                 root / 'tools/panel_ui_tests/HostCrashTest.kt',
+                 work / 'Hooks.kt', work / 'LogUtil.kt',
+                 root / 'tools/panel_ui_tests/StartupHistoryTest.kt', work / 'HistoryFixture.kt', source / 'hooks/StartupHistory.kt', source / 'hooks/StartupPlaybackEditor.kt', root / 'tools/panel_ui_tests/AutoCloseTest.kt', source / 'hooks/AutoClosePolicy.kt', source / 'hooks/AutoClose.kt', source / 'hooks/AutoCloseEditor.kt', root / 'tools/panel_ui_tests/PanelUiTest.kt', source / 'hooks/NativeStatusBarState.kt', source / 'hooks/StatusScreenPolicy.kt', source / 'hooks/StatusScreenRules.kt', source / 'hooks/StatusScreenEditor.kt', root / 'tools/panel_ui_tests/StatusScreenTest.kt', root / 'tools/panel_ui_tests/NativeStatusBarOverlayTest.kt', *work.glob('StatusScreen*Fixture.kt'), source / 'hooks/PauseTopInsets.kt', source / 'hooks/FullscreenStatusPolicy.kt', root / 'tools/panel_ui_tests/PauseTopInsetsTest.kt', root / 'tools/panel_ui_tests/SeriesEntryLayoutTest.kt', root / 'tools/panel_ui_tests/ViewportStabilityTest.kt', root / 'tools/panel_ui_tests/HistoryEditLayoutTest.kt', source / 'hooks/HistoryEditLayout.kt', *work.glob('HistoryGap*Fixture.kt'), source / 'hooks/CnSeriesBottomReserve.kt', work / 'ReserveRootFixture.kt', work / 'ReserveGestureFixture.kt', work / 'NativeTitleFixture.kt', source / 'hooks/StatusBarContrast.kt', root / 'tools/panel_ui_tests/StatusBarContrastTest.kt', source / 'hooks/PanelComponents.kt', source / 'hooks/BottomTabEditor.kt',
+                 source / 'hooks/ControlOpacity.kt', source / 'hooks/VideoBackground.kt', source / 'hooks/SolidColorPicker.kt', source / 'hooks/VideoBackgroundEditor.kt', source / 'hooks/FullscreenComment.kt', source / 'hooks/FullscreenCommentRequest.kt', source / 'hooks/DoubleTapCommentEditor.kt', root / 'tools/panel_ui_tests/FullscreenCommentTest.kt', *work.glob('Fullscreen*.kt'), work / 'SolidRoundFixture.kt', work / 'SolidHolderFixture.kt', root / 'tools/panel_ui_tests/VideoBackgroundTest.kt', source / 'hooks/SidebarSettingsPolicy.kt', source / 'hooks/PreplayOverlayOwnership.kt', source / 'hooks/PreplayOverlayRecovery.kt', source / 'hooks/StartupPlaybackBlock.kt', source / 'hooks/CommentTargetPolicy.kt', source / 'hooks/PlaybackReflectionCache.kt', work / 'SaasVideoData.kt',
                  work / 'PreplayApi.kt', work / 'MainHook.kt', work / 'NativePreplayService.kt', work / 'TTVideoEngine.kt', source / 'SmoothDialog.kt']
         subprocess.run(['java', '-cp', compiler, 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
                         '-no-stdlib', '-no-reflect', '-classpath', classpath, '-d', str(work / 'classes')]
                        + list(map(str, files)), check=True)
+        runtime = str(work / 'classes') + ':' + classpath
+        if args.minified:
+            program = work / 'request.jar'
+            libraries = work / 'fixture.jar'
+            with zipfile.ZipFile(program, 'w') as out, zipfile.ZipFile(libraries, 'w') as lib:
+                for item in (work / 'classes').rglob('*.class'):
+                    name = item.relative_to(work / 'classes').as_posix()
+                    if name.startswith(('xyz/kejiyu/hongguo/hooks/FullscreenCommentRequest', 'xyz/kejiyu/hongguo/hooks/HistoryEditLayout', 'xyz/kejiyu/hongguo/hooks/StatusScreenRules', 'xyz/kejiyu/hongguo/hooks/NativeStatusBarState')):
+                        out.write(item, name)
+                    else:
+                        lib.write(item, name)
+            rules = work / 'r8.pro'
+            rules.write_text("""-keep,allowoptimization class xyz.kejiyu.hongguo.hooks.FullscreenCommentRequest { *; }
+-keep,allowoptimization class xyz.kejiyu.hongguo.hooks.FullscreenCommentRequest$* { *; }
+-keep,allowoptimization class xyz.kejiyu.hongguo.hooks.HistoryEditLayout { *; }
+-keep,allowoptimization class xyz.kejiyu.hongguo.hooks.HistoryEditLayout$* { *; }
+-keep,allowoptimization class xyz.kejiyu.hongguo.hooks.StatusScreenRules { *; }
+-keep,allowoptimization class xyz.kejiyu.hongguo.hooks.StatusScreenRules$* { *; }
+-keep,allowoptimization class xyz.kejiyu.hongguo.hooks.NativeStatusBarState { *; }
+-keep,allowoptimization class xyz.kejiyu.hongguo.hooks.NativeStatusBarState$* { *; }
+-dontwarn **
+-applymapping %s
+""" % str(work / 'callback-mapping.txt'))
+            (work / 'callback-mapping.txt').write_text("""kotlin.jvm.functions.Function0 -> fixture.minified.ModuleFunction:
+    java.lang.Object invoke() -> a
+""")
+            output = work / 'minified'
+            output.mkdir()
+            subprocess.run(['java', '-Xmx768m', '-cp', jar('com.android.tools.build', 'builder', '8.13.0'),
+                            'com.android.tools.r8.R8', '--release', '--classfile', '--output', str(output),
+                            '--lib', env['JAVA_HOME'], '--lib', str(libraries), '--lib',
+                            next(value for value in dependencies if 'android-all-' in value),
+                            '--pg-conf', str(rules), '--pg-map-output', str(work / 'r8-mapping.txt'),
+                            str(program), stdlib], check=True)
+            mapping = (work / 'r8-mapping.txt').read_text()
+            if 'kotlin.jvm.functions.Function0 -> fixture.minified.ModuleFunction:' not in mapping:
+                raise AssertionError('Release regression did not relocate module callback interface')
+            optimized = work / 'minified.jar'
+            with zipfile.ZipFile(optimized, 'w') as out:
+                for item in output.rglob('*.class'):
+                    out.write(item, item.relative_to(output).as_posix())
+            runtime = str(optimized) + ':' + runtime
+            print('R8 regression: production request, history edit layout, status-screen and native status snapshot runtime optimized; module Function0 renamed, host callback kept in fixture loader')
         subprocess.run(['java', '-Drobolectric.dependency.repo.url=' + args.repository,
-                        '-cp', str(work / 'classes') + ':' + classpath, 'org.junit.runner.JUnitCore',
-                        'xyz.kejiyu.hongguo.hooks.PanelUiTest'], check=True)
+                        '-cp', runtime, 'org.junit.runner.JUnitCore'] + (args.test_class or [
+                        'xyz.kejiyu.hongguo.hooks.HostCrashTest',
+                        'xyz.kejiyu.hongguo.hooks.CrashTestTest',
+                        'xyz.kejiyu.hongguo.hooks.CrashDialogsTest',
+                        'xyz.kejiyu.hongguo.hooks.StartupHistoryTest', 'xyz.kejiyu.hongguo.hooks.AutoCloseTest', 'xyz.kejiyu.hongguo.hooks.PanelUiTest', 'xyz.kejiyu.hongguo.hooks.StatusScreenTest', 'xyz.kejiyu.hongguo.hooks.PauseTopInsetsTest', 'xyz.kejiyu.hongguo.hooks.SeriesEntryLayoutTest', 'xyz.kejiyu.hongguo.hooks.ViewportStabilityTest', 'xyz.kejiyu.hongguo.hooks.HistoryEditLayoutTest', 'xyz.kejiyu.hongguo.hooks.StatusBarContrastTest', 'xyz.kejiyu.hongguo.hooks.VideoBackgroundTest', 'xyz.kejiyu.hongguo.hooks.FullscreenCommentTest', 'xyz.kejiyu.hongguo.hooks.NativeStatusBarOverlayTest']), check=True)
 
 
 if __name__ == '__main__':

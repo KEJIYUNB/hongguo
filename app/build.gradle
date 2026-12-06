@@ -11,8 +11,8 @@ android {
         applicationId 'xyz.kejiyu.hongguo'
         minSdk 29
         targetSdk 34
-        versionCode 20261203
-        versionName "1.0.7"
+        versionCode 20261206
+        versionName "1.0.8"
 
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
 

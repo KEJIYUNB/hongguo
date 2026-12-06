@@ -32,8 +32,8 @@ internal object DexCacheStore {
         }
     }
 
-    private const val SCHEMA = "s11"
-    private const val CN_SCHEMA = "s12"
+    private const val SCHEMA = "s12"
+    private const val CN_SCHEMA = "s13"
 
     fun tag(pkg: String, versionCode: Long): String =
         "hongguo:$pkg:$versionCode:${if (pkg == TargetNames.CN_PACKAGE) CN_SCHEMA else SCHEMA}"
@@ -72,8 +72,8 @@ internal object DexCacheStore {
 }
 
 internal object DexTargetStore {
-    private const val PREFS = "kejiyu_dex_target_v16"
-    private fun prefs(pkg: String) = if (pkg == TargetNames.CN_PACKAGE) "kejiyu_dex_target_cn_v18" else PREFS
+    private const val PREFS = "kejiyu_dex_target_v17"
+    private fun prefs(pkg: String) = if (pkg == TargetNames.CN_PACKAGE) "kejiyu_dex_target_cn_v19" else PREFS
     private const val SEP = "\u001F"
 
     fun load(context: Context, pkg: String, versionCode: Long): TargetOverride? {

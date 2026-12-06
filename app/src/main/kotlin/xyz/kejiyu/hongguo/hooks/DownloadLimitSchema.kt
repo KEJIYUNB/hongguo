@@ -5,7 +5,7 @@ import java.lang.reflect.Modifier
 import java.lang.reflect.Proxy
 
 internal object DownloadLimitSchema {
-    private val keys = listOf("one_day_max_episode_limit", "one_day_max_series_limit", "total_max_series_limit")
+    val keys = listOf("one_day_max_episode_limit", "one_day_max_series_limit", "total_max_series_limit")
 
     fun resolve(type: Class<*>, serializer: Any): List<String>? = runCatching {
         val loader = type.classLoader

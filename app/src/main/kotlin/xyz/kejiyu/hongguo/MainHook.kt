@@ -5,6 +5,10 @@ import android.os.SystemClock
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
 import xyz.kejiyu.hongguo.hooks.Hooks
+import xyz.kejiyu.hongguo.hooks.AutoClose
+import xyz.kejiyu.hongguo.hooks.CloudControlUnlock
+import xyz.kejiyu.hongguo.hooks.StartupManualPlayback
+import xyz.kejiyu.hongguo.hooks.StartupHistory
 
 class MainHook : XposedModule() {
 
@@ -22,6 +26,9 @@ class MainHook : XposedModule() {
     override fun onModuleLoaded(param: XposedModuleInterface.ModuleLoadedParam) {
         val startedAt = SystemClock.elapsedRealtime()
         currentProcessName = param.processName ?: ""
+        if (currentProcessName.substringBefore(':') in TARGET_PACKAGES) {
+            runCatching { HostCrashReporter.install(this, currentProcessName.substringBefore(':'), currentProcessName) }
+        }
         LogUtil.init(param.processName)
         LogUtil.info("════════════════ 模块加载 ════════════════")
         LogUtil.info("阶段=onModuleLoaded | process=${param.processName ?: "(null)"} | systemServer=${param.isSystemServer}")
@@ -80,6 +87,11 @@ class MainHook : XposedModule() {
             }
             LogUtil.info("业务Hook开始安装 | package=$pkg | process=$proc | mainProcess=${proc == pkg}")
             try {
+                HostCrashReporter.install(this, pkg, proc)
+                StartupManualPlayback.install(this, param.classLoader, pkg, proc)
+                AutoClose.install(this, pkg, proc)
+                StartupHistory.install(this, param.classLoader, pkg)
+                CloudControlUnlock.install(this, param.classLoader, pkg, proc)
                 Hooks.installBusinessHooks(this, param.classLoader, pkg)
                 LogUtil.info("业务Hook安装已提交 | package=$pkg | 等待DEX后台解析/缓存校验 | duration=${SystemClock.elapsedRealtime() - startedAt}ms")
                 LogUtil.diagDump(true)

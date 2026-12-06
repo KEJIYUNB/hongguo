@@ -1021,38 +1021,22 @@ internal class DexTargetProbes(
             record("homeFragmentMaskMethod", ProbeState.MISS, "候选=${classNames.size}")
             return TargetOverride()
         }
-        val method = ProfileInspector.allMethods(loaded).filter { m ->
-            m.returnType == Void.TYPE && m.parameterTypes.contentEquals(arrayOf(java.lang.Boolean.TYPE)) &&
-                callsCallee(m, "setVisibility")
-        }.map { it.name }.distinct()
-        var out = TargetOverride()
-        val picked = if (method.size == 1) method.first() else {
-            val anchored = method.filter { name ->
-                usesStringDirect(loaded, name, "changeMaskViewBg")
-            }
-            (anchored.ifEmpty { method }).maxByOrNull { name ->
-                val m = declaredMethods(loaded).firstOrNull { it.name == name } ?: return@maxByOrNull -1
-                maskViewFields(m).size
-            }
-        }
-        out = if (picked != null) {
-            val state = ProbeState.HIT
-            record("homeFragmentMaskMethod", state, "${loaded.name}.$picked")
-            out.copy(homeFragmentMaskMethod = picked)
+        val target = QueryCandidateContracts.homeMaskMethod(
+            ProfileInspector.allMethods(loaded),
+            { usesStringDirect(it.declaringClass, it.name, "changeMaskViewBg") },
+            { callsCallee(it, "setVisibility") },
+        )
+        var out = if (target != null) {
+            record("homeFragmentMaskMethod", ProbeState.HIT, "${target.declaringClass.name}.${target.name}")
+            TargetOverride(homeFragmentMaskMethod = target.name)
         } else {
-            record("homeFragmentMaskMethod", ProbeState.MISS, "候选=$method")
-            out
+            record("homeFragmentMaskMethod", ProbeState.MISS, "遮罩入口缺失或不唯一，不猜测其他布尔方法")
+            TargetOverride()
         }
-        val field = method.firstOrNull()?.let { name ->
-            val target = declaredMethods(loaded).firstOrNull { it.name == name }
-            if (target == null) null else runCatching {
-                val views = ProfileInspector.fields(loaded).filter {
-                    android.view.View::class.java.isAssignableFrom(it.type) && it.type != android.widget.TextView::class.java
-                }
-                val touched = fieldNamesUsedBy(target)
-                val hits = views.filter { it.name in touched }
-                if (hits.size == 1) hits.first().name else null
-            }.getOrNull()
+        val field = target?.let { method ->
+            QueryCandidateContracts.homeMaskField(loaded, fieldNamesUsedBy(method)) {
+                android.view.View::class.java.isAssignableFrom(it) && it != android.widget.TextView::class.java
+            }?.name
         }
         out = if (field != null) {
             record("homeFragmentMaskField", ProbeState.HIT, field)
@@ -1596,7 +1580,8 @@ internal class DexTargetProbes(
         val complete = roles == setOf("LIKE", "FAVORITE", "COMMENT", "SHARE")
         val bindings = entries.map { it.second }.sorted()
         val cn = appTag.contains(":${TargetNames.CN_PACKAGE}:")
-        record("rightBindingMethods", if (cn && complete) ProbeState.HIT else if (!cn || entries.isEmpty()) ProbeState.MISS else ProbeState.AMBIGUOUS,
+        val nativeBinding = appTag.contains(":${TargetNames.OVERSEA_PACKAGE}:74332:")
+        record("rightBindingMethods", if (cn && complete) ProbeState.HIT else if (nativeBinding) ProbeState.NATIVE else if (!cn || entries.isEmpty()) ProbeState.MISS else ProbeState.AMBIGUOUS,
             if (cn) "绑定=$bindings | bindingType=${bindingType?.name}" else "国际版保留原生绑定，不安装国版文字恢复 Hook")
         return TargetOverride(autoplayPlayer = auto?.name, rightBindingMethods = bindings.takeIf { cn && complete })
     }
@@ -1773,7 +1758,12 @@ internal class DexTargetProbes(
                 usingStrings(listOf("video_download_limit_expansion"), StringMatchType.Contains, false)
             }
         }.map { it.className }.distinct()
-        val hits = anchor.mapNotNull { name ->
+        val serialized = methods("download.schema") {
+            matcher {
+                usingStrings(DownloadLimitSchema.keys, StringMatchType.Equals, false)
+            }
+        }.map { it.className }.distinct()
+        val hits = (anchor + serialized).mapNotNull { name ->
             var current = ProfileInspector.load(name, classLoader)
             while (current != null && current.enclosingClass != null) current = current.enclosingClass
             current?.name

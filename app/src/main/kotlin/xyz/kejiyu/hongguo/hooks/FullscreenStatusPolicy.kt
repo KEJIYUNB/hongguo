@@ -10,6 +10,15 @@ internal object FullscreenStatusPolicy {
     fun knownPlaybackActivity(name: String): Boolean =
         name in activities || name.contains("ShortSeries", true) || name.contains("VideoAlbum", true)
 
+    fun shouldShowOnPause(
+        master: Boolean,
+        manualHide: Boolean,
+        showOnPause: Boolean,
+        paused: Boolean,
+        playback: Boolean,
+        windowed: Boolean,
+    ): Boolean = master && manualHide && showOnPause && paused && playback && !windowed
+
     fun shouldHide(
         master: Boolean,
         manualHide: Boolean,

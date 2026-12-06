@@ -49,6 +49,33 @@ class FragmentGetterFixture {
     companion object { @JvmStatic fun staticGetter():AdapterFixture=SpecificAdapter() }
 }
 
+open class HomeMaskFixture {
+    @JvmField var cover=QueryBaseView()
+    @JvmField var button=QueryBaseView()
+    fun unrelated(value:Boolean) {}
+    fun changeMask(value:Boolean) {}
+    fun otherMask(value:Boolean) {}
+    fun wrongType(value:Int) {}
+    fun wrongReturn(value:Boolean):Boolean=value
+    companion object { @JvmStatic fun staticMask(value:Boolean) {} }
+}
+class InheritedHomeMaskFixture:HomeMaskFixture()
+class CurrentOverseaDownload(@JvmField val a:Int,@JvmField val b:Int,@JvmField val c:Int) {
+    companion object { @JvmStatic fun serializer()=CurrentOverseaDownloadSerializer() }
+}
+class CurrentOverseaDownloadSerializer {
+    fun getDescriptor():SerialDescriptor=FakeDescriptor(DownloadLimitSchema.keys)
+    fun deserialize(decoder:Decoder):Any {
+        val descriptor=getDescriptor()
+        val composite=decoder.beginStructure(descriptor)
+        val episode=composite.decodeIntElement(descriptor,0)
+        val series=composite.decodeIntElement(descriptor,1)
+        val total=composite.decodeIntElement(descriptor,2)
+        composite.endStructure(descriptor)
+        return CurrentOverseaDownload(episode,series,total)
+    }
+}
+
 fun main() {
     var count=0
     fun verify(value:Boolean,reason:String) { check(value) {reason};count++ }
@@ -97,6 +124,61 @@ fun main() {
     verify(fixed.missed==setOf("fullscreenWatchClass"),"raw empty slot still retained")
     verify(report.summary().contains("未命中 7 项")&&report.summary().contains("downloadLimitFields"),"completion includes exact unresolved names")
     verify(fixedReport.summary().contains("原生路径 1 项"),"completion distinguishes native control path")
+    val home=HomeMaskFixture::class.java
+    val unrelated=home.getDeclaredMethod("unrelated",Boolean::class.javaPrimitiveType)
+    val mask=home.getDeclaredMethod("changeMask",Boolean::class.javaPrimitiveType)
+    val second=home.getDeclaredMethod("otherMask",Boolean::class.javaPrimitiveType)
+    val wrong=home.getDeclaredMethod("wrongType",Int::class.javaPrimitiveType)
+    val wrongReturn=home.getDeclaredMethod("wrongReturn",Boolean::class.javaPrimitiveType)
+    val static=home.getDeclaredMethod("staticMask",Boolean::class.javaPrimitiveType)
+    verify(QueryCandidateContracts.homeMaskMethod(listOf(unrelated,mask),{it==mask},{true})==mask,
+        "home mask chooses anchored method rather than first boolean method")
+    verify(QueryCandidateContracts.homeMaskMethod(listOf(mask,unrelated),{it==mask},{true})==mask,
+        "home mask independent of reflection method order")
+    verify(QueryCandidateContracts.homeMaskMethod(listOf(mask),{false},{true})==mask,"single unanchored visibility method remains supported")
+    verify(QueryCandidateContracts.homeMaskMethod(listOf(unrelated,mask),{false},{true})==null,"unanchored ambiguity is rejected")
+    verify(QueryCandidateContracts.homeMaskMethod(listOf(mask,second),{true},{true})==null,"two anchored methods are rejected")
+    verify(QueryCandidateContracts.homeMaskMethod(listOf(mask),{true},{false})==null,"anchor without visibility use is rejected")
+    verify(QueryCandidateContracts.homeMaskMethod(listOf(wrong,wrongReturn,static),{true},{true})==null,"static and wrong signatures are rejected")
+    val isView:(Class<*>)->Boolean={QueryBaseView::class.java.isAssignableFrom(it)}
+    verify(QueryCandidateContracts.homeMaskField(home,setOf("cover"),isView)?.name=="cover","selected method exact mask field is resolved")
+    verify(QueryCandidateContracts.homeMaskField(home,setOf("button","cover"),isView)==null,"multiple touched views are not guessed")
+    verify(QueryCandidateContracts.homeMaskField(home,setOf("missing"),isView)==null,"missing field is rejected")
+    verify(QueryCandidateContracts.homeMaskField(InheritedHomeMaskFixture::class.java,setOf("cover"),isView)?.name=="cover",
+        "inherited owner field remains resolvable")
+    verify(DownloadLimitSchema.keys==listOf("one_day_max_episode_limit","one_day_max_series_limit","total_max_series_limit"),
+        "download discovery anchors use all three semantic descriptor keys")
+    verify(DownloadLimitSchema.resolve(CurrentOverseaDownload::class.java,CurrentOverseaDownloadSerializer())==listOf("a","b","c"),
+        "actual overseas model layout resolves semantic field order")
+    val overseaAbsent=setOf("downloadConfigClass","downloadLimitFields","homeFragmentMaskField","rightBindingMethods")
+    val overseaAll=TARGET_FIELDS.fold(TargetOverride()) { value,key ->
+        if(key in UNUSED_TARGET_FIELDS||key in overseaAbsent)value else {
+            val field=value.javaClass.getDeclaredField(key).apply{isAccessible=true}
+            field.set(value,if(java.util.List::class.java.isAssignableFrom(field.type))listOf("value")else "value")
+            value
+        }
+    }.normalized()
+    val overseaReport=overseaAll.coverageReport("com.phoenix.read.oversea.gp",74332L)
+    verify(overseaReport.hits==79&&overseaReport.unresolved==overseaAbsent-setOf("rightBindingMethods"),
+        "observed international screenshot keeps three true missing slots")
+    verify(overseaReport.nativePaths.keys==setOf("rightBindingMethods"),"CN-specific binding is identified as native overseas path")
+    verify(overseaReport.summary().contains("保留原生")&&overseaReport.summary().contains("rightBindingMethods"),
+        "native binding reason is explicitly visible")
+    val overseaFixed=overseaAll.copy(downloadConfigClass="tr5.f",downloadLimitFields=listOf("a","b","c"),homeFragmentMaskField="e").normalized()
+    val overseaFixedReport=overseaFixed.coverageReport("com.phoenix.read.oversea.gp",74332L)
+    verify(overseaFixedReport.hits==82&&overseaFixedReport.unresolved.isEmpty()&&overseaFixedReport.nativePaths.size==1,
+        "three repaired overseas slots and one native path never claim 83 hits")
+    verify(overseaFixed.missed==setOf("rightBindingMethods"),"raw overseas empty binding remains empty")
+    verify(overseaAll.coverageReport("com.phoenix.read.oversea.gp",74333L).nativePaths.isEmpty(),"unknown overseas version is never exempted")
+    verify(overseaAll.coverageReport("com.phoenix.read",74767L).nativePaths.isEmpty(),"overseas binding exemption never applies to CN")
+    verify(overseaAll.copy(rightBindingMethods=listOf("real")).coverageReport("com.phoenix.read.oversea.gp",74332L).nativePaths.isEmpty(),
+        "a genuinely resolved binding is still counted as a hit")
+    verify(DexCacheStore.tag("com.phoenix.read.oversea.gp",74332L).endsWith(":s12"),"overseas low-level query cache upgraded after changing discovery")
+    verify(DexCacheStore.tag("com.phoenix.read",74767L).endsWith(":s13"),"CN low-level query cache upgraded after shared mask discovery change")
+    val context=android.content.Context()
+    context.getSharedPreferences("kejiyu_dex_target_v16",0).edit().putBoolean("complete",true).putLong("version=com.phoenix.read.oversea.gp",74332L).apply()
+    verify(DexTargetStore.load(context,"com.phoenix.read.oversea.gp",74332L)==null,"old international target table is not reused")
+    verify("kejiyu_dex_target_v17" in context.prefs.keys,"overseas target table uses new namespace")
     val progress=DexScanProgress {};progress.begin("scan");progress.plan(26);progress.finish();progress.succeed(report.summary(),true)
     verify(progress.snapshot.title=="查询完成（部分入口未命中）","partial success never claims all targets hit")
     println("ALL $count EIGHT-MISS CONTRACT/ART/FIELD/STATISTICS TESTS PASSED")

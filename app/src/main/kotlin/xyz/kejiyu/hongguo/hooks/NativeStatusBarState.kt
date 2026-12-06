@@ -1,6 +1,7 @@
 package xyz.kejiyu.hongguo.hooks
 
 import android.app.Activity
+import android.graphics.Color
 import android.os.Build
 import android.view.View
 import android.view.Window
@@ -51,25 +52,43 @@ internal object NativeStatusBarState {
     }
 
     @Suppress("DEPRECATION")
-    fun restore(activity: Activity) {
+    fun restore(activity: Activity, forceVisible: Boolean = false, transparentOverlay: Boolean = false) {
         if (creating || activity.isFinishing || activity.isDestroyed) return
         val window = activity.window
         val snapshot = states[window] ?: return
         val decor = window.decorView
-        window.setFlags(snapshot.flags, flagMask)
-        window.statusBarColor = snapshot.color
-        window.isStatusBarContrastEnforced = snapshot.contrast
+        val overlay = forceVisible && transparentOverlay
+        var flags = if (forceVisible) snapshot.flags and WindowManager.LayoutParams.FLAG_FULLSCREEN.inv() else snapshot.flags
+        if (overlay) flags = (flags and WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS.inv()) or
+            WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS
+        if (window.attributes.flags and flagMask != flags) window.setFlags(flags, flagMask)
+        val color = if (overlay) Color.TRANSPARENT else snapshot.color
+        val contrast = !overlay && snapshot.contrast
+        if (window.statusBarColor != color) window.statusBarColor = color
+        if (window.isStatusBarContrastEnforced != contrast) window.isStatusBarContrastEnforced = contrast
+        val cutout = if (overlay) {
+            if (Build.VERSION.SDK_INT >= 30) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        } else snapshot.cutout
         val attributes = window.attributes
-        if (attributes.layoutInDisplayCutoutMode != snapshot.cutout) {
-            attributes.layoutInDisplayCutoutMode = snapshot.cutout
+        if (attributes.layoutInDisplayCutoutMode != cutout) {
+            attributes.layoutInDisplayCutoutMode = cutout
             window.attributes = attributes
         }
-        val ui = (decor.systemUiVisibility and uiMask.inv()) or snapshot.ui
+        var nativeUi = if (forceVisible) snapshot.ui and View.SYSTEM_UI_FLAG_FULLSCREEN.inv() else snapshot.ui
+        if (overlay) nativeUi = (nativeUi or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN) and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
+        val ui = (decor.systemUiVisibility and uiMask.inv()) or nativeUi
         if (decor.systemUiVisibility != ui) decor.systemUiVisibility = ui
         if (Build.VERSION.SDK_INT >= 30) {
             decor.windowInsetsController?.apply {
-                setSystemBarsAppearance(snapshot.appearance, WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS)
-                if (snapshot.hidden) hide(WindowInsets.Type.statusBars()) else show(WindowInsets.Type.statusBars())
+                val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                val appearance = if (overlay) snapshot.appearance and light.inv() else snapshot.appearance
+                if ((systemBarsAppearance and light) != (appearance and light)) setSystemBarsAppearance(appearance, light)
+                val hidden = snapshot.hidden && !forceVisible
+                val visible = decor.rootWindowInsets?.isVisible(WindowInsets.Type.statusBars())
+                if (visible == null || visible == hidden) {
+                    if (hidden) hide(WindowInsets.Type.statusBars()) else show(WindowInsets.Type.statusBars())
+                }
             }
         }
         decor.requestApplyInsets()

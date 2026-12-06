@@ -17,6 +17,9 @@ internal object HomeChannelControls {
     }
     private class Root(view: ViewGroup, var height: Float? = null, var signature: String = "") {
         val owner = java.lang.ref.WeakReference(view)
+        var choices: List<HomeChannel> = emptyList()
+        var confirmed = false
+        var issue = ""
         val layout = View.OnLayoutChangeListener { target, _, _, _, _, _, _, _, _ -> schedule(target) }
     }
     private val roots = WeakHashMap<ViewGroup, Root>()
@@ -94,20 +97,43 @@ internal object HomeChannelControls {
         try { walk(header, 0) } finally { applying = false }
     }
 
+    private fun applyItem(view: View, state: Item) {
+        val hidden = active() && state.channel.key in Hooks.gHiddenHomeChannels
+        if (view.visibility != (if (hidden) View.GONE else state.visibility) || view.alpha != state.alpha) {
+            Hooks.internalViewMutation { view.visibility = if (hidden) View.GONE else state.visibility; view.alpha = state.alpha }
+            view.requestLayout()
+            (view.parent as? View)?.requestLayout()
+        }
+    }
+
     private fun update(view: ViewGroup) {
         val container = value(view, "getTabContainer") as? ViewGroup ?: return
         val titles = (value(view, "getTitles") as? List<*>)?.map { it as? String ?: "" } ?: return
-        if (container.childCount != titles.size || titles.isEmpty()) {
-            if (titles.isEmpty() && container.childCount == 0) lastChannels = emptyList()
-            items.keys.filter { items[it]?.owner?.get() === view }.forEach(::restore)
-            roots[view]?.let { indicator(it, false) }
+        val state = roots.getOrPut(view) { Root(view).also { view.addOnLayoutChangeListener(it.layout) } }
+        val issue = when {
+            titles.isEmpty() -> "list_empty"
+            container.childCount != titles.size -> "list_view_mismatch"
+            titles.any { it.isBlank() } -> "title_unbound"
+            else -> ""
+        }
+        if (issue.isNotEmpty()) {
+            if (state.issue != issue) {
+                state.issue = issue
+                LogUtil.info("首页频道列表暂未就绪，保留已发现入口 | reason=$issue | cached=${state.choices.size}")
+            }
+            for (child in items.keys.filter { items[it]?.owner?.get() === view }) {
+                if (child.parent !== container) restore(child) else items[child]?.let { item -> applyItem(child, item) }
+            }
+            indicator(state, false)
             return
         }
         val ids = value(view, "getTagList") as? List<*> ?: emptyList<Any>()
         val channels = HomeChannelPolicy.discover(titles, ids)
-        lastChannels = channels.filterNotNull()
+        state.issue = ""
+        state.confirmed = true
+        state.choices = channels.filterNotNull()
+        lastChannels = state.choices
         Hooks.initializeHomeChannelSelection(lastChannels)
-        val state = roots.getOrPut(view) { Root(view).also { view.addOnLayoutChangeListener(it.layout) } }
         val children = (0 until container.childCount).map { container.getChildAt(it) }
         val old = items.keys.filter { items[it]?.owner?.get() === view && it !in children }
         old.forEach(::restore)
@@ -119,11 +145,7 @@ internal object HomeChannelControls {
                 continue
             }
             val item = items.getOrPut(child) { Item(view, channel, child.visibility, child.alpha) }
-            if (child.visibility != View.GONE || child.alpha != item.alpha) {
-                Hooks.internalViewMutation { child.visibility = View.GONE; child.alpha = item.alpha }
-                child.requestLayout()
-                container.requestLayout()
-            }
+            applyItem(child, item)
         }
         val current = value(view, "getCurrentTab") as? Int ?: -1
         val selected = children.getOrNull(current)
@@ -146,13 +168,13 @@ internal object HomeChannelControls {
         return null
     }
 
-    fun choices(): List<HomeChannel> = roots.keys.filter { it.isAttachedToWindow &&
-        Hooks.isInsideCurrentActivityDecor(it) && homeRoot(it) != null }.flatMap { view ->
-            val container = value(view, "getTabContainer") as? ViewGroup ?: return@flatMap emptyList()
-            val titles = (value(view, "getTitles") as? List<*>)?.map { it as? String ?: "" }.orEmpty()
-            if (titles.size != container.childCount) return@flatMap emptyList()
-            HomeChannelPolicy.discover(titles, value(view, "getTagList") as? List<*> ?: emptyList<Any>()).filterNotNull()
-        }.distinctBy { it.key }.ifEmpty { lastChannels }
+    fun choices(): List<HomeChannel> {
+        refresh()
+        val current = roots.entries.filter { (view, state) ->
+            view.isAttachedToWindow && Hooks.isInsideCurrentActivityDecor(view) && homeRoot(view) != null && state.confirmed
+        }
+        return if (current.isNotEmpty()) current.flatMap { it.value.choices }.distinctBy { it.key } else lastChannels
+    }
 
     fun refresh() {
         if (applying || Looper.myLooper() != Looper.getMainLooper()) return
