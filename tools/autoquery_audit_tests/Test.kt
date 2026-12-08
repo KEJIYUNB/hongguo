@@ -150,6 +150,19 @@ fun main() {
     verify("speedControllerCacheMethod" in DexTargetValidation.problems(valid.copy(speedControllerCacheMethod="setSpeed"),loader),"wrong optional method signature invalidates cache")
     verify("downloadLimitFields" in DexTargetValidation.problems(TargetOverride(downloadConfigClass=RenamedModel::class.java.name,downloadLimitFields=listOf("missing","q4","b2")),loader),"missing download field invalidates cache")
     verify(DexTargetValidation.problems(TargetOverride(),loader).isEmpty(),"known absent optional slots do not force endless rescans")
+    val qualityPreference=TargetOverride(resolutionPreferenceClass="com.ss.ttvideoengine.QualityPreferenceFixture",resolutionPreferenceMethod="read")
+    verify(DexTargetValidation.problems(qualityPreference,loader).isEmpty(),"native static quality preference validates")
+    verify("resolutionPreferenceMethod" in DexTargetValidation.problems(qualityPreference.copy(resolutionPreferenceMethod="instance"),loader),"instance quality preference rejected")
+    verify("resolutionPreferenceMethod" in DexTargetValidation.problems(qualityPreference.copy(resolutionPreferenceMethod="wrong"),loader),"wrong quality preference return type rejected")
+    verify("resolutionPreferenceMethod" in DexTargetValidation.problems(qualityPreference.copy(resolutionPreferenceMethod="missing"),loader),"renamed quality preference invalidates cached targets")
+    val oldQuality=android.content.Context()
+    for((pkg,previous,current) in listOf(Triple(TargetNames.CN_PACKAGE,"kejiyu_dex_target_cn_v19","kejiyu_dex_target_cn_v20"),
+        Triple(TargetNames.OVERSEA_PACKAGE,"kejiyu_dex_target_v17","kejiyu_dex_target_v18"))) {
+        oldQuality.getSharedPreferences(previous,0).edit().putBoolean("complete",true).putLong("version=$pkg",123L)
+            .putString("sourceIdentity",DexSourceIdentity.key(oldQuality.applicationInfo)).putString("resolutionController","old").commit()
+        verify(DexTargetStore.load(oldQuality,pkg,123L)==null,"upgrade rejects pre-fix quality table $pkg")
+        verify(current in oldQuality.prefs.keys,"upgrade uses new quality table namespace $pkg")
+    }
     val fullscreenWatch=TargetOverride(fullscreenWatchClass=FullscreenWatchFixture::class.java.name)
     verify(DexTargetValidation.problems(fullscreenWatch,loader).isEmpty(),"fullscreen-watch target validates its class and Context constructor")
     verify("fullscreenWatchClass" in DexTargetValidation.problems(fullscreenWatch.copy(fullscreenWatchClass=TestAdapter::class.java.name),loader),"fullscreen-watch target rejects unrelated classes")

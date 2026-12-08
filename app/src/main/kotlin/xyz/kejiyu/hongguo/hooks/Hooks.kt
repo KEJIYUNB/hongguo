@@ -158,6 +158,8 @@ internal fun Hooks.installBusinessHooksInternal(module: MainHook, classLoader: C
     installInteractionHooks(module, classLoader, pkg)
     HomeChannelControls.install(module, classLoader)
     BottomTabControls.install(module, classLoader)
+    MineSidebarControls.install(module, classLoader, appCtx)
+    MineCardsControls.install(module, classLoader, appCtx)
     HistoryEditLayout.install(module, classLoader)
     installRightBindingFix(module, classLoader)
     installCommentCountLoading(module, classLoader)
@@ -893,7 +895,7 @@ object Hooks {
     internal var gAutoFullscreenOn = false
     @Volatile internal var gAutoPlayOff = false
     internal var gPlayerOn = false
-    internal var gAdOn = false
+    internal var gAdOn = true
     internal var gCommentPromotionOn = false
     internal var gRefreshOff = false
     internal var gTopZoneOn = false
@@ -904,9 +906,9 @@ object Hooks {
     internal const val PUG_VIDEO_PREF = "block_pugc_video"
     internal var gBlockLiveOn = false
     internal const val LIVE_FEED_PREF = "block_feed_live"
-    internal var gVipOn = false
-    internal var gVipIconOn = false
-    internal var gMaxQualityOn = false
+    internal var gVipOn = true
+    internal var gVipIconOn = true
+    @Volatile internal var gMaxQualityOn = false
     internal var gHideQualityNoticeOn = false
     @Volatile internal var gLastQualityNoticeResolution = ""
     internal const val HIDE_QUALITY_NOTICE_PREF = "hide_quality_notice"
@@ -982,14 +984,6 @@ object Hooks {
     internal var gDownloadOneDaySeries = DOWNLOAD_LIMIT_DEFAULT_VALUE
     internal var gDownloadTotalSeries = DOWNLOAD_LIMIT_DEFAULT_VALUE
     @Volatile internal var gVideoPaused = false
-
-    internal val gEngineMaxResolution = java.util.Collections.synchronizedMap(
-        java.util.WeakHashMap<Any, Any>()
-    )
-
-    internal val gControllerMaxResolution = java.util.Collections.synchronizedMap(
-        java.util.WeakHashMap<Any, Any>()
-    )
 
     internal val gKnownPercentSpeedPlayers = java.util.Collections.synchronizedMap(
         java.util.WeakHashMap<Any, Boolean>()
@@ -1262,6 +1256,8 @@ object Hooks {
             gHomeTabsOn = gPrefs!!.getBoolean(HOME_TABS_PREF, false)
             gBottomTabsOn = gPrefs!!.getBoolean(BOTTOM_TABS_HIDE_PREF, false)
             gBottomTabsIndividual = gPrefs!!.getBoolean(BOTTOM_TABS_MODE_PREF, false)
+            MineSidebarControls.load(gPrefs!!)
+            MineCardsControls.load(gPrefs!!)
             gHiddenBottomTabs = BottomTabPolicy.decode(gPrefs!!.getString(BOTTOM_TABS_BLOCKED_PREF, "") ?: "")
             gHomeChannelsIndividual = gPrefs!!.getBoolean(HOME_CHANNEL_MODE_PREF, false)
             gHiddenHomeChannels = HomeChannelPolicy.decode(gPrefs!!.getString(HOME_CHANNEL_BLOCKED_PREF, "").orEmpty())
@@ -1281,7 +1277,7 @@ object Hooks {
             CloudControlUnlock.enabled = gPrefs!!.getBoolean(CloudControlUnlock.PREF, false)
             LogUtil.info("prefs dump | master=$gMasterOn control=$gControlOn tabs=$gHomeTabsOn menu=$gHomeMenuOn search=$gHomeSearchOn videoInfo=$gVideoInfoOn status=$gStatusOn player=$gPlayerOn ad=$gAdOn refresh=$gRefreshOff topZone=$gTopZoneOn blockPugc=$gBlockPugcOn autoPlayOff=$gAutoPlayOff blockAppUpdate=$gBlockAppUpdate")
             gPlayerOn = gPrefs!!.getBoolean("player_bar", false)
-            gAdOn = gPrefs!!.getBoolean("ad_block", false)
+            gAdOn = gPrefs!!.getBoolean("ad_block", true)
             gCommentPromotionOn = gPrefs!!.getBoolean("comment_promotion_hide", false)
             gRefreshOff = gPrefs!!.getBoolean("pull_refresh", false)
             gTopZoneOn = gPrefs!!.getBoolean("top_zone", false)
@@ -1291,8 +1287,8 @@ object Hooks {
             gBlockPugcOn = gPrefs!!.getBoolean(PUG_VIDEO_PREF, false)
             gBlockLiveOn = gPrefs!!.getBoolean(LIVE_FEED_PREF, false)
             LogUtil.info("内容过滤 | blockPugc=$gBlockPugcOn | blockLive=$gBlockLiveOn | keys=$PUG_VIDEO_PREF,$LIVE_FEED_PREF")
-            gVipOn = gPrefs!!.getBoolean("vip_unlock", false)
-            gVipIconOn = gPrefs!!.getBoolean("vip_icon", false)
+            gVipOn = gPrefs!!.getBoolean("vip_unlock", true)
+            gVipIconOn = gPrefs!!.getBoolean("vip_icon", true)
             gMaxQualityOn = gPrefs!!.getBoolean("max_quality", false)
             gHideQualityNoticeOn = gPrefs!!.getBoolean(HIDE_QUALITY_NOTICE_PREF, false)
             gDefaultSpeedOn = gPrefs!!.getBoolean(DEFAULT_SPEED_PREF, false)
@@ -6129,7 +6125,7 @@ object Hooks {
         }
     }
 
-    private val gUiPendingRoots = java.util.WeakHashMap<View, Boolean>()
+    private val gUiPendingRoots = UiRefreshQueue<View> { view, root -> isDescendantOf(view, root) }
     private val gUiVideoRoots = java.util.WeakHashMap<View, Boolean>()
     private var gUiResourcesReady = false
     private val gUiDrawGuards = java.util.WeakHashMap<View, Runnable>()
@@ -6203,12 +6199,7 @@ object Hooks {
             if (isRightContainer(current)) target = current
             ancestor = current.parent as? View
         }
-        if (gUiPendingRoots.keys.none { it === target || isDescendantOf(target, it) }) {
-            val covered = gUiPendingRoots.keys.filter { isDescendantOf(it, target) }
-            for (child in covered) gUiPendingRoots.remove(child)
-            if (gUiPendingRoots.size < 24) gUiPendingRoots[target] = true
-            else gUiFullRefresh = true
-        }
+        if (!gUiPendingRoots.offer(target)) gUiFullRefresh = true
         scheduleUiFrame()
     }
 
@@ -6232,6 +6223,10 @@ object Hooks {
     }
 
     private fun drainUiRefresh() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { drainUiRefresh() }
+            return
+        }
         gUiScheduled = false
         gUiFrameRoot = null
         if (!gUiActive) return
@@ -6239,8 +6234,7 @@ object Hooks {
         if (activity.isFinishing || activity.isDestroyed) return
         val full = gUiFullRefresh
         gUiFullRefresh = false
-        val roots = gUiPendingRoots.keys.toList()
-        gUiPendingRoots.clear()
+        val roots = gUiPendingRoots.drain()
         val started = android.os.SystemClock.elapsedRealtimeNanos()
         if (full) {
             performFullUiRefresh()
@@ -6309,8 +6303,7 @@ object Hooks {
                 if (target != null) {
                     gUiDrawGuards.remove(target)
                     if (apply && gUiActive && target.isAttachedToWindow && isInsideCurrentActivityDecor(target)) {
-                        val covered = gUiPendingRoots.keys.filter { isDescendantOf(it, target) }
-                        for (root in covered) gUiPendingRoots.remove(root)
+                        gUiPendingRoots.removeCoveredBy(target)
                         applyUiSubtree(target)
                         if (gUiPendingRoots.isNotEmpty()) scheduleUiFrame()
                     }
@@ -6370,6 +6363,7 @@ object Hooks {
 
     internal fun startPeriodicScan() {
         val activity = gCurrentActivity ?: return
+        AutoFullscreen.resume(activity)
         if (gUiActive && gUiOwner?.get() === activity) return
         val changed = gUiOwner?.get() !== activity
         if (changed) {
@@ -6384,6 +6378,7 @@ object Hooks {
             val observer = decor.viewTreeObserver
             val listener = android.view.ViewTreeObserver.OnWindowFocusChangeListener { focused ->
                 if (focused && gUiActive && gCurrentActivity === owner.get()) {
+                    owner.get()?.let { AutoFullscreen.resume(it) }
                     pauseRecovery.invalidate()
                     refreshVideoPauseState("window-focus")
                     PreplayOverlayRecovery.schedule()
@@ -6830,142 +6825,6 @@ object Hooks {
         } catch (_: Throwable) {}
     }
 
-    internal fun beginAutomaticQualitySwitch(resolution: Any?, source: String) {
-        if (!qualityNoticeBlockingEnabled()) return
-        gLastQualityNoticeResolution = try { resolution?.toString() ?: "unknown" } catch (_: Throwable) { "unknown" }
-        LogUtil.info("自动最高画质切换开始 | profile=${gNames.profileId} | source=$source | resolution=$gLastQualityNoticeResolution")
-    }
-
-    internal fun markAutomaticQualitySwitchSuccess(resolution: Any?, source: String) {
-        beginAutomaticQualitySwitch(resolution, source)
-        LogUtil.info("自动最高画质切换成功 | profile=${gNames.profileId} | source=$source | resolution=$gLastQualityNoticeResolution")
-    }
-
-    internal fun resolutionRank(resolution: Any?): Int {
-        if (resolution == null) return Int.MIN_VALUE
-        val enumName = try { (resolution as? Enum<*>)?.name ?: "" } catch (_: Throwable) { "" }
-        val text = try { (enumName + " " + resolution.toString()).lowercase() } catch (_: Throwable) { enumName.lowercase() }
-        if ("auto" in text || "undefine" in text) return Int.MIN_VALUE
-
-        return when {
-            "eightk" in text || "8k" in text -> 8000
-            "fourk" in text || "4k" in text || "2160" in text -> 4000
-            "twok" in text || "2k" in text || "1440" in text -> 2000
-            "extremelyhighplus" in text || "1080p+" in text -> 1081
-            "extremelyhigh" in text || "1080" in text -> 1080
-            "superhigh" in text || "720" in text -> 720
-            "h_high" in text || "540" in text -> 540
-
-            enumName.equals("High", true) || " 480p" in " $text" -> 480
-            "l_standard" in text || "240" in text -> 240
-            "standard" in text || "360" in text -> 360
-            else -> {
-
-                try {
-                    val m = resolution.javaClass.methods.firstOrNull { it.name == "getIndex" && it.parameterCount == 0 }
-                    ((m?.invoke(resolution) as? Number)?.toInt() ?: 0) - 10000
-                } catch (_: Throwable) { -10000 }
-            }
-        }
-    }
-
-    internal fun findHighestResolution(model: Any?): Any? {
-        if (model == null) return null
-        return try {
-            val getter = model.javaClass.methods.firstOrNull {
-                it.name == "getSupportResolutions" && it.parameterCount == 0
-            } ?: return null
-            val array = getter.invoke(model) ?: return null
-            val count = java.lang.reflect.Array.getLength(array)
-            var best: Any? = null
-            var bestRank = Int.MIN_VALUE
-            for (i in 0 until count) {
-                val r = java.lang.reflect.Array.get(array, i) ?: continue
-                val rank = resolutionRank(r)
-                if (rank > bestRank) {
-                    bestRank = rank
-                    best = r
-                }
-            }
-            best
-        } catch (e: Throwable) {
-            LogUtil.warn("最高画质：读取支持清晰度失败: $e")
-            null
-        }
-    }
-
-    internal fun rememberAndApplyHighestResolution(engine: Any?, model: Any?) {
-        if (engine == null || model == null) return
-        val highest = findHighestResolution(model) ?: return
-        try {
-            gEngineMaxResolution[engine] = highest
-            LogUtil.info("最高画质：检测到 ${highest} rank=${resolutionRank(highest)}")
-        } catch (_: Throwable) {}
-        if (!gMasterOn || !gMaxQualityOn) return
-        try {
-            val method = engine.javaClass.methods.firstOrNull {
-                it.name == "configResolution" && it.parameterCount == 1 &&
-                    it.parameterTypes[0].isInstance(highest)
-            } ?: return
-            beginAutomaticQualitySwitch(highest, "engine-configResolution")
-            method.invoke(engine, highest)
-            LogUtil.incr("maxQualityApply")
-            markAutomaticQualitySwitchSuccess(highest, "engine-configResolution")
-        } catch (e: Throwable) {
-            LogUtil.warn("最高画质：应用失败: $e")
-        }
-    }
-
-    internal fun applyHighestViaController(controller: Any?, highest: Any?): Boolean {
-        if (controller == null || highest == null || gNames.resolutionApplyMethod.isBlank()) return false
-        return try {
-            var clazz: Class<*>? = controller.javaClass
-            var target: java.lang.reflect.Method? = null
-            while (clazz != null && target == null) {
-                target = clazz.declaredMethods.firstOrNull {
-                    it.name == gNames.resolutionApplyMethod && it.parameterCount == 1 &&
-                        it.parameterTypes[0].isInstance(highest)
-                }?.apply { isAccessible = true }
-                clazz = clazz.superclass
-            }
-            if (target == null) return false
-            beginAutomaticQualitySwitch(highest, "controller-${gNames.resolutionApplyMethod}")
-            target.invoke(controller, highest)
-            LogUtil.info("最高画质：原生控制器 ${gNames.resolutionApplyMethod}($highest)")
-            LogUtil.incr("maxQualityNativeApply")
-            markAutomaticQualitySwitchSuccess(highest, "controller-${gNames.resolutionApplyMethod}")
-            true
-        } catch (e: Throwable) {
-            LogUtil.warn("最高画质：原生控制器应用失败: $e")
-            false
-        }
-    }
-
-    internal fun applyHighestToKnownEngines() {
-        if (!gMasterOn || !gMaxQualityOn) return
-
-        val controllers = try {
-            synchronized(gControllerMaxResolution) { gControllerMaxResolution.entries.map { it.key to it.value } }
-        } catch (_: Throwable) { emptyList() }
-        for ((controller, highest) in controllers) applyHighestViaController(controller, highest)
-
-        val engines = try {
-            synchronized(gEngineMaxResolution) { gEngineMaxResolution.entries.map { it.key to it.value } }
-        } catch (_: Throwable) { emptyList() }
-        for ((engine, highest) in engines) {
-            try {
-                val method = engine.javaClass.methods.firstOrNull {
-                    it.name == "configResolution" && it.parameterCount == 1 &&
-                        it.parameterTypes[0].isInstance(highest)
-                } ?: continue
-                beginAutomaticQualitySwitch(highest, "known-engine-configResolution")
-                method.invoke(engine, highest)
-                LogUtil.incr("maxQualityApply")
-                markAutomaticQualitySwitchSuccess(highest, "known-engine-configResolution")
-            } catch (_: Throwable) {}
-        }
-    }
-
     internal fun recoverySafetyRiskActive(): Boolean {
         val hiddenRightControls = listOf(
             gRightAuthorOn,
@@ -7197,6 +7056,8 @@ object Hooks {
             return
         }
         gMasterOn = enabled
+        MineSidebarControls.refresh()
+        MineCardsControls.refresh()
         AutoClose.refresh()
         VideoBackground.refresh()
         StartupPlaybackBlock.refreshAudio()
@@ -7853,6 +7714,12 @@ object Hooks {
             addHideSwitch("隐藏视频进度条", "隐藏首页和连续播放页的进度线、独立圆点及进度条容器", { gProgressOff }, { gProgressOff = it }, "progress_off", OpacityControl.PROGRESS,
                 onDisabled = { for (root in collectAllWindows()) scanTreeProgressRestore(root) })
             addSwitch("隐藏底部小白条", "隐藏系统手势导航提示条", { gNavBarOff }, { gNavBarOff = it }, "nav_bar_off")
+            addSwitch("隐藏个人功能区", "默认隐藏编辑资料下方整块区域；点此扩展设置逐个屏蔽按钮",
+                { MineCardsControls.enabled }, { MineCardsControls.setEnabled(gPrefs, it) },
+                MineCardsControls.ENABLED, onRowAction = { MineCardsEditor.show(act, p) })
+            addSwitch("自定义屏蔽我的侧栏", "自动查询当前侧栏入口；点此选择要隐藏的整行控件",
+                { MineSidebarControls.enabled }, { MineSidebarControls.setEnabled(gPrefs, it) },
+                MineSidebarControls.ENABLED, onRowAction = { MineSidebarEditor.show(act, p) })
             addSwitch("暂停后恢复所有控件", "暂停时恢复播放控件及未屏蔽的顶／底栏入口；逐项勾选的入口不恢复", { gRestoreControlsOnPause }, {
                 gRestoreControlsOnPause = it
                 if (it) refreshVideoPauseState("switch-enabled", gVideoPaused)
@@ -7867,15 +7734,15 @@ object Hooks {
             }, LIVE_FEED_PREF)
 
             addSection("播放与手势")
-            addSwitch("横屏自动全屏", "遵循系统自动旋转：横放进入原生全屏，竖起退出；仅支持可横屏视频", { gAutoFullscreenOn }, { gAutoFullscreenOn = it }, AUTO_FULLSCREEN_PREF)
+            addSwitch("横屏自动全屏", "独立于系统自动旋转：横放进入原生全屏，竖起退出；仅支持可横屏视频", { gAutoFullscreenOn }, { gAutoFullscreenOn = it }, AUTO_FULLSCREEN_PREF)
             addSwitch("打开后不自动播放", "冷启动保持暂停；点击此行设置暂停不入最近观看扩展；开启后重启生效", { gAutoPlayOff }, { enabled ->
                 gAutoPlayOff = enabled
                 StartupPlaybackBlock.arm()
             }, AUTO_PLAY_OFF_PREF, onRowAction = { StartupPlaybackEditor.show(act, p) })
-            if (gNames.resolutionController.isNotBlank() && gNames.resolutionModelMethods.isNotEmpty()) {
-                addSwitch("默认最高画质", "播放时自动选择当前视频支持的最高画质", { gMaxQualityOn }, {
+            if (gNames.resolutionController.isNotBlank() && gNames.resolutionModelMethods.isNotEmpty() &&
+                gNames.resolutionPreferenceClass.isNotBlank() && gNames.resolutionPreferenceMethod.isNotBlank()) {
+                addSwitch("默认最高画质", "从下次视频加载起选择原生最高可用画质，不中断当前播放", { gMaxQualityOn }, {
                     gMaxQualityOn = it
-                    if (it) mainHandler.post { applyHighestToKnownEngines() }
                 }, "max_quality")
                 addSwitch("隐藏画质切换提示", "隐藏切换中与切换完成两段提示", { gHideQualityNoticeOn }, {
                     gHideQualityNoticeOn = it
@@ -10010,6 +9877,15 @@ internal object ProfileInspector {
             m.name == names.resolutionApplyMethod && m.returnType == Void.TYPE &&
                 m.parameterTypes.singleOrNull()?.name == "com.ss.ttvideoengine.Resolution"
         }) problems += "resolutionApplyMethod"
+        if (names.resolutionPreferenceClass.isNotBlank() || names.resolutionPreferenceMethod.isNotBlank()) {
+            val preference = load(names.resolutionPreferenceClass, loader)
+            if (preference == null) problems += "resolutionPreferenceClass"
+            if (preference?.let(::declaredMethods).orEmpty().none { m ->
+                m.name == names.resolutionPreferenceMethod && Modifier.isStatic(m.modifiers) &&
+                    m.returnType.name == "com.ss.ttvideoengine.Resolution" &&
+                    m.parameterTypes.contentEquals(arrayOf(String::class.java))
+            }) problems += "resolutionPreferenceMethod"
+        }
         if (names.packageName == TargetNames.CN_PACKAGE) {
             val capsule = load(names.qualityCapsule, loader)
             val toast = load(names.qualityToast, loader)
@@ -10235,78 +10111,8 @@ internal fun Hooks.installQualityBusinessHooks(module: MainHook, classLoader: Cl
         }.onFailure { LogUtil.warn("国版画质面板关闭事件未安装: $it") }
     }
 
-    if (gNames.resolutionController.isNotBlank()) {
-        try {
-            val controllerClass = Class.forName(gNames.resolutionController, false, classLoader)
-            val engineField = ProfileInspector.fields(controllerClass).single {
-                it.name == gNames.resolutionEngineField && it.type.name == "com.ss.ttvideoengine.TTVideoEngine"
-            }.apply { isAccessible = true }
-            check(gNames.resolutionModelMethods.isNotEmpty()) { "VideoModel入口未定位" }
-            for ((methodIndex, methodName) in gNames.resolutionModelMethods.withIndex()) {
-                ham(controllerClass, methodName, "maxQualityModel_${methodIndex}") { chain ->
-                    val controller = chain.thisObject
-                    val model = try { chain.getArg(0) } catch (_: Throwable) { null }
-                    val highest = findHighestResolution(model)
-
-                    if (gNames.resolutionApplyMethod.isBlank()) {
-
-                        try {
-                            val engineBefore = if (controller != null) engineField.get(controller) else null
-                            if (engineBefore != null && highest != null) gEngineMaxResolution[engineBefore] = highest
-                        } catch (_: Throwable) {}
-                    } else if (controller != null && highest != null) {
-                        gControllerMaxResolution[controller] = highest
-                    }
-
-                    val result = chain.proceed()
-                    try {
-                        if (highest != null) {
-                            LogUtil.info("最高画质：检测到 $highest rank=${resolutionRank(highest)}")
-                            if (gNames.resolutionApplyMethod.isNotBlank()) {
-
-                                if (gMasterOn && gMaxQualityOn) applyHighestViaController(controller, highest)
-                            } else {
-                                val engine = if (controller != null) engineField.get(controller) else null
-                                rememberAndApplyHighestResolution(engine, model)
-                            }
-                        }
-                    } catch (e: Throwable) {
-                        LogUtil.warn("最高画质：应用失败: $e")
-                    }
-                    result
-                }
-            }
-
-            if (gNames.resolutionApplyMethod.isBlank()) {
-                val engineClass = Class.forName("com.ss.ttvideoengine.TTVideoEngine", false, classLoader)
-                ham(engineClass, "configResolution", "maxQualityConfig") { chain ->
-                    if (!gMasterOn || !gMaxQualityOn) return@ham chain.proceed()
-                    val engine = chain.thisObject
-                    val highest = try { gEngineMaxResolution[engine] } catch (_: Throwable) { null }
-                    if (highest == null) return@ham chain.proceed()
-                    try {
-                        val requested = chain.getArg(0)
-                        if (requested !== highest) {
-                            val args = (chain.args as Array<Any?>).copyOf()
-                            args[0] = highest
-                            LogUtil.info("最高画质：拦截 $requested -> $highest")
-                            LogUtil.incr("maxQualityOverride")
-                            beginAutomaticQualitySwitch(highest, "engine-override")
-                            val result = chain.proceed(args)
-                            markAutomaticQualitySwitchSuccess(highest, "engine-override")
-                            return@ham result
-                        }
-                    } catch (_: Throwable) {}
-                    chain.proceed()
-                }
-                LogUtil.info("  ✓ 默认最高画质 ${gNames.resolutionController} + TTVideoEngine")
-            } else {
-                LogUtil.info("  ✓ 默认最高画质 ${gNames.resolutionController}.${gNames.resolutionApplyMethod}（原生切画质链）")
-            }
-        } catch (e: Throwable) {
-            LogUtil.warn("  默认最高画质 Hook 失败: $e")
-        }
-    }
+    QualitySelection.install(module, classLoader, gNames.resolutionController, gNames.resolutionModelMethods,
+        gNames.resolutionPreferenceClass, gNames.resolutionPreferenceMethod)
 
     if (gNames.qualityCapsule.isNotBlank()) {
         try {
@@ -10881,6 +10687,8 @@ object TargetNames {
         val resolutionEngineField: String,
 
         val resolutionApplyMethod: String = "",
+        val resolutionPreferenceClass: String = "",
+        val resolutionPreferenceMethod: String = "",
 
         val doubleTapHandlers: List<String>,
         val rightViewAgency: String,
@@ -11140,6 +10948,8 @@ object TargetNames {
             resolutionEngineField = pickMiss("resolutionEngineField", o.resolutionEngineField, base.resolutionEngineField),
             resolutionModelMethods = o.resolutionModelMethods ?: base.resolutionModelMethods,
             resolutionApplyMethod = pickMiss("resolutionApplyMethod", o.resolutionApplyMethod, base.resolutionApplyMethod),
+            resolutionPreferenceClass = pickMiss("resolutionPreferenceClass", o.resolutionPreferenceClass, base.resolutionPreferenceClass),
+            resolutionPreferenceMethod = pickMiss("resolutionPreferenceMethod", o.resolutionPreferenceMethod, base.resolutionPreferenceMethod),
             doubleTapHandlers = o.doubleTapHandlers ?: base.doubleTapHandlers,
             doubleTapLikeView = pickMiss("doubleTapLikeView", o.doubleTapLikeView, base.doubleTapLikeView),
             kmpVipModel = pickMiss("kmpVipModel", o.kmpVipModel, base.kmpVipModel),

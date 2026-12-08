@@ -112,7 +112,7 @@ fun main() {
     val recorded=(constructor.newInstance(*arguments) as TargetOverride).normalized()
     verify(recorded.missed==recordedMisses,"screenshot eight retained in raw diagnostics")
     val report=recorded.coverageReport("com.phoenix.read",74767L)
-    verify(report.hits==75&&report.unresolved.size==7&&report.nativePaths.size==1,"raw screenshot splits seven real misses from one native path")
+    verify(report.hits==TARGET_FIELDS.size-UNUSED_TARGET_FIELDS.size-recordedMisses.size&&report.unresolved.size==7&&report.nativePaths.size==1,"raw screenshot splits seven real misses from one native path")
     verify("downloadLimitFields" in report.unresolved&&"fullscreenWatchClass" in report.nativePaths,"no real miss hidden")
     verify(recorded.coverageReport("com.phoenix.read.oversea.gp",74332L).unresolved.size==8,"overseas full screen remains real miss")
     verify(recorded.coverageReport("com.phoenix.read",74768L).nativePaths.isEmpty(),"other CN version not silently exempted")
@@ -120,7 +120,7 @@ fun main() {
         qualityNoticeClass="Notice",qualityNoticeEventMethod="event",qualityNoticeResolutionMethod="resolution",
         qualityNoticeViewField="tip",seriesPagerGetter="direct").normalized()
     val fixedReport=fixed.coverageReport("com.phoenix.read",74767L)
-    verify(fixedReport.hits==82&&fixedReport.unresolved.isEmpty()&&fixedReport.nativePaths.size==1,"all seven repaired does not fake independent CN class")
+    verify(fixedReport.hits==TARGET_FIELDS.size-UNUSED_TARGET_FIELDS.size-1&&fixedReport.unresolved.isEmpty()&&fixedReport.nativePaths.size==1,"all seven repaired does not fake independent CN class")
     verify(fixed.missed==setOf("fullscreenWatchClass"),"raw empty slot still retained")
     verify(report.summary().contains("未命中 7 项")&&report.summary().contains("downloadLimitFields"),"completion includes exact unresolved names")
     verify(fixedReport.summary().contains("原生路径 1 项"),"completion distinguishes native control path")
@@ -159,26 +159,26 @@ fun main() {
         }
     }.normalized()
     val overseaReport=overseaAll.coverageReport("com.phoenix.read.oversea.gp",74332L)
-    verify(overseaReport.hits==79&&overseaReport.unresolved==overseaAbsent-setOf("rightBindingMethods"),
+    verify(overseaReport.hits==TARGET_FIELDS.size-UNUSED_TARGET_FIELDS.size-overseaAbsent.size&&overseaReport.unresolved==overseaAbsent-setOf("rightBindingMethods"),
         "observed international screenshot keeps three true missing slots")
     verify(overseaReport.nativePaths.keys==setOf("rightBindingMethods"),"CN-specific binding is identified as native overseas path")
     verify(overseaReport.summary().contains("保留原生")&&overseaReport.summary().contains("rightBindingMethods"),
         "native binding reason is explicitly visible")
     val overseaFixed=overseaAll.copy(downloadConfigClass="tr5.f",downloadLimitFields=listOf("a","b","c"),homeFragmentMaskField="e").normalized()
     val overseaFixedReport=overseaFixed.coverageReport("com.phoenix.read.oversea.gp",74332L)
-    verify(overseaFixedReport.hits==82&&overseaFixedReport.unresolved.isEmpty()&&overseaFixedReport.nativePaths.size==1,
-        "three repaired overseas slots and one native path never claim 83 hits")
+    verify(overseaFixedReport.hits==TARGET_FIELDS.size-UNUSED_TARGET_FIELDS.size-1&&overseaFixedReport.unresolved.isEmpty()&&overseaFixedReport.nativePaths.size==1,
+        "three repaired overseas slots and one native path never claim a fabricated hit")
     verify(overseaFixed.missed==setOf("rightBindingMethods"),"raw overseas empty binding remains empty")
     verify(overseaAll.coverageReport("com.phoenix.read.oversea.gp",74333L).nativePaths.isEmpty(),"unknown overseas version is never exempted")
     verify(overseaAll.coverageReport("com.phoenix.read",74767L).nativePaths.isEmpty(),"overseas binding exemption never applies to CN")
     verify(overseaAll.copy(rightBindingMethods=listOf("real")).coverageReport("com.phoenix.read.oversea.gp",74332L).nativePaths.isEmpty(),
         "a genuinely resolved binding is still counted as a hit")
-    verify(DexCacheStore.tag("com.phoenix.read.oversea.gp",74332L).endsWith(":s12"),"overseas low-level query cache upgraded after changing discovery")
-    verify(DexCacheStore.tag("com.phoenix.read",74767L).endsWith(":s13"),"CN low-level query cache upgraded after shared mask discovery change")
+    verify(DexCacheStore.tag("com.phoenix.read.oversea.gp",74332L).endsWith(":s14"),"overseas low-level query cache upgraded after changing discovery")
+    verify(DexCacheStore.tag("com.phoenix.read",74767L).endsWith(":s15"),"CN low-level query cache upgraded after shared mask discovery change")
     val context=android.content.Context()
-    context.getSharedPreferences("kejiyu_dex_target_v16",0).edit().putBoolean("complete",true).putLong("version=com.phoenix.read.oversea.gp",74332L).apply()
+    context.getSharedPreferences("kejiyu_dex_target_v17",0).edit().putBoolean("complete",true).putLong("version=com.phoenix.read.oversea.gp",74332L).apply()
     verify(DexTargetStore.load(context,"com.phoenix.read.oversea.gp",74332L)==null,"old international target table is not reused")
-    verify("kejiyu_dex_target_v17" in context.prefs.keys,"overseas target table uses new namespace")
+    verify("kejiyu_dex_target_v18" in context.prefs.keys,"overseas target table uses new namespace")
     val progress=DexScanProgress {};progress.begin("scan");progress.plan(26);progress.finish();progress.succeed(report.summary(),true)
     verify(progress.snapshot.title=="查询完成（部分入口未命中）","partial success never claims all targets hit")
     println("ALL $count EIGHT-MISS CONTRACT/ART/FIELD/STATISTICS TESTS PASSED")

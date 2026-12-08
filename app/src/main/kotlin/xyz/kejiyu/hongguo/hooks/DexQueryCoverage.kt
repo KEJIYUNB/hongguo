@@ -27,6 +27,8 @@ internal fun TargetOverride.values(): Map<String, Any?> = linkedMapOf(
     "resolutionEngineField" to resolutionEngineField?.takeIf { it.isNotBlank() },
     "resolutionModelMethods" to resolutionModelMethods.takeIf { !it.isNullOrEmpty() },
     "resolutionApplyMethod" to resolutionApplyMethod?.takeIf { it.isNotBlank() },
+    "resolutionPreferenceClass" to resolutionPreferenceClass?.takeIf { it.isNotBlank() },
+    "resolutionPreferenceMethod" to resolutionPreferenceMethod?.takeIf { it.isNotBlank() },
     "doubleTapHandlers" to doubleTapHandlers.takeIf { !it.isNullOrEmpty() },
     "doubleTapLikeView" to doubleTapLikeView?.takeIf { it.isNotBlank() },
     "kmpVipModel" to kmpVipModel?.takeIf { it.isNotBlank() },

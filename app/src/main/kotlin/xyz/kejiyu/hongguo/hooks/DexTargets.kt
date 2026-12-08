@@ -33,6 +33,8 @@ internal data class TargetOverride(
     val resolutionEngineField: String? = null,
     val resolutionModelMethods: List<String>? = null,
     val resolutionApplyMethod: String? = null,
+    val resolutionPreferenceClass: String? = null,
+    val resolutionPreferenceMethod: String? = null,
     val doubleTapHandlers: List<String>? = null,
     val doubleTapLikeView: String? = null,
     val kmpVipModel: String? = null,
@@ -122,6 +124,8 @@ internal fun TargetOverride.merge(base: TargetOverride): TargetOverride = Target
     resolutionEngineField = base.resolutionEngineField ?: resolutionEngineField,
     resolutionModelMethods = base.resolutionModelMethods ?: resolutionModelMethods,
     resolutionApplyMethod = base.resolutionApplyMethod ?: resolutionApplyMethod,
+    resolutionPreferenceClass = base.resolutionPreferenceClass ?: resolutionPreferenceClass,
+    resolutionPreferenceMethod = base.resolutionPreferenceMethod ?: resolutionPreferenceMethod,
     doubleTapHandlers = base.doubleTapHandlers ?: doubleTapHandlers,
     doubleTapLikeView = base.doubleTapLikeView ?: doubleTapLikeView,
     kmpVipModel = base.kmpVipModel ?: kmpVipModel,
@@ -211,6 +215,8 @@ internal val TARGET_FIELDS = listOf(
     "resolutionEngineField",
     "resolutionModelMethods",
     "resolutionApplyMethod",
+    "resolutionPreferenceClass",
+    "resolutionPreferenceMethod",
     "doubleTapHandlers",
     "doubleTapLikeView",
     "kmpVipModel",
@@ -305,6 +311,8 @@ internal val KEY_TO_FIELD = mapOf(
     "resolutionController" to "resolutionController",
     "resolutionEngineField" to "resolutionEngineField",
     "resolutionApplyMethod" to "resolutionApplyMethod",
+    "resolutionPreferenceClass" to "resolutionPreferenceClass",
+    "resolutionPreferenceMethod" to "resolutionPreferenceMethod",
     "doubleTapHandlers" to "doubleTapHandlers",
     "doubleTapLikeView" to "doubleTapLikeView",
     "kmpVipModel" to "kmpVipModel",
@@ -995,17 +1003,50 @@ internal class DexTargetProbes(
                 callsCallee(m, "configResolution")
         }
         val apply = applyMethods.singleOrNull()
+        fun invokes(method: java.lang.reflect.Method): List<java.lang.reflect.Method> {
+            var found = emptyList<java.lang.reflect.Method>()
+            bridge.withBridge { dex ->
+                val query = org.luckypray.dexkit.query.FindMethod().apply {
+                    matcher(MethodMatcher().apply {
+                        declaredClass(method.declaringClass.name, StringMatchType.Equals, false)
+                        name(method.name, StringMatchType.Equals, false)
+                        paramTypes(*method.parameterTypes)
+                        returnType(method.returnType)
+                    })
+                }
+                found = dex.findMethod(query).singleOrNull()?.invokes.orEmpty().mapNotNull {
+                    runCatching { it.getMethodInstance(classLoader) }.getOrNull()
+                }
+            }
+            return found
+        }
+        val selectors = models.flatMap(::invokes).filter { method ->
+            java.lang.reflect.Modifier.isStatic(method.modifiers) && method.returnType.name == resolutionName &&
+                method.parameterTypes.map { it.name } == listOf(modelName, "[L$resolutionName;", "java.lang.String", "int")
+        }.distinct()
+        val preference = selectors.flatMap(::invokes).distinct().filter { method ->
+            java.lang.reflect.Modifier.isStatic(method.modifiers) && method.returnType.name == resolutionName &&
+                method.parameterTypes.contentEquals(arrayOf(String::class.java)) && usesStringDirect(
+                    method.declaringClass, method.name, "definition_cache",
+                )
+        }.singleOrNull()
+        record("resolutionPreferenceClass", if (preference != null) ProbeState.HIT else ProbeState.MISS,
+            preference?.declaringClass?.name ?: "原生画质偏好读取入口未唯一定位，不主动切画质")
+        record("resolutionPreferenceMethod", if (preference != null) ProbeState.HIT else ProbeState.MISS,
+            preference?.name ?: "原生画质偏好读取入口未唯一定位")
         record("resolutionController", ProbeState.HIT, best.name)
         record("resolutionEngineField", if (engine != null) ProbeState.HIT else ProbeState.AMBIGUOUS,
             engine?.name ?: "候选=${engineFields.map { it.name }}")
         record("resolutionModelMethods", ProbeState.HIT, models.joinToString { it.name })
         record("resolutionApplyMethod", if (apply != null) ProbeState.HIT else ProbeState.MISS,
-            apply?.name ?: "候选=${applyMethods.map { it.name }}，使用引擎配置入口")
+            apply?.name ?: "候选=${applyMethods.map { it.name }}，只用原生偏好读取入口，不主动调用引擎配置")
         return TargetOverride(
             resolutionController = best.name,
             resolutionEngineField = engine?.name,
             resolutionModelMethods = models.map { it.name }.distinct(),
             resolutionApplyMethod = apply?.name,
+            resolutionPreferenceClass = preference?.declaringClass?.name,
+            resolutionPreferenceMethod = preference?.name,
         )
     }
 

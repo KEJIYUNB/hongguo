@@ -67,6 +67,15 @@ internal object DexTargetValidation {
         field("resolutionEngineField", resolution, o.resolutionEngineField, "com.ss.ttvideoengine.TTVideoEngine")
         o.resolutionModelMethods.orEmpty().forEach { method("resolutionModelMethods", resolution, it, listOf("com.ss.ttvideoengine.model.VideoModel"), "void") }
         method("resolutionApplyMethod", resolution, o.resolutionApplyMethod, listOf("com.ss.ttvideoengine.Resolution"), "void")
+        val preference = load("resolutionPreferenceClass", o.resolutionPreferenceClass)
+        method("resolutionPreferenceMethod", preference, o.resolutionPreferenceMethod,
+            listOf("java.lang.String"), "com.ss.ttvideoengine.Resolution")
+        if (!o.resolutionPreferenceMethod.isNullOrBlank() && preference != null &&
+            preference.declaredMethods.none {
+                it.name == o.resolutionPreferenceMethod && java.lang.reflect.Modifier.isStatic(it.modifiers) &&
+                    it.returnType.name == "com.ss.ttvideoengine.Resolution" &&
+                    it.parameterTypes.contentEquals(arrayOf(String::class.java))
+            }) failures += "resolutionPreferenceMethod"
         val home = ProfileInspector.load("com.dragon.read.component.shortvideo.impl.v2.SeriesBookMallTabFragment", loader)
         method("homeFragmentMaskMethod", home, o.homeFragmentMaskMethod, listOf("boolean"), "void")
         field("homeFragmentMaskField", home, o.homeFragmentMaskField)

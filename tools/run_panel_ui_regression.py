@@ -1,6 +1,7 @@
 import argparse
 import importlib.util
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -24,6 +25,15 @@ def main():
     install = entry[entry.index('    override fun onPackageReady('):entry.index('    override fun onSystemServerStarting(')]
     assert install.index('AutoClose.install(this, pkg, proc)') < install.index('Hooks.installBusinessHooks(')
     prefs = hooks[hooks.index('    internal fun initPrefs('):hooks.index('    internal fun opacityHideEnabled(')]
+    feature_defaults = [('gAdOn', 'ad_block'), ('gVipOn', 'vip_unlock'), ('gVipIconOn', 'vip_icon'), ('gMasterOn', 'master_on')]
+    default_fields = []
+    default_loads = []
+    for flag, key in feature_defaults:
+        fields = re.findall(r'    (?:@Volatile )?internal var ' + flag + r' = (?:true|false)', hooks)
+        loads = re.findall(r'            ' + flag + r' = gPrefs!!\.getBoolean\("' + key + r'", (?:true|false)\)', prefs)
+        assert len(fields) == len(loads) == 1, (flag, fields, loads)
+        default_fields.append(fields[0])
+        default_loads.append(loads[0].replace('gPrefs!!', 'preferences'))
     assert prefs.index('AutoCloseStore.load(gPrefs!!)') < prefs.index('gMasterOn =') < prefs.index('AutoClose.bind(ctx)')
     panel = hooks[hooks.index('    internal fun showPanel('):hooks.index('    internal fun openPanel(')]
     assert panel.index('AutoClose.bind(act)') < panel.index('val p = panelPalette(act)')
@@ -80,6 +90,10 @@ def main():
         work = Path(temp)
         (work / 'settings.gradle').write_text("rootProject.name = 'panel-ui-regression'\n")
         repository = args.repository.replace('\\', '\\\\').replace("'", "\\'")
+        (work / 'CoreFeatureDefaultsFixture.kt').write_text(
+            'package xyz.kejiyu.hongguo.hooks\ninternal class CoreFeatureDefaultsFixture {\n' +
+            '\n'.join(default_fields) + '\nfun load(preferences:android.content.SharedPreferences) {\n' +
+            '\n'.join(default_loads) + '\n}\n}\n')
         (work / 'build.gradle').write_text("""
 plugins { id 'java' }
 repositories {
@@ -283,7 +297,6 @@ internal fun installTestGesture(module:MainHook,classLoader:ClassLoader) {
                  'recordPlaybackControlTouch','doubleTapCommentEnabledForCurrentPage','refreshCommentDialogState',
                  'isRightControlTouch','isCommentDialogCloseGraceActive','currentCommentHolder','rightViewAgencySnapshot',
                  'isAgencyInCurrentActivityWindow','isRightViewAgencyVisible','openCurrentCommentFromDoubleTap']
-        import re
         for name in names:
             gesture = re.sub(r'\b' + name + r'\b', 'Hooks.' + name, gesture)
         (work / 'FullscreenGesture.kt').write_text(gesture)
@@ -774,13 +787,15 @@ class RecyclerView(ctx:android.content.Context):android.widget.FrameLayout(ctx) 
             jar('org.jetbrains.kotlinx', 'kotlinx-coroutines-core-jvm', '1.6.4'),
             jar('org.jetbrains', 'annotations', '13.0'),
         ])
-        files = [work / 'BuildConfig.kt', work / 'LaunchArgs.kt', work / 'LaunchService.kt',
+        files = [work / 'CoreFeatureDefaultsFixture.kt', root / 'tools/panel_ui_tests/CoreFeatureDefaultsTest.kt', work / 'BuildConfig.kt', work / 'LaunchArgs.kt', work / 'LaunchService.kt',
                  source / 'HostCrashStore.kt', source / 'HostCrashReporter.kt', source / 'hooks/StartupManualPlayback.kt',
                  source / 'hooks/CrashTest.kt', root / 'tools/panel_ui_tests/CrashTestTest.kt',
                  source / 'hooks/CrashDialogs.kt', root / 'tools/panel_ui_tests/CrashDialogsTest.kt',
                  root / 'tools/panel_ui_tests/HostCrashTest.kt',
                  work / 'Hooks.kt', work / 'LogUtil.kt',
                  root / 'tools/panel_ui_tests/StartupHistoryTest.kt', work / 'HistoryFixture.kt', source / 'hooks/StartupHistory.kt', source / 'hooks/StartupPlaybackEditor.kt', root / 'tools/panel_ui_tests/AutoCloseTest.kt', source / 'hooks/AutoClosePolicy.kt', source / 'hooks/AutoClose.kt', source / 'hooks/AutoCloseEditor.kt', root / 'tools/panel_ui_tests/PanelUiTest.kt', source / 'hooks/NativeStatusBarState.kt', source / 'hooks/StatusScreenPolicy.kt', source / 'hooks/StatusScreenRules.kt', source / 'hooks/StatusScreenEditor.kt', root / 'tools/panel_ui_tests/StatusScreenTest.kt', root / 'tools/panel_ui_tests/NativeStatusBarOverlayTest.kt', *work.glob('StatusScreen*Fixture.kt'), source / 'hooks/PauseTopInsets.kt', source / 'hooks/FullscreenStatusPolicy.kt', root / 'tools/panel_ui_tests/PauseTopInsetsTest.kt', root / 'tools/panel_ui_tests/SeriesEntryLayoutTest.kt', root / 'tools/panel_ui_tests/ViewportStabilityTest.kt', root / 'tools/panel_ui_tests/HistoryEditLayoutTest.kt', source / 'hooks/HistoryEditLayout.kt', *work.glob('HistoryGap*Fixture.kt'), source / 'hooks/CnSeriesBottomReserve.kt', work / 'ReserveRootFixture.kt', work / 'ReserveGestureFixture.kt', work / 'NativeTitleFixture.kt', source / 'hooks/StatusBarContrast.kt', root / 'tools/panel_ui_tests/StatusBarContrastTest.kt', source / 'hooks/PanelComponents.kt', source / 'hooks/BottomTabEditor.kt',
+                 source / 'hooks/MineCardsPolicy.kt', source / 'hooks/MineCardsContract.kt', source / 'hooks/MineCardsControls.kt', source / 'hooks/MineCardsEditor.kt', root / 'tools/panel_ui_tests/MineCardsEditorTest.kt',
+                 source / 'hooks/MineSidebarPolicy.kt', source / 'hooks/MineSidebarContract.kt', source / 'hooks/MineSidebarControls.kt', source / 'hooks/MineSidebarEditor.kt', root / 'tools/panel_ui_tests/MineSidebarEditorTest.kt',
                  source / 'hooks/ControlOpacity.kt', source / 'hooks/VideoBackground.kt', source / 'hooks/SolidColorPicker.kt', source / 'hooks/VideoBackgroundEditor.kt', source / 'hooks/FullscreenComment.kt', source / 'hooks/FullscreenCommentRequest.kt', source / 'hooks/DoubleTapCommentEditor.kt', root / 'tools/panel_ui_tests/FullscreenCommentTest.kt', *work.glob('Fullscreen*.kt'), work / 'SolidRoundFixture.kt', work / 'SolidHolderFixture.kt', root / 'tools/panel_ui_tests/VideoBackgroundTest.kt', source / 'hooks/SidebarSettingsPolicy.kt', source / 'hooks/PreplayOverlayOwnership.kt', source / 'hooks/PreplayOverlayRecovery.kt', source / 'hooks/StartupPlaybackBlock.kt', source / 'hooks/CommentTargetPolicy.kt', source / 'hooks/PlaybackReflectionCache.kt', work / 'SaasVideoData.kt',
                  work / 'PreplayApi.kt', work / 'MainHook.kt', work / 'NativePreplayService.kt', work / 'TTVideoEngine.kt', source / 'SmoothDialog.kt']
         subprocess.run(['java', '-cp', compiler, 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
@@ -831,10 +846,11 @@ class RecyclerView(ctx:android.content.Context):android.widget.FrameLayout(ctx) 
             print('R8 regression: production request, history edit layout, status-screen and native status snapshot runtime optimized; module Function0 renamed, host callback kept in fixture loader')
         subprocess.run(['java', '-Drobolectric.dependency.repo.url=' + args.repository,
                         '-cp', runtime, 'org.junit.runner.JUnitCore'] + (args.test_class or [
+                        'xyz.kejiyu.hongguo.hooks.CoreFeatureDefaultsTest',
                         'xyz.kejiyu.hongguo.hooks.HostCrashTest',
                         'xyz.kejiyu.hongguo.hooks.CrashTestTest',
                         'xyz.kejiyu.hongguo.hooks.CrashDialogsTest',
-                        'xyz.kejiyu.hongguo.hooks.StartupHistoryTest', 'xyz.kejiyu.hongguo.hooks.AutoCloseTest', 'xyz.kejiyu.hongguo.hooks.PanelUiTest', 'xyz.kejiyu.hongguo.hooks.StatusScreenTest', 'xyz.kejiyu.hongguo.hooks.PauseTopInsetsTest', 'xyz.kejiyu.hongguo.hooks.SeriesEntryLayoutTest', 'xyz.kejiyu.hongguo.hooks.ViewportStabilityTest', 'xyz.kejiyu.hongguo.hooks.HistoryEditLayoutTest', 'xyz.kejiyu.hongguo.hooks.StatusBarContrastTest', 'xyz.kejiyu.hongguo.hooks.VideoBackgroundTest', 'xyz.kejiyu.hongguo.hooks.FullscreenCommentTest', 'xyz.kejiyu.hongguo.hooks.NativeStatusBarOverlayTest']), check=True)
+                        'xyz.kejiyu.hongguo.hooks.StartupHistoryTest', 'xyz.kejiyu.hongguo.hooks.AutoCloseTest', 'xyz.kejiyu.hongguo.hooks.MineSidebarEditorTest', 'xyz.kejiyu.hongguo.hooks.MineCardsEditorTest', 'xyz.kejiyu.hongguo.hooks.PanelUiTest', 'xyz.kejiyu.hongguo.hooks.StatusScreenTest', 'xyz.kejiyu.hongguo.hooks.PauseTopInsetsTest', 'xyz.kejiyu.hongguo.hooks.SeriesEntryLayoutTest', 'xyz.kejiyu.hongguo.hooks.ViewportStabilityTest', 'xyz.kejiyu.hongguo.hooks.HistoryEditLayoutTest', 'xyz.kejiyu.hongguo.hooks.StatusBarContrastTest', 'xyz.kejiyu.hongguo.hooks.VideoBackgroundTest', 'xyz.kejiyu.hongguo.hooks.FullscreenCommentTest', 'xyz.kejiyu.hongguo.hooks.NativeStatusBarOverlayTest']), check=True)
 
 
 if __name__ == '__main__':

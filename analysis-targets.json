@@ -3,8 +3,8 @@
   "purpose": "当前红果适配分析原包白名单。每次分析前核验实际 Manifest 和 SHA-256；不匹配则停止，不可自动改用缓存或旧包。",
   "module": {
     "packageName": "xyz.kejiyu.hongguo",
-    "versionName": "1.0.8",
-    "versionCode": 20261206
+    "versionName": "1.0.9",
+    "versionCode": 20261209
   },
   "targets": [
     {

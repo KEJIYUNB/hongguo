@@ -4,11 +4,8 @@ import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.content.Intent
-import android.database.ContentObserver
 import android.os.Bundle
 import android.os.SystemClock
-import android.provider.Settings
-import android.view.OrientationEventListener
 import android.view.View
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedInterface.Hooker
@@ -20,7 +17,6 @@ import xyz.kejiyu.hongguo.MainHook
 
 internal object AutoFullscreen {
     private val handler get() = Hooks.mainHandler
-    private var context: Context? = null
     private var current = WeakReference<Activity>(null)
     private var pendingSource = WeakReference<Activity>(null)
     private var owned = WeakReference<Activity>(null)
@@ -30,19 +26,80 @@ internal object AutoFullscreen {
     private var ownedTask = -1
     private val nativeDepth = ThreadLocal<Int>()
     private var attemptedHolder = WeakReference<Any>(null)
+    private var attemptedData = WeakReference<Any>(kotlin.run { null })
+    private var requestHolder = WeakReference<Any>(kotlin.run { null })
+    private var requestData = WeakReference<Any>(kotlin.run { null })
+    private var requestLaunched = false
+    private var recoveryDirection: RotationPosture? = kotlin.run { null }
+    private var recoveryUntil = 0L
+    private var recoveryChecks = 0
+    private var recoveryCalls = 0
+    private var recoveryReason = ""
+    private var recoveryStartedAt = 0L
     private var entry: Method? = null
-    private var listener: OrientationEventListener? = null
-    private var observer: ContentObserver? = null
+    private var listener: AutoFullscreenSensor? = null
+    private var sensorContext: Context? = kotlin.run { null }
     private var listening = false
-    private var observing = false
     private var installed = false
     private var pendingAt = -1L
     private var exiting = false
     private var invoking = false
     private val posture = RotationSettler()
     private val controllers = java.util.Collections.synchronizedMap(java.util.WeakHashMap<Any, Boolean>())
-    private val settle = Runnable { posture.commit(SystemClock.uptimeMillis())?.let(::applyPosture) }
-    private val expire = Runnable { clearPending() }
+    private val settle = Runnable { posture.commit(SystemClock.uptimeMillis())?.let(::beginRecovery) }
+    private val retry = Runnable { recover() }
+    private val expire = Runnable {
+        val launched = requestLaunched
+        clearPending()
+        if (!launched) {
+            attemptedHolder.clear()
+            attemptedData.clear()
+            deferRecovery("native_no_launch")
+        }
+    }
+
+    private fun stopRecovery() {
+        handler.removeCallbacks(retry)
+        recoveryDirection = null
+    }
+
+    private fun beginRecovery(direction: RotationPosture) {
+        stopRecovery()
+        recoveryDirection = direction
+        recoveryStartedAt = SystemClock.uptimeMillis()
+        recoveryUntil = recoveryStartedAt + 3_000L
+        recoveryChecks = 0
+        recoveryCalls = 0
+        recoveryReason = ""
+        LogUtil.info("横屏自动全屏：方向已稳定 | direction=$direction")
+        recover()
+    }
+
+    private fun deferRecovery(reason: String) {
+        handler.removeCallbacks(retry)
+        if (recoveryDirection == null) return
+        if (reason != recoveryReason) {
+            recoveryReason = reason
+            LogUtil.info("横屏自动全屏：等待条件恢复 | reason=$reason | calls=$recoveryCalls")
+        }
+        if (SystemClock.uptimeMillis() + 250L <= recoveryUntil && recoveryChecks < 14 && recoveryCalls < 4) {
+            handler.postDelayed(retry, 250L)
+        } else {
+            LogUtil.info("横屏自动全屏：本次方向重试结束 | reason=$reason | calls=$recoveryCalls")
+            stopRecovery()
+        }
+    }
+
+    private fun recover() {
+        val direction = recoveryDirection ?: return
+        val now = SystemClock.uptimeMillis()
+        if (!enabled() || !listening || now > recoveryUntil || posture.current(now) != direction) {
+            stopRecovery()
+            return
+        }
+        recoveryChecks++
+        applyPosture(direction)
+    }
 
     private fun supported(): Boolean = when (Hooks.gPkg) {
         TargetNames.CN_PACKAGE -> Hooks.gTargetVersionCode == 74767L
@@ -51,30 +108,22 @@ internal object AutoFullscreen {
     }
 
     private fun enabled(): Boolean = AutoFullscreenContract.enabled(
-        Hooks.gMasterOn, Hooks.gAutoFullscreenOn,
-        context?.let { runCatching { Settings.System.getInt(it.contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0) == 1 }.getOrDefault(false) } == true,
-        supported(),
+        Hooks.gMasterOn, Hooks.gAutoFullscreenOn, supported(),
     )
 
     private fun usable(activity: Activity): Boolean = !activity.isFinishing && !activity.isDestroyed &&
-        activity.packageName == Hooks.gPkg && !Hooks.isWindowedMode(activity)
+        activity.packageName == Hooks.gPkg && !activity.isInMultiWindowMode && !activity.isInPictureInPictureMode
+
+    private fun stopFor(reason: String) {
+        LogUtil.info("横屏自动全屏：本次方向停止 | reason=$reason | activity=${current.get()?.javaClass?.name} | calls=$recoveryCalls")
+        stopRecovery()
+    }
 
     fun install(application: Application, method: Method?) {
         entry = method?.apply { isAccessible = true }
         if (installed) return
         installed = true
-        context = application.applicationContext
-        listener = object : OrientationEventListener(application.applicationContext) {
-            override fun onOrientationChanged(orientation: Int) {
-                handler.removeCallbacks(settle)
-                if (!enabled()) return
-                val delay = posture.observe(orientation, SystemClock.uptimeMillis()) ?: return
-                handler.postDelayed(settle, delay)
-            }
-        }
-        observer = object : ContentObserver(handler) {
-            override fun onChange(selfChange: Boolean) { refresh() }
-        }
+        sensorContext = application.applicationContext
         application.registerComponentCallbacks(object : android.content.ComponentCallbacks {
             override fun onConfigurationChanged(newConfig: android.content.res.Configuration) { handler.post { refresh() } }
             override fun onLowMemory() {}
@@ -86,7 +135,6 @@ internal object AutoFullscreen {
                 if (current.get() === activity) {
                     current.clear()
                     stopListening()
-                    stopObserving()
                 }
             }
             override fun onActivityDestroyed(activity: Activity) {
@@ -101,8 +149,26 @@ internal object AutoFullscreen {
             override fun onActivityStopped(activity: Activity) {}
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
         })
-        Hooks.gCurrentActivity?.takeIf { it.hasWindowFocus() }?.let(::resume)
+        Hooks.gCurrentActivity?.takeIf { it.hasWindowFocus() || Hooks.gUiActive }?.let(::resume)
         LogUtil.info("横屏自动全屏：监听已安装 | entry=${method?.toGenericString() ?: "未命中，功能不启用"}")
+    }
+
+    private fun newListener(context: Context): AutoFullscreenSensor {
+        val startedAt = SystemClock.uptimeMillis()
+        var firstEvent = true
+        return AutoFullscreenSensor(context, handler) { orientation ->
+            handler.removeCallbacks(settle)
+            if (enabled()) {
+                val now = SystemClock.uptimeMillis()
+                if (firstEvent) {
+                    firstEvent = false
+                    LogUtil.info("横屏自动全屏：首个方向结果 | after=${now - startedAt}ms | angle=$orientation | activity=${current.get()?.javaClass?.name}")
+                }
+                val delay = posture.observe(orientation, now)
+                if (posture.current(now) != recoveryDirection) stopRecovery()
+                if (delay != null) handler.postDelayed(settle, delay)
+            }
+        }
     }
 
     fun rememberController(controller: Any?) {
@@ -110,7 +176,11 @@ internal object AutoFullscreen {
     }
 
     fun resume(activity: Activity) {
-        if (activity.packageName != Hooks.gPkg) return
+        if (!installed || activity.packageName != Hooks.gPkg) return
+        if (current.get() !== activity) {
+            posture.clear()
+            LogUtil.info("横屏自动全屏：前台会话已接通 | activity=${activity.javaClass.name} | focus=${activity.hasWindowFocus()} | ui=${Hooks.gUiActive}")
+        }
         current = WeakReference(activity)
         claim(activity)
         refresh()
@@ -129,6 +199,9 @@ internal object AutoFullscreen {
         owned = WeakReference(activity)
         ownedToken = token
         ownedTask = activity.taskId
+        attemptedHolder = requestHolder
+        attemptedData = requestData
+        stopRecovery()
         posture.clear()
         exiting = false
         clearPending()
@@ -144,45 +217,37 @@ internal object AutoFullscreen {
         val feature = Hooks.gMasterOn && Hooks.gAutoFullscreenOn && supported() && entry != null
         if (!feature) {
             stopListening()
-            stopObserving()
             clearPending()
             owned.clear()
             ownedToken = null
             attemptedHolder.clear()
+            attemptedData.clear()
             posture.clear()
             return
         }
         if (activity == null || !usable(activity)) {
+            if (listening) LogUtil.info("横屏自动全屏：暂停监听 | activity=${activity?.javaClass?.name} | multi=${activity?.isInMultiWindowMode} | pip=${activity?.isInPictureInPictureMode}")
             stopListening()
-            stopObserving()
             return
         }
-        if (!observing) runCatching {
-            context!!.contentResolver.registerContentObserver(Settings.System.getUriFor(Settings.System.ACCELEROMETER_ROTATION), false, observer!!)
-            observing = true
-        }.onFailure { LogUtil.warn("横屏自动全屏：旋转设置监听失败 ${it.javaClass.simpleName}") }
-        if (!enabled()) {
-            stopListening()
-            clearPending()
-            posture.clear()
-            return
-        }
-        if (!listening && listener?.canDetectOrientation() == true) {
-            listener?.enable()
+        if (!listening) {
+            val context = sensorContext ?: return
+            val sensor = newListener(context)
+            if (!sensor.start(activity.hasWindowFocus())) return
+            listener = sensor
             listening = true
+        } else if (activity.hasWindowFocus()) {
+            if (listener?.onFocus() != true) stopListening()
         }
     }
 
     private fun stopListening() {
         handler.removeCallbacks(settle)
-        posture.cancel()
-        if (listening) listener?.disable()
+        stopRecovery()
+        posture.clear()
+        listener?.stop()
+        listener = null
         listening = false
-    }
-
-    private fun stopObserving() {
-        if (observing) runCatching { context?.contentResolver?.unregisterContentObserver(observer!!) }
-        observing = false
     }
 
     private fun clearPending() {
@@ -190,14 +255,21 @@ internal object AutoFullscreen {
         pendingAt = -1L
         pendingToken = null
         pendingSource.clear()
+        requestHolder = WeakReference<Any>(kotlin.run { null })
+        requestData = WeakReference<Any>(kotlin.run { null })
+        requestLaunched = false
     }
 
     private fun beginRequest(activity: Activity) {
         pendingSource = WeakReference(activity)
         pendingToken = java.util.UUID.randomUUID().toString()
         pendingAt = SystemClock.uptimeMillis()
+        val holder = Hooks.currentShortVideoHolder()?.first
+        requestHolder = WeakReference(holder)
+        requestData = WeakReference<Any>(holder?.let { Hooks.findFieldValue(it, Hooks.gNames.fullscreenDataField) })
+        requestLaunched = false
         handler.removeCallbacks(expire)
-        handler.postDelayed(expire, 4_000L)
+        handler.postDelayed(expire, 700L)
     }
 
     fun skipNativeRequest(controller: Any, sourceName: String?): Boolean {
@@ -207,7 +279,6 @@ internal object AutoFullscreen {
         if (!usable(activity) || activity.javaClass.name == AutoFullscreenContract.LAND_ACTIVITY) return false
         if (pendingAt >= 0L && SystemClock.uptimeMillis() - pendingAt < 4_000L) return true
         beginRequest(activity)
-        Hooks.currentShortVideoHolder()?.first?.let { attemptedHolder = WeakReference(it) }
         return false
     }
 
@@ -218,7 +289,14 @@ internal object AutoFullscreen {
         try {
             return action()
         } finally {
-            if (previous == 0) nativeDepth.remove() else nativeDepth.set(previous)
+            if (previous == 0) {
+                nativeDepth.remove()
+                if (!invoking && pendingAt >= 0L && !requestLaunched) {
+                    clearPending()
+                    LogUtil.info("横屏自动全屏：原生首次请求未启动，立即释放等待")
+                    if (recoveryDirection != null) deferRecovery("native_returned_without_launch")
+                }
+            } else nativeDepth.set(previous)
         }
     }
 
@@ -226,43 +304,66 @@ internal object AutoFullscreen {
         if (!enabled() || pendingSource.get() !== activity || (nativeDepth.get() ?: 0) <= 0 && !invoking) return
         if (intent?.component?.className != AutoFullscreenContract.LAND_ACTIVITY) return
         pendingToken?.let { intent.putExtra(REQUEST_TOKEN, it) }
+        requestLaunched = true
+        handler.removeCallbacks(expire)
+        handler.postDelayed(expire, 4_000L)
+        attemptedHolder = requestHolder
+        attemptedData = requestData
+        stopRecovery()
     }
 
     private fun applyPosture(direction: RotationPosture) {
-        if (!enabled()) return
-        val activity = current.get() ?: return
-        if (!usable(activity) || !activity.hasWindowFocus()) return
+        if (!enabled()) return stopFor("feature_disabled")
+        val activity = current.get() ?: return stopFor("activity_missing")
+        if (!usable(activity)) return stopFor("activity_unusable")
+        if (!activity.hasWindowFocus()) return deferRecovery("window_focus")
         if (direction == RotationPosture.PORTRAIT) {
             attemptedHolder.clear()
-            if (owned.get() !== activity || exiting) return
+            attemptedData.clear()
+            if (owned.get() !== activity || exiting) return stopRecovery()
             exiting = true
             runCatching {
                 activity.onBackPressed()
                 LogUtil.info("横屏自动全屏：竖起请求退出原生横屏页")
+                stopRecovery()
                 handler.postDelayed({ if (owned.get() === activity && !activity.isFinishing) exiting = false }, 1_000L)
             }.onFailure {
                 exiting = false
                 LogUtil.warn("横屏自动全屏：退出失败 ${it.javaClass.simpleName}")
+                deferRecovery("exit_failed")
             }
             return
         }
-        if (activity.javaClass.name == AutoFullscreenContract.LAND_ACTIVITY || pendingAt >= 0L) return
-        val holder = Hooks.currentShortVideoHolder()?.first ?: return
-        val root = Hooks.shortVideoHolderRoot(holder) ?: return
-        if (!Hooks.isInsideCurrentActivityDecor(root) || attemptedHolder.get() === holder) return
-        val data = Hooks.findFieldValue(holder, Hooks.gNames.fullscreenDataField) ?: return
-        if (runCatching { data.javaClass.getField("vertical").getBoolean(data) }.getOrDefault(true)) return
-        val controller = findController(holder, root) ?: return
-        val method = entry ?: return
-        attemptedHolder = WeakReference(holder)
+        if (activity.javaClass.name == AutoFullscreenContract.LAND_ACTIVITY) return stopFor("already_native_fullscreen")
+        if (pendingAt >= 0L) return deferRecovery("request_pending")
+        val holder = Hooks.currentShortVideoHolder()?.first ?: return deferRecovery("holder_not_ready")
+        val root = Hooks.shortVideoHolderRoot(holder) ?: return deferRecovery("root_not_ready")
+        if (!Hooks.isInsideCurrentActivityDecor(root)) return deferRecovery("root_not_current")
+        val data = Hooks.findFieldValue(holder, Hooks.gNames.fullscreenDataField) ?: return deferRecovery("video_not_ready")
+        if (attemptedHolder.get() === holder && attemptedData.get() === data) return stopFor("video_launch_confirmed")
+        if (runCatching { data.javaClass.getField("vertical").getBoolean(data) }.getOrDefault(true)) {
+            LogUtil.info("横屏自动全屏：保留原生竖版视频")
+            return stopRecovery()
+        }
+        val controller = findController(holder, root) ?: return deferRecovery("controller_not_ready")
+        val method = entry ?: return stopRecovery()
+        if (recoveryCalls >= 4) return stopRecovery()
+        recoveryCalls++
         beginRequest(activity)
         invoking = true
+        val invokeAt = SystemClock.uptimeMillis()
         try {
             method.invoke(controller, data, AutoFullscreenContract.SENSOR_SOURCE, direction.orientation)
-            LogUtil.info("横屏自动全屏：请求原生全屏 | orientation=${direction.orientation}")
+            LogUtil.info("横屏自动全屏：请求原生全屏 | orientation=${direction.orientation} | attempt=$recoveryCalls | launch=$requestLaunched | readyAfter=${invokeAt - recoveryStartedAt}ms | invoke=${SystemClock.uptimeMillis() - invokeAt}ms")
         } catch (error: Throwable) {
             clearPending()
+            attemptedHolder.clear()
+            attemptedData.clear()
             LogUtil.warn("横屏自动全屏：进入失败 ${error.javaClass.simpleName}")
+            if (current.get() === activity && posture.current(SystemClock.uptimeMillis()) == direction) {
+                recoveryDirection = direction
+            }
+            deferRecovery("native_exception")
         } finally {
             invoking = false
         }
@@ -270,6 +371,21 @@ internal object AutoFullscreen {
 
     private fun findController(holder: Any, root: View): Any? {
         val type = entry?.declaringClass ?: return null
+        var ancestor: View? = root
+        repeat(16) {
+            val node = ancestor ?: return@repeat
+            val recycler = generateSequence<Class<*>>(node.javaClass) { it.superclass }
+                .any { it.name == "androidx.recyclerview.widget.RecyclerView" }
+            val adapter = if (recycler) runCatching {
+                node.javaClass.getMethod("getAdapter").apply { isAccessible = true }.invoke(node)
+            }.getOrNull() else null
+            if (adapter != null && type.isInstance(adapter)) {
+                rememberController(adapter)
+                LogUtil.info("横屏自动全屏：从当前视频原生父列表获取控制器 | class=${adapter.javaClass.name}")
+                return adapter
+            }
+            ancestor = node.parent as? View
+        }
         val found = LinkedHashSet<Any>()
         var level = listOf(holder)
         val seen = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Any, Boolean>())
