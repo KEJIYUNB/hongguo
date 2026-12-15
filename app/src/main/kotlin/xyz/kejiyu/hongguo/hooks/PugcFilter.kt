@@ -48,18 +48,32 @@ internal object PugcFilter {
             val states = WeakHashMap<Any, State>()
             val handler = Handler(Looper.getMainLooper())
             fun state(host: Any): State = synchronized(states) { states.getOrPut(host) { State() } }
-            fun enabled() = Hooks.gMasterOn && (Hooks.gBlockPugcOn || Hooks.gBlockLiveOn)
+            fun blockedTypes(): Set<String> = if (Hooks.gBlockMotionComicOn) Hooks.gBlockedFeedVideoTypes else emptySet()
+            fun enabled() = Hooks.gMasterOn && (Hooks.gBlockPugcOn || Hooks.gBlockLiveOn || blockedTypes().isNotEmpty() ||
+                (Hooks.gBlockFeedTagsOn && Hooks.gBlockedFeedTags.isNotEmpty()))
             fun filter(items: List<*>): PugcFilterResult = FeedContentFilterPolicy.filter(items,
-                Hooks.gBlockPugcOn, Hooks.gBlockLiveOn)
+                Hooks.gBlockPugcOn, Hooks.gBlockLiveOn, blockedTypes(),
+                Hooks.gBlockFeedTagsOn && Hooks.gBlockedFeedTags.isNotEmpty(), Hooks.gBlockedFeedTags)
             val liveAvailable = runCatching { Class.forName(FeedContentFilterPolicy.LIVE_MODEL, false, loader) }.isSuccess
             LogUtil.info("直播推荐过滤类型核对 | model=${FeedContentFilterPolicy.LIVE_MODEL} | available=$liveAvailable | enabled=${Hooks.gBlockLiveOn}")
             fun report(entry: String, original: List<*>, result: PugcFilterResult) {
                 if (result.removed == 0) return
                 val live = if (Hooks.gBlockLiveOn) original.count { FeedContentFilterPolicy.isLiveModel(it) } else 0
-                val pugc = result.removed - live
+                val pugc = if (Hooks.gBlockPugcOn) original.count {
+                    !(Hooks.gBlockLiveOn && FeedContentFilterPolicy.isLiveModel(it)) && PugcFilterPolicy.isPugcModel(it)
+                } else 0
+                val blocked = blockedTypes()
+                val videoType = if (blocked.isNotEmpty()) original.count {
+                    !(Hooks.gBlockLiveOn && FeedContentFilterPolicy.isLiveModel(it)) &&
+                        !(Hooks.gBlockPugcOn && PugcFilterPolicy.isPugcModel(it)) &&
+                        FeedVideoTypePolicy.isBlocked(FeedTagRegistry.videoType(it)?.key, blocked)
+                } else 0
+                val tagged = (result.removed - live - pugc - videoType).coerceAtLeast(0)
                 if (pugc > 0) LogUtil.incr("pugcVideoFiltered")
                 if (live > 0) LogUtil.incr("liveFeedFiltered")
-                LogUtil.info("信息流内容已过滤 | entry=$entry | total=${original.size} | personal=$pugc | live=$live | removed=${result.removed} | kept=${result.items.size}")
+                if (videoType > 0) LogUtil.incr("motionComicFeedFiltered")
+                if (tagged > 0) LogUtil.incr("tagFeedFiltered")
+                LogUtil.info("信息流内容已过滤 | entry=$entry | total=${original.size} | personal=$pugc | live=$live | videoType=$videoType | tag=$tagged | removed=${result.removed} | kept=${result.items.size}")
             }
             fun refill(host: Any, state: State) {
                 val token = state.refill.reserve()

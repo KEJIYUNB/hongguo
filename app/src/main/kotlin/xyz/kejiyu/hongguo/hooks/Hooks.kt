@@ -906,6 +906,14 @@ object Hooks {
     internal const val PUG_VIDEO_PREF = "block_pugc_video"
     internal var gBlockLiveOn = false
     internal const val LIVE_FEED_PREF = "block_feed_live"
+    @Volatile internal var gBlockMotionComicOn = false
+    internal const val MOTION_COMIC_FEED_PREF = "block_feed_motion_comic"
+    @Volatile internal var gBlockedFeedVideoTypes: Set<String> = emptySet()
+    internal const val BLOCKED_FEED_VIDEO_TYPES_PREF = "blocked_feed_video_types"
+    @Volatile internal var gBlockFeedTagsOn = false
+    internal const val TAG_FEED_PREF = "block_feed_tags"
+    @Volatile internal var gBlockedFeedTags: Set<String> = emptySet()
+    internal const val BLOCKED_FEED_TAGS_PREF = "blocked_feed_tags"
     internal var gVipOn = true
     internal var gVipIconOn = true
     @Volatile internal var gMaxQualityOn = false
@@ -1286,7 +1294,20 @@ object Hooks {
             gRestoreControlsOnPause = gPrefs!!.getBoolean("restore_controls_pause", false)
             gBlockPugcOn = gPrefs!!.getBoolean(PUG_VIDEO_PREF, false)
             gBlockLiveOn = gPrefs!!.getBoolean(LIVE_FEED_PREF, false)
-            LogUtil.info("内容过滤 | blockPugc=$gBlockPugcOn | blockLive=$gBlockLiveOn | keys=$PUG_VIDEO_PREF,$LIVE_FEED_PREF")
+            gBlockMotionComicOn = gPrefs!!.getBoolean(MOTION_COMIC_FEED_PREF, false)
+            val typesStored = gPrefs!!.contains(BLOCKED_FEED_VIDEO_TYPES_PREF)
+            gBlockedFeedVideoTypes = if (typesStored) {
+                FeedVideoTypePolicy.decode(gPrefs!!.getString(BLOCKED_FEED_VIDEO_TYPES_PREF, ""))
+            } else {
+                // One-time migration: the old switch meant both motion-comic types. Persist empty as well,
+                // so removing the last entry does not bring it back on the next launch.
+                val migrated = if (gBlockMotionComicOn) FeedVideoTypePolicy.DEFAULT_BLOCKED else emptySet()
+                gPrefs!!.edit().putString(BLOCKED_FEED_VIDEO_TYPES_PREF, FeedVideoTypePolicy.encode(migrated)).apply()
+                migrated
+            }
+            gBlockFeedTagsOn = gPrefs!!.getBoolean(TAG_FEED_PREF, false)
+            gBlockedFeedTags = FeedTagPolicy.decode(gPrefs!!.getString(BLOCKED_FEED_TAGS_PREF, ""))
+            LogUtil.info("内容过滤 | blockPugc=$gBlockPugcOn | blockLive=$gBlockLiveOn | typeFilter=$gBlockMotionComicOn | types=${gBlockedFeedVideoTypes.sorted()} | tags=$gBlockFeedTagsOn | tagCount=${gBlockedFeedTags.size} | keys=$PUG_VIDEO_PREF,$LIVE_FEED_PREF,$MOTION_COMIC_FEED_PREF,$BLOCKED_FEED_VIDEO_TYPES_PREF,$TAG_FEED_PREF,$BLOCKED_FEED_TAGS_PREF")
             gVipOn = gPrefs!!.getBoolean("vip_unlock", true)
             gVipIconOn = gPrefs!!.getBoolean("vip_icon", true)
             gMaxQualityOn = gPrefs!!.getBoolean("max_quality", false)
@@ -1429,6 +1450,16 @@ object Hooks {
 
         if (key == DOWNLOAD_LIMIT_PREF || key == DEFAULT_SPEED_PREF || key == "master_on") editor.commit()
         else editor.apply()
+    }
+
+    internal fun saveBlockedFeedTags(tags: Collection<String>) {
+        gBlockedFeedTags = FeedTagPolicy.distinctTags(tags)
+        gPrefs?.edit()?.putString(BLOCKED_FEED_TAGS_PREF, FeedTagPolicy.encode(gBlockedFeedTags))?.apply()
+    }
+
+    internal fun saveBlockedFeedVideoTypes(types: Collection<String>) {
+        gBlockedFeedVideoTypes = FeedVideoTypePolicy.normalizeBlocked(types)
+        gPrefs?.edit()?.putString(BLOCKED_FEED_VIDEO_TYPES_PREF, FeedVideoTypePolicy.encode(gBlockedFeedVideoTypes))?.apply()
     }
 
     internal fun normalizeDefaultSpeed(value: Float): Float {
@@ -7732,6 +7763,15 @@ object Hooks {
             addSwitch("屏蔽信息流直播推荐", "只移除刷视频时插入的直播卡片，不处理头像直播标记；已有缓存需重启或重新加载", { gBlockLiveOn }, {
                 gBlockLiveOn = it
             }, LIVE_FEED_PREF)
+            addSwitch("屏蔽指定视频类型", "点此查看卡片实际读到的内部类型、官方类型名和次数，并移除或新增屏蔽条目。开启且名单为空时默认屏蔽漫剧和动态漫剧（1004／1007）；不按标题猜测", { gBlockMotionComicOn }, { enabled ->
+                if (enabled && gBlockedFeedVideoTypes.isEmpty()) {
+                    saveBlockedFeedVideoTypes(FeedVideoTypePolicy.DEFAULT_BLOCKED)
+                }
+                gBlockMotionComicOn = enabled
+            }, MOTION_COMIC_FEED_PREF, onRowAction = { FeedVideoTypeEditor.show(act, p) })
+            addSwitch("按题材标签屏蔽推荐", "点此设置标签和查看实际读到的题材。读取宿主卡片自带的分类表及官方反馈选项里的结构化分类，精确匹配，覆盖普通推荐与漫剧；没有分类证据的卡片不会被拦截", { gBlockFeedTagsOn }, {
+                gBlockFeedTagsOn = it
+            }, TAG_FEED_PREF, onRowAction = { FeedTagEditor.show(act, p) })
 
             addSection("播放与手势")
             addSwitch("横屏自动全屏", "独立于系统自动旋转：横放进入原生全屏，竖起退出；仅支持可横屏视频", { gAutoFullscreenOn }, { gAutoFullscreenOn = it }, AUTO_FULLSCREEN_PREF)
