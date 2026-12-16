@@ -49,6 +49,7 @@ internal object PreplayOverlayRecovery {
     private val pending = WeakHashMap<Activity, DrawGuard>()
     private val main = Handler(Looper.getMainLooper())
     private var manager: Any? = null
+    private var preview: WeakReference<FrameLayout>? = null
 
     private fun call(owner: Any, name: String): Any? = PlaybackReflectionCache.call(owner, name)
 
@@ -67,20 +68,30 @@ internal object PreplayOverlayRecovery {
     private fun reset() {
         pending.values.toList().forEach { it.close() }
         rendered.clear()
+        preview = null
     }
 
     fun install(module: MainHook, loader: ClassLoader, playerName: String) {
-        if (Hooks.gPkg != "com.phoenix.read" || Hooks.gTargetVersionCode != 74767L) return
+        val domestic = Hooks.gPkg == "com.phoenix.read" && Hooks.gTargetVersionCode == CnHost.CODE
+        if (!domestic && !Hooks.isOversea74332()) return
         runCatching {
             val api = Class.forName("com.dragon.read.component.shortvideo.api.NsShortVideoApi", false, loader)
             val instance = api.getField("IMPL").get(null) ?: error("短视频服务未初始化")
             val native = api.getMethod("getVideoFeedFastPlayManager").invoke(instance) ?: error("首帧预播管理器不存在")
             val start = PreplayOverlayOwnership.startMethod(native.javaClass) ?: error("首帧预播入口不唯一")
+            reset()
             manager = native
             module.hook(start).setId("preplayOverlayStart")
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                 .intercept(XposedInterface.Hooker { chain ->
-                    if (Looper.myLooper() == Looper.getMainLooper()) reset() else main.post { reset() }
+                    val container = chain.getArg(1) as? FrameLayout
+                    val begin = Runnable {
+                        reset()
+                        if (container != null && Hooks.isOversea74332() && isPreviewSlot(container)) {
+                            preview = WeakReference(container)
+                        }
+                    }
+                    if (Looper.myLooper() == Looper.getMainLooper()) begin.run() else main.post(begin)
                     chain.proceed()
                 })
             val player = Class.forName(playerName, false, loader)
@@ -149,17 +160,42 @@ internal object PreplayOverlayRecovery {
     private fun validActivity(activity: Activity): Boolean = Hooks.gMasterOn && Hooks.gUiActive &&
         activity === Hooks.gCurrentActivity && !activity.isFinishing && !activity.isDestroyed
 
+    private fun isPreviewSlot(view: View): Boolean = Hooks.viewEntryName(view) == "fl_pre_play_container"
+
+    private fun findPreviewSibling(decor: View): FrameLayout? {
+        for (renderer in rendered.keys.toList()) {
+            if (renderer.rootView !== decor) continue
+            val content = generateSequence(renderer) { it.parent as? View }
+                .firstOrNull { Hooks.viewEntryName(it) == "fragment_frame" } ?: continue
+            val root = content.parent as? FrameLayout ?: continue
+            if (Hooks.viewEntryName(root) != "root_layout") continue
+            val slot = (0 until root.childCount).mapNotNull { root.getChildAt(it) as? FrameLayout }
+                .singleOrNull(::isPreviewSlot) ?: continue
+            preview = WeakReference(slot)
+            return slot
+        }
+        return null
+    }
+
     private fun overlayContainers(activity: Activity): List<FrameLayout> {
         val native = manager ?: return emptyList()
-        return PlaybackReflectionCache.weakReferenceFields(native.javaClass).mapNotNull { field ->
+        val overseas = Hooks.isOversea74332()
+        val decor = activity.window.decorView
+        val known = if (overseas) preview?.get()?.takeIf { it.rootView === decor && isPreviewSlot(it) } else null
+        if (known != null) return listOfNotNull(known.takeIf { PreplayOverlayOwnership.hasPreview(it, true) })
+        val candidates = PlaybackReflectionCache.weakReferenceFields(native.javaClass).mapNotNull { field ->
             runCatching {
                 field.isAccessible = true
                 ((field.get(if (Modifier.isStatic(field.modifiers)) null else native) as? WeakReference<*>)?.get() as? FrameLayout)
             }.getOrNull()
         }.distinct().filter { container ->
-            container.rootView === activity.window.decorView &&
-                (0 until container.childCount).any { PreplayOverlayOwnership.isRenderer(container.getChildAt(it)) }
+            container.rootView === decor && (!overseas || isPreviewSlot(container))
         }
+        if (overseas && candidates.isEmpty()) {
+            return listOfNotNull(findPreviewSibling(decor)?.takeIf { PreplayOverlayOwnership.hasPreview(it, true) })
+        }
+        if (overseas && candidates.size == 1) preview = WeakReference(candidates.single())
+        return candidates.filter { PreplayOverlayOwnership.hasPreview(it, overseas) }
     }
 
     fun schedule() {
@@ -213,17 +249,16 @@ internal object PreplayOverlayRecovery {
                 PreplayOverlayOwnership.contains(page, view) && PreplayOverlayOwnership.majorityVisible(view)
         }
         val active = candidates.singleOrNull()?.key ?: return false
-        val containers = overlayContainers(activity)
-        val container = containers.filter { candidate ->
-            candidate !== page && !PreplayOverlayOwnership.contains(page, candidate) &&
-                (0 until candidate.childCount).any { PreplayOverlayOwnership.isRenderer(candidate.getChildAt(it)) }
+        val container = overlayContainers(activity).filter { candidate ->
+            candidate !== page && !PreplayOverlayOwnership.contains(page, candidate)
         }.singleOrNull() ?: return false
         var removed = false
         Hooks.internalViewMutation {
-            if (PreplayOverlayOwnership.removeTransferred(container, active, page) > 0) {
+            val count = PreplayOverlayOwnership.removeTransferred(container, active, page, Hooks.isOversea74332())
+            if (count > 0) {
                 removed = true
                 LogUtil.incr("preplayStaleRendererRemoved")
-                LogUtil.info("已清理首帧预播残留 | container=${Hooks.viewEntryName(container)} | active=${active.javaClass.name} | handoff=$source | 不释放当前播放器")
+                LogUtil.info("已清理首帧预播残留 | count=$count | container=${Hooks.viewEntryName(container)} | active=${active.javaClass.name} | handoff=$source | 不释放当前播放器")
             }
         }
         return removed

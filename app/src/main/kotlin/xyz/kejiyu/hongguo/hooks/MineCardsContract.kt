@@ -16,7 +16,6 @@ internal data class MineCardsTarget(val method: Method, val composerIndex: Int, 
 internal object MineCardsContract {
     private const val TONE = "com.dragon.read.kmp.mine.page.model.MineForegroundTone"
     private const val ID = "com.dragon.read.kmp.mine.config.JgZoneItemId"
-    private const val COMPOSER = "androidx.compose.runtime.Composer"
     private const val MODIFIER = "androidx.compose.ui.Modifier"
     private fun fields(type: Class<*>): List<Field> = type.declaredFields.filterNot { Modifier.isStatic(it.modifiers) }
     private fun copy(type: Class<*>, first: Class<*>, size: IntRange): Method? = type.declaredMethods.singleOrNull { method ->
@@ -30,8 +29,9 @@ internal object MineCardsContract {
             val p = member.parameterTypes.map { it.name }
             Modifier.isStatic(member.modifiers) && member.returnType == Void.TYPE && p.size in setOf(19, 21) &&
                 p[1] == TONE && p.count { it == "kotlinx.coroutines.flow.StateFlow" } == 1 &&
-                p.count { it == "androidx.compose.runtime.State" } == 2 &&
-                p.takeLast(5) == listOf(MODIFIER, COMPOSER, "int", "int", "int")
+                p[p.size - 5] == MODIFIER && p.takeLast(3) == listOf("int", "int", "int") &&
+                member.parameterTypes.count(ComposeUiContract::isState) == 2 &&
+                ComposeUiContract.scopeGetter(member.parameterTypes[p.size - 4]) != null
         } ?: return null
         val shape = shape(method.parameterTypes[0]) ?: return null
         val entryIndices = method.parameterTypes.indices.filter { index ->
@@ -44,7 +44,7 @@ internal object MineCardsContract {
         val entry = entryIndices.singleOrNull() ?: return null
         val constructor = method.parameterTypes[entry].getDeclaredConstructor(Boolean::class.javaPrimitiveType,
             Boolean::class.javaPrimitiveType).apply { isAccessible = true }
-        val composer = method.parameterTypes.indexOfFirst { it.name == COMPOSER }
+        val composer = method.parameterCount - 4
         MineCardsTarget(method.apply { isAccessible = true }, composer, composer + 1, entry, constructor, shape)
     }.getOrNull()
 

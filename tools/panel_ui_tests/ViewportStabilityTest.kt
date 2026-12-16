@@ -45,6 +45,7 @@ class ViewportStabilityTest {
         Hooks.gPkg="com.phoenix.read"
         Hooks.gMasterOn=true
         Hooks.gBottomTabsOn=true
+        Hooks.gAppForeground=true
         Hooks.gVideoPaused=false
         Hooks.gSavedViewStates.clear()
         Hooks.gPauseForcedStates.clear()
@@ -62,19 +63,19 @@ class ViewportStabilityTest {
         gesture=VideoGestureDetectLayout(activity)
         root.addView(video,FrameLayout.LayoutParams(-1,-1).apply{bottomMargin=120})
         root.addView(gesture,FrameLayout.LayoutParams(-1,-1).apply{bottomMargin=120})
-        named(video,"ibp",0x7f020001)
-        named(gesture,"e2m",0x7f020002)
+        named(video,"ibx",0x7f020001)
+        named(gesture,"e2p",0x7f020002)
         val layer=FrameLayout(activity)
         val slot=FrameLayout(activity)
         val body=FrameLayout(activity)
         val row=LinearLayout(activity)
         val container=FrameLayout(activity)
         catalog=FrameLayout(activity)
-        named(layer,"i3y",0x7f020003)
+        named(layer,"i45",0x7f020003)
         named(slot,"hg",0x7f020004)
         named(row,"apl",0x7f020005)
         named(container,"ape",0x7f020006)
-        named(catalog,"i8h",0x7f020007)
+        named(catalog,"i8p",0x7f020007)
         root.addView(layer);layer.addView(slot);slot.addView(body);body.addView(row);row.addView(container);container.addView(catalog)
         catalog.visibility=View.GONE
     }
@@ -92,8 +93,90 @@ class ViewportStabilityTest {
         Hooks.gPauseForcedStates.clear()
         Hooks.reserveGapForTest=0
         Hooks.frameHolder=null
+        Hooks.gAppForeground=true
         Hooks.gCurrentActivity=null
         activity.finish()
+    }
+
+    @Test fun recentTasksKeepTheReclaimedTabSpaceAcrossFocusLoss() {
+        video.layoutParams=FrameLayout.LayoutParams(-1,-1)
+        video.addView(SurfaceView(activity),FrameLayout.LayoutParams(1264,711,Gravity.CENTER))
+        Hooks.gSavedViewStates[tab]=SavedViewState(View.VISIBLE,1f)
+        tab.visibility=View.GONE
+        Hooks.reserveForTest(pager,tab)
+        val center=rendererTop()
+        assertEquals(2780,pager.height)
+        repeat(3) {
+            Hooks.gAppForeground=false
+            Hooks.stopPlaybackViewport(activity)
+            assertEquals("onPause restored the hidden Tab margin",0,margin(pager))
+            Hooks.frameHolder=null
+            Hooks.updateHomeTabReserves(tab)
+            assertEquals("late visibility callback reopened the bottom strip",0,margin(pager))
+            assertEquals(center,rendererTop())
+            assertEquals(2780,pager.height)
+            Hooks.gAppForeground=true
+            Hooks.frameHolder=FrameHolder(pager,CommentVideoIdentity("series","vid",""))
+            Hooks.reserveForTest(pager,tab)
+            assertEquals(center,rendererTop())
+        }
+        Hooks.frameHolder=null
+        Hooks.updateHomeTabReserves(tab)
+        assertEquals(165,margin(pager))
+    }
+
+    @Test fun retainedPagerReleasesLatestNativeMarginOnWindowChangeOrDisable() {
+        Hooks.reserveForTest(pager,tab)
+        Hooks.gAppForeground=false
+        Hooks.stopPlaybackViewport(activity)
+        Hooks.frameHolder=null
+        Hooks.applyHomeTabReserve(pager,false,188,tab)
+        assertEquals(0,margin(pager))
+        Hooks.stopPlaybackViewport(null)
+        assertEquals(188,margin(pager))
+        assertTrue(Hooks.homeTabReserves.isEmpty())
+        Hooks.gAppForeground=true
+        Hooks.frameHolder=FrameHolder(pager,CommentVideoIdentity("series","vid",""))
+        Hooks.reserveForTest(pager,tab)
+        Hooks.gAppForeground=false
+        Hooks.gMasterOn=false
+        Hooks.stopPlaybackViewport(activity)
+        assertEquals(188,margin(pager))
+    }
+
+    @Test fun whiteBackdropStaysUntilWindowHandoff() {
+        val native=android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK)
+        val previousColor=VideoBackgroundStore.color
+        val previousEnabled=VideoBackgroundStore.enabled
+        val previousVersion=Hooks.gTargetVersionCode
+        try {
+            Hooks.gTargetVersionCode=74964L
+            Hooks.gBottomTabsOn=false
+            video.background=native
+            VideoBackgroundStore.setColor(null,android.graphics.Color.WHITE)
+            VideoBackgroundStore.setEnabled(null,true)
+            VideoBackground.applyRound(video)
+            val applied=video.background
+            assertEquals(android.graphics.Color.WHITE,(applied as android.graphics.drawable.ColorDrawable).color)
+            Hooks.gAppForeground=false
+            Hooks.stopPlaybackViewport(activity)
+            assertSame(applied,video.background)
+            Hooks.stopPlaybackViewport(null)
+            assertSame(native,video.background)
+        } finally {
+            VideoBackground.restore()
+            VideoBackgroundStore.setEnabled(null,previousEnabled)
+            VideoBackgroundStore.setColor(null,previousColor)
+            Hooks.gTargetVersionCode=previousVersion
+        }
+    }
+
+    @Test fun backgroundDoesNotExpandAnUnclaimedPager() {
+        Hooks.gAppForeground=false
+        Hooks.frameHolder=null
+        Hooks.reserveForTest(pager,tab)
+        assertFalse(Hooks.keepPausedViewport(activity))
+        assertEquals(165,margin(pager))
     }
 
     @Test fun mainPagerDoesNotShrinkWhenBottomBarReturnsOnPause() {

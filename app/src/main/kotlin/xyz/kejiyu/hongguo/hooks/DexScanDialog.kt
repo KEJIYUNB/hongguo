@@ -44,6 +44,21 @@ internal class DexScanDialog(private val onClosed: () -> Unit) {
         }
     }
 
+    private val retry = object : Runnable {
+        override fun run() {
+            if (!pending || acknowledged) return
+            refresh()
+        }
+    }
+    private fun activityForUi(): Activity? {
+        val cached = resumed?.get()
+        if (cached != null && !cached.isFinishing && !cached.isDestroyed) return cached
+        val current = Hooks.gCurrentActivity ?: return null
+        if (current.isFinishing || current.isDestroyed) return null
+        resumed = WeakReference(current)
+        return current
+    }
+
     fun onResume(activity: Activity) {
         resumed = WeakReference(activity)
         main.post { if (resumed?.get() === activity) refresh() }
@@ -56,10 +71,10 @@ internal class DexScanDialog(private val onClosed: () -> Unit) {
         }
     }
 
-    fun onPause(activity: Activity) {
+    fun onPause(activity: Activity, destroyed: Boolean = false) {
         if (resumed?.get() !== activity) return
         resumed?.clear()
-        closeWindow()
+        if (destroyed) closeWindow()
     }
 
     fun render(snapshot: DexScanSnapshot) {
@@ -94,8 +109,13 @@ internal class DexScanDialog(private val onClosed: () -> Unit) {
 
     private fun refresh() {
         if (!pending || launching) return
-        val activity = resumed?.get() ?: return
-        if (activity.isFinishing || activity.isDestroyed || !activity.window.decorView.isAttachedToWindow) return
+        val activity = activityForUi()
+        if (activity == null || activity.isFinishing || activity.isDestroyed || !activity.window.decorView.isAttachedToWindow) {
+            main.removeCallbacks(retry)
+            if (pending && !acknowledged) main.postDelayed(retry, 800L)
+            return
+        }
+        main.removeCallbacks(retry)
         if (dialog == null) {
             try { create(activity) } catch (e: Throwable) {
                 closeWindow()
@@ -127,7 +147,9 @@ internal class DexScanDialog(private val onClosed: () -> Unit) {
             setProgress(state.completed, true)
         }
         actions?.visibility = if (running && !backgroundAllowed) View.GONE else View.VISIBLE
-        restart?.visibility = if (success) View.VISIBLE else View.GONE
+        val failed = state.phase == DexScanPhase.FAILED
+        restart?.visibility = if (success || failed) View.VISIBLE else View.GONE
+        restart?.text = if (success) "重启" else "重启后重查"
         later?.text = when {
             success -> "稍后重启"
             running -> "后台运行"
@@ -180,7 +202,7 @@ internal class DexScanDialog(private val onClosed: () -> Unit) {
         later = button("稍后重启", false).apply { setOnClickListener { acknowledge() } }
         restart = button("重启", true).apply {
             setOnClickListener {
-                if (launching || state.phase != DexScanPhase.SUCCESS) return@setOnClickListener
+                if (launching || (state.phase != DexScanPhase.SUCCESS && state.phase != DexScanPhase.FAILED)) return@setOnClickListener
                 launching = true
                 DexRestart.request(activity, onReady = { acknowledge() }, onFailure = { error ->
                     launching = false
@@ -199,6 +221,11 @@ internal class DexScanDialog(private val onClosed: () -> Unit) {
         current.configureWindow(widthFraction = 0.90f, dimAmount = 0.56f)
         dialog = current
         current.show()
+    }
+
+    fun hideForBackground() {
+        if (acknowledged) return
+        closeWindow()
     }
 
     fun dismissForBackground() {

@@ -91,7 +91,8 @@ internal object DexAutoResolver {
             val missing = coverage.unresolved.sorted()
             LogUtil.info("DEX字段覆盖：总槽位=${TARGET_FIELDS.size} | 保留未用=$UNUSED_TARGET_FIELDS | 未命中=$missing | 原生路径=${coverage.nativePaths} | 原始空字段=${result.override.missed.sorted()} | 布局资源与稳定接口另行校验")
             LogUtil.info("DEX自动适配：横屏全屏入口 | method=${resolved.fullscreenEnterMethod} | dataField=${resolved.fullscreenDataField} | 未命中时不启用自动横屏")
-            LogUtil.info("DEX自动适配：全屏观看按钮 | class=${resolved.fullscreenWatchClass} | 未命中时只关闭独立隐藏功能")
+            if (nativeFullscreenWatchPath(pkg, versionCode)) LogUtil.info("全屏观看：进入播放页时按图标、标题和父层定位")
+            else LogUtil.info("DEX自动适配：全屏观看按钮 | class=${resolved.fullscreenWatchClass} | 未命中时只关闭独立隐藏功能")
             LogUtil.info("DEX自动适配：完整性 | 结构问题=$problems | 未命中=$missing | 分数不是功能通过率")
             if (problems.isNotEmpty()) {
                 LogUtil.warn("DEX自动适配：关键入口未通过结构校验，不保存适配表 | problems=$problems")

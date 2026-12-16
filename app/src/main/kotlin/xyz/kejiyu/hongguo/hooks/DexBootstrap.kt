@@ -101,7 +101,7 @@ internal object DexBootstrap {
                                     ui.onResume(context)
                                 }
                                 if (context is Activity && method.name in setOf("callActivityOnPause", "callActivityOnDestroy")) {
-                                    ui.onPause(context)
+                                    ui.onPause(context, method.name == "callActivityOnDestroy")
                                 } else {
                                     accept(context)
                                 }
@@ -121,8 +121,8 @@ internal object DexBootstrap {
             main.postDelayed({
                 val snapshot = progress.snapshot
                 if (!installed.get() && !snapshot.terminal) {
-                    LogUtil.warn("DEX启动：查询超过20秒仍未返回，关闭等待弹窗但保留后台查询 | phase=${snapshot.phase} | stage=${snapshot.title} | completed=${snapshot.completed}/${snapshot.total}")
-                    ui.dismissForBackground()
+                    LogUtil.warn("DEX启动：查询超过20秒仍未返回，隐藏等待弹窗但保留后台查询与结果提示 | phase=${snapshot.phase} | stage=${snapshot.title} | completed=${snapshot.completed}/${snapshot.total}")
+                    ui.hideForBackground()
                 }
             }, 20000L)
             worker.execute {

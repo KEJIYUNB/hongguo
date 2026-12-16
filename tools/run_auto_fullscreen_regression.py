@@ -1,3 +1,4 @@
+from hook_sources import read_hooks
 import argparse
 import importlib.util
 import os
@@ -66,6 +67,7 @@ open class Application:Context() {
  val componentCallbacks=ArrayList<ComponentCallbacks>()
  fun registerComponentCallbacks(callback:ComponentCallbacks){componentCallbacks.add(callback)}
  interface ActivityLifecycleCallbacks {
+  fun onActivityPreCreated(activity:Activity,savedInstanceState:Bundle?) {}
   fun onActivityCreated(activity:Activity,savedInstanceState:Bundle?)
   fun onActivityResumed(activity:Activity)
   fun onActivityPaused(activity:Activity)
@@ -77,6 +79,9 @@ open class Application:Context() {
 }
 class Window {val decorView=android.view.View()}
 open class Activity:Context() {
+ var requestedOrientation=11
+  set(value){field=value;orientationWrites++}
+ var orientationWrites=0
  var isFinishing=false;var isDestroyed=false;var isChangingConfigurations=false
  var intent:android.content.Intent?=kotlin.run { null };var taskId=1;var focus=true;var windowed=false;var metricReduced=false;var back=0
  val isInMultiWindowMode:Boolean get()=windowed
@@ -163,7 +168,7 @@ import android.view.View
 import com.dragon.read.component.shortvideo.data.saas.video.SaasVideoData
 internal object TargetNames {const val CN_PACKAGE="com.phoenix.read";const val OVERSEA_PACKAGE="com.phoenix.read.oversea.gp"}
 internal object Hooks {
- val mainHandler=Handler();var gPkg=TargetNames.CN_PACKAGE;var gTargetVersionCode=74767L
+ val mainHandler=Handler();var gPkg=TargetNames.CN_PACKAGE;var gTargetVersionCode=74964L
  var gMasterOn=true;var gAutoFullscreenOn=true;var gUiActive=true;var gCurrentActivity:Activity?=kotlin.run { null }
  var appCtx:android.content.Context?=kotlin.run { null };val gNames=Names();var holder:Holder?=kotlin.run { null }
  fun isWindowedMode(activity:Activity)=activity.windowed||activity.metricReduced
@@ -221,7 +226,7 @@ private fun verify(value:Boolean,message:String){check(value){message};checks++}
 fun main(args:Array<String>) {
  val scenario=args[0];val overseas=args[1]=="oversea";val rotation=args[2].toInt()
  Hooks.gPkg=if(overseas)TargetNames.OVERSEA_PACKAGE else TargetNames.CN_PACKAGE
- Hooks.gTargetVersionCode=if(overseas)74332 else 74767
+ Hooks.gTargetVersionCode=if(overseas)74332 else 74964
  val activity=Activity();val app=Application();app.contentResolver.rotate=rotation
  if(scenario=="startup-focus") activity.focus=false
  val late=scenario in setOf("late-ui-focus","late-ui-ready","late-already-active","late-focus-feature-ready","ui-before-install",
@@ -525,6 +530,30 @@ fun main(args:Array<String>) {
    angle(0);advance(180);verify(land.back==0,"owned page exit waits for focus")
    land.focus=true;advance(250);verify(land.back==1,"portrait exit rechecked after focus without new sensor angle")
   }
+  "reverse-native-throws"->{
+   activity.requestedOrientation=3;angle(90);advance(70)
+   verify(!AutoFullscreen.skipNativeRequest(controller,AutoFullscreenContract.SENSOR_SOURCE),"accept host launch")
+   val result=runCatching {AutoFullscreen.nativeRequest(AutoFullscreenContract.SENSOR_SOURCE){launch();error("launch failure")}}
+   verify(result.isFailure&&activity.requestedOrientation==3,"restore immediately on native launch failure")
+  }
+  "reverse-fail","reverse-expire","reverse-disabled","reverse-host","reverse-native-first"->{
+   activity.requestedOrientation=3
+   if(scenario=="reverse-native-first"){
+    angle(90);advance(70)
+    verify(!AutoFullscreen.skipNativeRequest(controller,AutoFullscreenContract.SENSOR_SOURCE),"allow early native entry")
+    AutoFullscreen.nativeRequest(AutoFullscreenContract.SENSOR_SOURCE){launch()}
+   }else{
+    controller.onEnter={launch();if(scenario=="reverse-fail")error("start failed")}
+    angle(90);advance(180)
+   }
+   if(scenario!="reverse-fail")verify(activity.requestedOrientation==8,"right turn handed over before native launch")
+   when(scenario){
+    "reverse-expire","reverse-native-first"->advance(4001)
+    "reverse-disabled"->{Hooks.gAutoFullscreenOn=false;AutoFullscreen.refresh()}
+    "reverse-host"->{activity.requestedOrientation=1;advance(4001)}
+   }
+   verify(activity.requestedOrientation==(if(scenario=="reverse-host")1 else 3),"failed or cancelled handoff restores only our request")
+  }
   "native-first"->{
    angle(270);advance(80)
    verify(!AutoFullscreen.skipNativeRequest(controller,AutoFullscreenContract.SENSOR_SOURCE),"first native sensor request allowed")
@@ -610,7 +639,7 @@ fun main(args:Array<String>) {
  val overseas=args.firstOrNull()=="oversea"
  val initialRotation=args.getOrNull(1)?.toInt()?:1
  Hooks.gPkg=if(overseas)TargetNames.OVERSEA_PACKAGE else TargetNames.CN_PACKAGE
- Hooks.gTargetVersionCode=if(overseas)74332 else 74767
+ Hooks.gTargetVersionCode=if(overseas)74332 else 74964
  val app=Application()
  app.contentResolver.rotate=initialRotation
  val activity=object:Activity(){override val packageName=Hooks.gPkg}
@@ -633,11 +662,18 @@ fun main(args:Array<String>) {
  event(233);advance(1)
  verify(controller.calls==1&&controller.direction==0,"driver enters at wider landscape angle in 180ms")
  verify(controller.source==AutoFullscreenContract.SENSOR_SOURCE,"same native entry source")
+ verify(activity.orientationWrites==0,"left launch does not touch portrait source")
  event(270,50);advance(1000);verify(controller.calls==1,"stable holding does not spam requests")
  AutoFullscreen.nativeRequest(AutoFullscreenContract.SENSOR_SOURCE){AutoFullscreen.markLaunch(activity,targetIntent)}
  val land=ShortSeriesLandActivity().apply{intent=targetIntent}
  val callback=app.lifecycle.single()
  callback.onActivityPaused(activity);callback.onActivityCreated(land,kotlin.run { null });callback.onActivityResumed(land)
+ verify(land.requestedOrientation==0,"owned page must apply the launch direction before new samples")
+ angle(90);advance(179);verify(land.requestedOrientation==0,"opposite side must settle")
+ advance(1);verify(land.requestedOrientation==8,"right turn must rotate the existing landscape page")
+ angle(270);advance(180);verify(land.requestedOrientation==0&&land.back==0&&controller.calls==1,"switch sides in place")
+ angle(-1);advance(180);angle(270);advance(180)
+ verify(land.orientationWrites==3,"same side must not rewrite orientation")
  angle(325);advance(180)
  verify(land.back==1,"portrait exits owned automatic page at 180ms")
  angle(0);advance(300);verify(land.back==1,"owned page exit deduplicated")
@@ -648,6 +684,7 @@ fun main(args:Array<String>) {
  callback.onActivityPaused(activity);callback.onActivityCreated(manual,kotlin.run { null });callback.onActivityResumed(manual)
  angle(35);advance(180)
  verify(manual.back==0,"manual fullscreen never auto-exited")
+ angle(90);advance(180);verify(manual.orientationWrites==0,"never rotate manual fullscreen")
  callback.onActivityPaused(manual);callback.onActivityResumed(activity)
  event(0);advance(180)
  var before=controller.calls
@@ -687,6 +724,21 @@ fun main(args:Array<String>) {
  activity.focus=true;event(0);advance(180)
  event(90);advance(180)
  verify(controller.calls==before+1&&controller.direction==8,"reverse landscape enters after protections cleared")
+ verify(activity.requestedOrientation==8,"right orientation must be requested before Android starts the new page")
+ val reverse=ShortSeriesLandActivity().apply{intent=targetIntent}
+ callback.onActivityPaused(activity)
+ callback.onActivityPreCreated(reverse,kotlin.run { null })
+ verify(reverse.requestedOrientation==8,"reverse direction must be set before the native onCreate")
+ verify(activity.requestedOrientation==11,"source released after target takes over")
+ callback.onActivityCreated(reverse,kotlin.run { null });callback.onActivityResumed(reverse)
+ verify(reverse.requestedOrientation==8,"reverse launch survives source pause and sensor reset")
+ reverse.windowed=true;AutoFullscreen.refresh();angle(270);advance(180)
+ verify(reverse.orientationWrites==1,"multi-window must not apply sensor rotations")
+ reverse.windowed=false;AutoFullscreen.refresh()
+ Hooks.gAutoFullscreenOn=false;AutoFullscreen.refresh()
+ verify(reverse.requestedOrientation==11,"disable returns automatic page to native orientation")
+ callback.onActivityPaused(reverse);callback.onActivityDestroyed(reverse);callback.onActivityResumed(activity)
+ Hooks.gAutoFullscreenOn=true;AutoFullscreen.refresh()
  AutoFullscreen.install(app,entry)
  verify(app.lifecycle.size==1,"install remains idempotent")
  verify(android.provider.Settings.System.reads==0,"no reads of global rotation setting on sensor or launch paths")
@@ -704,7 +756,7 @@ fun main(args:Array<String>) {
  verify(sensor().active,"feature on resumes while system stays locked")
  Hooks.gTargetVersionCode=-1;AutoFullscreen.refresh()
  verify(!sensor().active,"unsupported version still stops independent sensor")
- Hooks.gTargetVersionCode=if(overseas)74332 else 74767;AutoFullscreen.refresh()
+ Hooks.gTargetVersionCode=if(overseas)74332 else 74964;AutoFullscreen.refresh()
  AutoFullscreen.install(app,kotlin.run { null })
  AutoFullscreen.refresh()
  verify(!sensor().active,"missing native query target still disables feature")
@@ -752,14 +804,14 @@ def main():
     source = args.baseline_source or root / 'app/src/main/kotlin/xyz/kejiyu/hongguo/hooks'
     with tempfile.TemporaryDirectory(prefix='hongguo-auto-fullscreen-') as directory:
         work = Path(directory)
-        hook_source = (source / 'Hooks.kt').read_text()
+        hook_source = read_hooks(source)
         startup_method = base.method(hook_source, 'scheduleStartupUiApply')
         session_method = base.method(hook_source, 'startPeriodicScan')
         for name, content in files.items():
             content = content.replace('__PRODUCTION_STARTUP_UI__', startup_method)
             content = content.replace('__PRODUCTION_START_UI_SESSION__', session_method)
             (work / name).write_text(content)
-        sources = list(work.glob('*.kt')) + [source / name for name in ['AutoFullscreenPolicy.kt', 'AutoFullscreen.kt', 'AutoFullscreenSensor.kt']]
+        sources = list(work.glob('*.kt')) + [source / name for name in ['CnHost.kt', 'AutoFullscreenPolicy.kt', 'AutoFullscreen.kt', 'AutoFullscreenSensor.kt']]
         subprocess.run(['java', '-cp', compiler, 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler', '-nowarn', '-no-stdlib',
                         '-no-reflect', '-classpath', stdlib, '-d', str(work / 'classes')] + list(map(str, sources)), check=True)
         runtime = str(work / 'classes') + ':' + stdlib
@@ -802,7 +854,7 @@ def main():
                     subprocess.run(['java', '-cp', runtime, 'xyz.kejiyu.hongguo.hooks.TestKt', edition, rotation], check=True)
         for edition in ['cn', 'oversea']:
             for rotation in ['0', '1']:
-                for scenario in ['raw-watchdog', 'raw-watchdog-bounded', 'raw-watchdog-cancel', 'raw-focus-first', 'raw-focus-idempotent', 'raw-direct', 'raw-focus-received', 'raw-stale', 'raw-old-callback', 'raw-no-sensor', 'raw-register-failed', 'raw-flat', 'late-ui-focus', 'late-ui-ready', 'late-already-active', 'late-focus-feature-ready', 'ui-before-install', 'late-ui-first-portrait', 'late-ui-idempotent', 'late-ui-master-off', 'cold-metrics-on-turn', 'cold-window-metrics', 'cold-existing-adapter', 'cold-native-rejected', 'cold-pip', 'cold-wrong-adapter', 'startup-focus', 'multiwindow', 'focus', 'holder', 'controller', 'root', 'no-launch', 'exception', 'bounded',
+                for scenario in ['reverse-native-throws','reverse-fail','reverse-expire','reverse-disabled','reverse-host','reverse-native-first','raw-watchdog', 'raw-watchdog-bounded', 'raw-watchdog-cancel', 'raw-focus-first', 'raw-focus-idempotent', 'raw-direct', 'raw-focus-received', 'raw-stale', 'raw-old-callback', 'raw-no-sensor', 'raw-register-failed', 'raw-flat', 'late-ui-focus', 'late-ui-ready', 'late-already-active', 'late-focus-feature-ready', 'ui-before-install', 'late-ui-first-portrait', 'late-ui-idempotent', 'late-ui-master-off', 'cold-metrics-on-turn', 'cold-window-metrics', 'cold-existing-adapter', 'cold-native-rejected', 'cold-pip', 'cold-wrong-adapter', 'startup-focus', 'multiwindow', 'focus', 'holder', 'controller', 'root', 'no-launch', 'exception', 'bounded',
                                  'launch-exception', 'turn-away', 'unknown', 'background', 'disabled', 'sensor-stream', 'vertical',
                                  'session', 'reuse', 'unbind', 'portrait-focus', 'native-first']:
                     subprocess.run(['java', '-cp', runtime, 'xyz.kejiyu.hongguo.hooks.ReliabilityTestKt',
@@ -813,7 +865,7 @@ def main():
     assert 'SensorManager.SENSOR_DELAY_UI, 0, handler' in sensor
     assert 'active !== this' in sensor and 'elapsedRealtimeNanos()' in sensor
     assert all(token not in production + sensor for token in ['ACCELEROMETER_ROTATION', 'Settings.System', 'ContentObserver', 'stopObserving'])
-    hooks = (source / 'Hooks.kt').read_text()
+    hooks = read_hooks(source)
     assert '独立于系统自动旋转：横放进入原生全屏' in hooks
     assert 'Hooks.isWindowedMode' not in production
     assert 'activity.isInMultiWindowMode' in production and 'activity.isInPictureInPictureMode' in production

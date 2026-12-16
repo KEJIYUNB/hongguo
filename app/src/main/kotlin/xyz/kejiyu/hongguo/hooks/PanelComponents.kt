@@ -118,7 +118,7 @@ internal class PanelGlyph(ctx: Context, color: Int, private val sliders: Boolean
 }
 
 internal class PanelSection(
-    ctx: Context, private val title: String, private val palette: PanelPalette, expanded: Boolean = false,
+    ctx: Context, val title: String, private val palette: PanelPalette, expanded: Boolean = false,
     private val emptySummary: String = "更多操作",
 ) : LinearLayout(ctx) {
     private var expanded = expanded
@@ -175,7 +175,7 @@ internal class PanelSection(
 
     fun refreshSummary() {
         val active = switches.count { it.isChecked }
-        subtitle.text = if (switches.isEmpty()) emptySummary else "${switches.size} 项设置 · $active 项已开启"
+        subtitle.text = if (switches.isEmpty()) emptySummary else "${body.childCount} 项设置 · $active 项已开启"
         header.contentDescription = "$title，${subtitle.text}，${if (expanded) "已展开，点击收起" else "已收起，点击展开"}"
         if (Build.VERSION.SDK_INT >= 30) header.stateDescription = if (expanded) "已展开" else "已收起"
     }
@@ -199,6 +199,13 @@ internal class PanelSection(
         val running = revealAnimator
         revealAnimator = null
         running?.cancel()
+    }
+
+    fun revealForSearch() {
+        cancelReveal()
+        expanded = true
+        settleReveal()
+        refreshSummary()
     }
 
     private fun setExpanded(value: Boolean) {
@@ -283,7 +290,7 @@ internal class PanelWatermark(ctx: Context, color: Int) : Drawable() {
 
 internal class PanelSheet(ctx: Context, p: PanelPalette, title: String, subtitle: String) : LinearLayout(ctx) {
     val content = LinearLayout(ctx).apply { orientation = VERTICAL }
-    private val scroll = ScrollView(ctx).apply {
+    val scroll = ScrollView(ctx).apply {
         isFillViewport = true
         isVerticalScrollBarEnabled = false
         overScrollMode = View.OVER_SCROLL_NEVER
@@ -317,13 +324,14 @@ internal class PanelSheet(ctx: Context, p: PanelPalette, title: String, subtitle
     private val watermark = PanelWatermark(ctx, p.textSecondary)
     private var previous: WeakReference<PanelSheet>? = null
     private var previousVisibility = View.VISIBLE
+    val heading = LinearLayout(ctx)
 
     init {
         orientation = VERTICAL
         background = PanelUi.background(ctx, p.page, 26f, p.divider)
         clipToOutline = true
         overlay.add(watermark)
-        val header = LinearLayout(ctx).apply {
+        heading.apply {
             orientation = VERTICAL
             setPadding(PanelUi.dp(ctx, 20f), PanelUi.dp(ctx, 22f), PanelUi.dp(ctx, 20f), PanelUi.dp(ctx, 4f))
             addView(PanelUi.text(ctx, title, 21f, p.text, true).apply { isAccessibilityHeading = true })
@@ -331,7 +339,7 @@ internal class PanelSheet(ctx: Context, p: PanelPalette, title: String, subtitle
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = PanelUi.dp(ctx, 8f) })
         }
-        addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(heading, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         val viewport = FrameLayout(ctx)
         viewport.addView(scroll, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         viewport.addView(View(ctx).apply {

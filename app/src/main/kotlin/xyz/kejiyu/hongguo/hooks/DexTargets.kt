@@ -1719,7 +1719,7 @@ internal class DexTargetProbes(
     }
 
     private fun probeFullscreenWatch(): TargetOverride {
-        if (appTag.startsWith("hongguo:com.phoenix.read:74767:")) {
+        if (appTag.startsWith("hongguo:com.phoenix.read:${CnHost.CODE}:")) {
             record("fullscreenWatchClass", ProbeState.NATIVE, "当前国版使用原生全屏文字及父容器识别，不查询国际版独立按钮布局")
             return TargetOverride()
         }
@@ -1886,15 +1886,14 @@ internal class DexTargetProbes(
             return TargetOverride()
         }
         var out = TargetOverride()
-        val refresh = ProfileInspector.allMethods(loaded).filter { m ->
-            m.returnType == Void.TYPE && m.parameterTypes.contentEquals(arrayOf(java.lang.Boolean.TYPE, java.lang.Boolean.TYPE)) &&
-                callsCallee(m, "setSystemUiVisibility")
-        }.map { it.name }.distinct()
-        out = if (refresh.size == 1) {
-            record("seriesFragmentRefreshMethod", ProbeState.HIT, "${loaded.name}.${refresh.first()}")
-            out.copy(seriesFragmentRefreshMethod = refresh.first())
+        val refresh = QueryCandidateContracts.seriesRefreshMethod(loaded, declaredMethods(loaded),
+            { usesString(it, "changeMaskViewBg") }, { callsCallee(it, "setVisibility") },
+            { callsCallee(it, "setSystemUiVisibility") })
+        out = if (refresh != null) {
+            record("seriesFragmentRefreshMethod", ProbeState.HIT, "${loaded.name}.${refresh.name}")
+            out.copy(seriesFragmentRefreshMethod = refresh.name)
         } else {
-            record("seriesFragmentRefreshMethod", ProbeState.MISS, "候选=$refresh")
+            record("seriesFragmentRefreshMethod", ProbeState.MISS, "未找到唯一的双布尔遮罩刷新方法")
             out
         }
         val pager = ProfileInspector.allMethods(loaded).filter { method ->

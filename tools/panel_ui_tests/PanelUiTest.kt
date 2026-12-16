@@ -1,5 +1,9 @@
 package xyz.kejiyu.hongguo.hooks
 
+import androidx.compose.runtime.Box
+import com.dragon.read.component.biz.impl.bookmall.videotab.leftslidepage.VideoFeedTabLeftSlideKmpFragment
+import com.dragon.read.leftslidepage.*
+import io.github.libxposed.api.XposedInterface
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.graphics.Canvas
@@ -33,6 +37,84 @@ class PanelUiTest {
         val controller=Robolectric.buildActivity(Activity::class.java).setup()
         activities.add(controller)
         return controller.get()
+    }
+
+    @Test fun sidebar74964RetainsOfflineAndFollowsNativeRefresh() {
+        val original=activity()
+        val res=original.resources
+        val icons=object:android.content.res.Resources(res.assets,res.displayMetrics,res.configuration) {
+            override fun getIdentifier(name:String?,type:String?,pkg:String?)=when(name) {
+                "icon_mine_icon_setting_new_light" -> 11
+                "icon_mine_icon_setting_new_dark" -> 12
+                else -> 0
+            }
+        }
+        val host=object:Activity() {
+            override fun getResources()=icons
+            override fun getPackageName()="com.phoenix.read"
+        }
+        val item=m1(FunctionItemType.OFFLINE_CACHE,"离线缓存","a","b","")
+        val reserve=m1(FunctionItemType.RESERVE,"预约","c","d","")
+        val source=n1(Any(),listOf(item,reserve))
+        val box=Box(source)
+        val page=VideoFeedTabLeftSlideKmpFragment(q1(box),host)
+        val module=xyz.kejiyu.hongguo.MainHook()
+        SidebarSettingsEntry.install(module,page.javaClass.classLoader!!)
+        fun run(name:String,owner:Any,arguments:List<Any?>,native:()->Any?) {
+            val hook=module.hooks.entries.single { it.key.name==name }.value
+            hook.intercept(object:XposedInterface.Chain {
+                override val thisObject=owner
+                override val args=arguments
+                override fun proceed()=native()
+            })
+        }
+        val root=LinearLayout(original)
+        run("onCreateContent",page,emptyList()){root}
+        val first=box.getValue() as n1
+        assertSame(source.header, first.header)
+        assertEquals(listOf("离线缓存","模块设置","预约"),first.rows.map { it.name })
+        assertEquals(2,source.rows.size)
+        assertSame(item,first.rows.first())
+        assertEquals("res:///11",first.rows[1].light)
+        assertEquals("res:///12",first.rows[1].dark)
+        run("setValue",box,listOf(first)){box.setValue(first)}
+        assertSame(first,box.getValue())
+        val incoming=n1(Any(),listOf(reserve,item))
+        run("setValue",box,listOf(incoming)){box.setValue(incoming)}
+        val second=box.getValue() as n1
+        assertEquals(listOf("预约","离线缓存","模块设置"),second.rows.map { it.name })
+        val cb=VideoFeedTabLeftSlideKmpFragment.`funDepend$1`(page)
+        var nativeClicks=0
+        Hooks.panelOpens=0
+        for (row in second.rows) run("e",cb,listOf(row,emptyMap<String,String>())) {nativeClicks++}
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(2,nativeClicks)
+        assertEquals(1,Hooks.panelOpens)
+    }
+
+    @Test fun playbackSlots74964NeedTheirOwnParentAndLabel() {
+        val context=activity()
+        val stack=LinearLayout(context)
+        Hooks.topNames[stack]="g8m"
+        for ((id,role) in mapOf("ckf" to RightControlKind.COMMENT,"fs3" to RightControlKind.LIKE,"i77" to RightControlKind.SHARE,
+            "fim" to RightControlKind.FAVORITE,"hf6" to RightControlKind.RELATED,"gdp" to RightControlKind.RELATED)) {
+            val view=LinearLayout(context)
+            Hooks.topNames[view]=id
+            assertNull(Hooks.rightKindByKnownId(view))
+            Hooks.topNames[stack]=when(id){"fim"->"i91"; "hf6","gdp"->"hf7";else->"g8m"}
+            stack.addView(view)
+            assertEquals(role,Hooks.rightKindByKnownId(view))
+        }
+        val row=LinearLayout(context)
+        val label=TextView(context).apply { text="全屏观看" }
+        Hooks.topNames[label]="cz5"
+        row.addView(label)
+        assertFalse(Hooks.isFullscreenWatchControl(row))
+        stack.addView(row)
+        Hooks.topNames[stack]="jtu"
+        assertTrue(Hooks.isFullscreenWatchControl(row))
+        label.text="其他"
+        assertFalse(Hooks.isFullscreenWatchControl(row))
     }
 
     @Test fun sidebarStateOwnerRecognitionMatchesObservedObfuscatedContracts() {
@@ -76,6 +158,9 @@ class PanelUiTest {
     }
 
     @After fun releaseWindows() {
+        ProgressPin.stop()
+        ProgressPin.enabled=false
+        Hooks.gProgressOff=false
         PreplayOverlayRecovery.onUiStopped()
         org.robolectric.shadows.ShadowDialog.getLatestDialog()?.dismiss()
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(1,java.util.concurrent.TimeUnit.SECONDS)
@@ -263,6 +348,117 @@ class PanelUiTest {
         BottomTabEditor.show(activity,Hooks.panelPalette(activity))
         val empty=org.robolectric.shadows.ShadowDialog.getLatestDialog()
         assertTrue(descendants(empty.window!!.decorView).filterIsInstance<TextView>().any { it.text.toString().startsWith("尚未发现底部入口") })
+    }
+
+    @Test fun progressExtensionIsIndependentAndSaved() {
+        val a=activity()
+        Hooks.gPrefs=a.getSharedPreferences("progress-menu",0).apply {edit().clear().commit()}
+        ControlOpacityStore.load(Hooks.gPrefs!!)
+        Hooks.showOpacityEditor(a,Hooks.panelPalette(a),OpacityControl.PROGRESS) {}
+        val dialog=org.robolectric.shadows.ShadowDialog.getLatestDialog()
+        val switches=descendants(dialog.window!!.decorView).filterIsInstance<Switch>()
+        val pin=switches.single {it.contentDescription=="固定进度条位置"}
+        assertFalse(pin.isChecked)
+        (pin.parent as View).performClick()
+        assertTrue(ProgressPin.enabled)
+        assertTrue(Hooks.gPrefs!!.getBoolean(ProgressPin.PREF,false))
+        assertFalse(Hooks.gProgressOff)
+        assertFalse(switches.single {it.contentDescription=="透明显示"}.isChecked)
+        pin.performClick()
+        assertFalse(ProgressPin.enabled)
+        assertFalse(Hooks.gPrefs!!.getBoolean(ProgressPin.PREF,true))
+    }
+
+    @Config(qualifiers="w400dp-h850dp-mdpi")
+    @Test fun progressStaysInListCoordinatesUntilIdleOrCancel() {
+        val a=activity()
+        val pager=androidx.viewpager2.widget.ViewPager2(a)
+        val list=androidx.recyclerview.widget.RecyclerView(a)
+        a.setContentView(pager)
+        pager.addView(list,360,700)
+        fun page():fixture.ProgressLayer {
+            val page=android.widget.FrameLayout(a)
+            val bar=fixture.ProgressLayer(a)
+            bar.addView(fixture.Track(a),360,12)
+            bar.addView(View(a),4,4)
+            page.addView(bar,android.widget.FrameLayout.LayoutParams(360,24).apply {topMargin=620})
+            list.addView(page,360,700)
+            return bar
+        }
+        val outgoing=page()
+        val incoming=page()
+        val from=outgoing.parent as View
+        val to=incoming.parent as View
+        Hooks.gCurrentActivity=a
+        Hooks.gUiActive=true
+        Hooks.gMasterOn=true
+        measurePanel(a.window.decorView,400,850)
+        measurePanel(pager,360,700)
+        assertTrue(outgoing.isShown)
+        assertTrue("visible progress layer",outgoing.getGlobalVisibleRect(Rect()))
+        assertEquals(1,Hooks.playbackValue(pager,"getOrientation"))
+        assertTrue(Hooks.isInsideCurrentActivityDecor(list))
+        to.translationY=700f
+        outgoing.alpha=0.5f
+        outgoing.transitionAlpha=0.8f
+        ProgressPin.start(list)
+        assertEquals(0.8f,outgoing.transitionAlpha,0.01f)
+        ProgressPin.enabled=true
+        pager.orientation=0
+        ProgressPin.start(list)
+        assertEquals(0.8f,outgoing.transitionAlpha,0.01f)
+        pager.orientation=1
+        Hooks.gProgressOff=true
+        ControlOpacityStore.setEnabled(null,OpacityControl.PROGRESS,false)
+        ProgressPin.start(list)
+        assertEquals(0.8f,outgoing.transitionAlpha,0.01f)
+        Hooks.gProgressOff=false
+        Hooks.gMasterOn=false
+        ProgressPin.start(list)
+        assertEquals(0.8f,outgoing.transitionAlpha,0.01f)
+        Hooks.gMasterOn=true
+        ProgressPin.start(list)
+        assertEquals(0f,outgoing.transitionAlpha,0f)
+        assertEquals(0f,incoming.transitionAlpha,0f)
+        assertEquals(1f,outgoing.getChildAt(0).transitionAlpha,0f)
+        assertEquals(0.5f,outgoing.alpha,0f)
+        val overlay=ReflectionHelpers.getField<ViewGroup>(list.overlay,"mOverlayViewGroup")
+        val drawings=ReflectionHelpers.getField<List<android.graphics.drawable.Drawable>>(overlay,"mDrawables")
+        val pinned=drawings.single()
+        assertEquals(Rect(0,620,360,644),pinned.bounds)
+        assertEquals(102,pinned.alpha)
+        val late=page()
+        ProgressPin.attached(late.parent as View)
+        assertEquals(0f,late.transitionAlpha,0f)
+        for(offset in listOf(-210,-450,-40,0,140,380,700)) {
+            from.translationY=offset.toFloat()
+            to.translationY=(offset-700).toFloat()
+            ProgressPin.start(list)
+            assertEquals(Rect(0,620,360,644),drawings.single().bounds)
+        }
+        ProgressPin.stop(pager)
+        assertEquals(1,drawings.size)
+        ProgressPin.stop(list)
+        assertTrue(drawings.isEmpty())
+        assertEquals(0.8f,outgoing.transitionAlpha,0.01f)
+        assertEquals(1f,incoming.transitionAlpha,0f)
+        assertEquals(1f,late.transitionAlpha,0f)
+        assertSame(to,incoming.parent)
+        from.translationY=0f
+        to.translationY=700f
+        ProgressPin.start(list)
+        assertEquals(0f,outgoing.transitionAlpha,0f)
+        outgoing.transitionAlpha=0.6f
+        list.layout(0,0,360,680)
+        assertEquals(0.6f,outgoing.transitionAlpha,0.01f)
+        assertTrue(drawings.isEmpty())
+        outgoing.transitionAlpha=0.8f
+        ProgressPin.start(list)
+        assertEquals(0f,outgoing.transitionAlpha,0f)
+        pager.removeView(list)
+        assertEquals(0.8f,outgoing.transitionAlpha,0.01f)
+        assertTrue(drawings.isEmpty())
+        Hooks.gCurrentActivity=null
     }
 
     @Test fun productionChannelEditorPersistsSameSwitchSemantics() {
@@ -586,7 +782,7 @@ class PanelUiTest {
         manager.holder=java.lang.ref.WeakReference(scene.overlay)
         com.dragon.read.component.shortvideo.api.NsShortVideoApi.IMPL.manager=manager
         Hooks.gPkg="com.phoenix.read"
-        Hooks.gTargetVersionCode=74767L
+        Hooks.gTargetVersionCode=74964L
         Hooks.gMasterOn=true
         Hooks.gUiActive=true
         Hooks.gCommentDialogShowing=false
@@ -636,14 +832,15 @@ class PanelUiTest {
     private data class StartupScene(val scene:RenderScene,val module:xyz.kejiyu.hongguo.MainHook,
         val player:NativePlayer,val callback:java.lang.reflect.Method)
 
-    private fun startupScene():StartupScene {
+    private fun startupScene(overseas:Boolean=false):StartupScene {
         val scene=renderScene()
         val activity=scene.root.context as Activity
         val manager=NativePreplayManager()
         manager.holder=java.lang.ref.WeakReference(scene.overlay)
         com.dragon.read.component.shortvideo.api.NsShortVideoApi.IMPL.manager=manager
-        Hooks.gPkg="com.phoenix.read"
-        Hooks.gTargetVersionCode=74767L
+        Hooks.gPkg=if(overseas) "com.phoenix.read.oversea.gp" else "com.phoenix.read"
+        Hooks.gTargetVersionCode=if(overseas) 74332L else 74964L
+        if(overseas) Hooks.topNames[scene.overlay]="fl_pre_play_container"
         Hooks.gMasterOn=true
         Hooks.gUiActive=true
         Hooks.gCommentDialogShowing=false
@@ -655,6 +852,7 @@ class PanelUiTest {
         val module=xyz.kejiyu.hongguo.MainHook()
         PreplayOverlayRecovery.onUiStopped()
         PreplayOverlayRecovery.install(module,NativePlayer::class.java.classLoader,NativePlayer::class.java.name)
+        assertTrue("expected preplay hooks for ${Hooks.gPkg}",module.hooks.keys.any { it.name=="begin" })
         val start=module.hooks.keys.single {it.name=="begin"}
         module.hooks.getValue(start).intercept(object:io.github.libxposed.api.XposedInterface.Chain {
             override val thisObject:Any=manager
@@ -663,6 +861,107 @@ class PanelUiTest {
         })
         val callback=NativePlayer::class.java.getDeclaredMethod("onRenderStart",com.ss.ttvideoengine.TTVideoEngine::class.java)
         return StartupScene(scene,module,NativePlayer(scene.active),callback)
+    }
+
+    @Test fun internationalStartupOnlyClearsAfterCurrentFrame() {
+        val value=startupScene(true)
+        val scene=value.scene
+        val marker=View(scene.root.context)
+        scene.overlay.addView(marker,android.widget.FrameLayout.LayoutParams(4,4))
+        assertSame(scene.overlay,scene.stale.parent)
+        val holder=Hooks.frameHolder
+        Hooks.frameHolder=null
+        firstFrame(value)
+        assertSame(scene.overlay,scene.stale.parent)
+        Hooks.frameHolder=holder
+        PreplayOverlayRecovery.schedule()
+        assertNull(scene.stale.parent)
+        assertSame(scene.page,scene.active.parent)
+        assertSame(scene.overlay,marker.parent)
+        assertEquals(1,scene.overlay.childCount)
+    }
+
+    @Test fun internationalCoverCanOutlivePreviewRenderer() {
+        val value=startupScene(true)
+        val scene=value.scene
+        scene.overlay.removeView(scene.stale)
+        val cover=View(scene.root.context).apply { tag="prePlayVideoCoverView" }
+        val search=android.widget.FrameLayout(scene.root.context).apply { tag="prePlayVideoSearchIconView" }
+        scene.overlay.setBackgroundColor(android.graphics.Color.BLACK)
+        scene.overlay.addView(cover)
+        scene.overlay.addView(search)
+        val engine=value.player.engine
+        startupHook(value.module,"onPlaybackStateChanged",value.player,listOf(engine,1))
+        assertSame(scene.overlay,cover.parent)
+        engine.position=120
+        startupHook(value.module,"onCurrentPlaybackTimeUpdate",value.player,listOf(engine,120))
+        assertNull(cover.parent)
+        assertSame(scene.overlay,search.parent)
+        assertEquals(android.graphics.Color.TRANSPARENT,(scene.overlay.background as android.graphics.drawable.ColorDrawable).color)
+        assertSame(scene.page,scene.active.parent)
+    }
+
+    @Test fun internationalAmbiguousCoverAndRenderersAreNotRemoved() {
+        val value=startupScene(true)
+        val scene=value.scene
+        val cover=View(scene.root.context).apply { tag="prePlayVideoCoverView" }
+        val copy=View(scene.root.context).apply { tag="prePlayVideoCoverView" }
+        scene.overlay.addView(cover)
+        scene.overlay.addView(copy)
+        firstFrame(value)
+        assertEquals(3,scene.overlay.childCount)
+        scene.overlay.removeView(copy)
+        val extra=NativeSurface(scene.root.context)
+        scene.overlay.addView(extra)
+        firstFrame(value)
+        assertEquals(3,scene.overlay.childCount)
+        scene.overlay.removeView(extra)
+        firstFrame(value)
+        assertEquals(0,scene.overlay.childCount)
+        assertSame(scene.page,scene.active.parent)
+    }
+
+    @Test fun internationalStartupHonorsFocusAndSameStream() {
+        val value=startupScene(true)
+        val scene=value.scene
+        activities.last().windowFocusChanged(false)
+        firstFrame(value)
+        assertSame(scene.overlay,scene.stale.parent)
+        value.player.engine.vid="other-stream"
+        activities.last().windowFocusChanged(true)
+        PreplayOverlayRecovery.schedule()
+        assertSame(scene.overlay,scene.stale.parent)
+        firstFrame(value)
+        assertNull(scene.stale.parent)
+        assertSame(scene.page,scene.active.parent)
+    }
+
+    @Test fun internationalStartupSkipsUnrelatedContainer() {
+        val value=startupScene(true)
+        Hooks.topNames[value.scene.overlay]="fragment_frame"
+        firstFrame(value)
+        assertSame(value.scene.overlay,value.scene.stale.parent)
+    }
+
+    @Test fun internationalMissedStartStillFindsOrphanedPreview() {
+        val value=startupScene(true)
+        val manager=com.dragon.read.component.shortvideo.api.NsShortVideoApi.IMPL.manager as NativePreplayManager
+        manager.holder.clear()
+        Hooks.topNames[value.scene.root]="root_layout"
+        Hooks.topNames[value.scene.page]="fragment_frame"
+        val module=xyz.kejiyu.hongguo.MainHook()
+        PreplayOverlayRecovery.install(module,NativePlayer::class.java.classLoader,NativePlayer::class.java.name)
+        firstFrame(value.copy(module=module))
+        assertNull(value.scene.stale.parent)
+        assertSame(value.scene.page,value.scene.active.parent)
+    }
+
+    @Test fun unsupportedInternationalBuildLeavesPreplayAlone() {
+        Hooks.gPkg="com.phoenix.read.oversea.gp"
+        Hooks.gTargetVersionCode=74333L
+        val module=xyz.kejiyu.hongguo.MainHook()
+        PreplayOverlayRecovery.install(module,NativePlayer::class.java.classLoader,NativePlayer::class.java.name)
+        assertTrue(module.hooks.isEmpty())
     }
 
     private fun firstFrame(value:StartupScene) {

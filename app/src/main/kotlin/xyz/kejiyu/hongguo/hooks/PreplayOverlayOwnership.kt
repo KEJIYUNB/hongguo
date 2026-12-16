@@ -27,18 +27,35 @@ internal object PreplayOverlayOwnership {
             p[2] == View::class.java && p[3] == Integer.TYPE && !p[4].isPrimitive && !p[5].isPrimitive
     }.singleOrNull()
 
-    fun removeTransferred(container: FrameLayout, activeRenderer: View, activePage: View): Int {
+    private fun isPreviewCover(view: View): Boolean =
+        view.javaClass == View::class.java && view.tag == "prePlayVideoCoverView"
+
+    fun hasPreview(container: FrameLayout, includeCover: Boolean): Boolean =
+        (0 until container.childCount).any { index ->
+            val child = container.getChildAt(index)
+            isRenderer(child) || includeCover && isPreviewCover(child)
+        }
+
+    fun removeTransferred(container: FrameLayout, activeRenderer: View, activePage: View, includeCover: Boolean = false): Int {
         if (!isRenderer(activeRenderer) || !majorityVisible(activeRenderer) || !majorityVisible(activePage) ||
             !container.isAttachedToWindow || !container.isShown || container.rootView !== activePage.rootView ||
             !contains(activePage, activeRenderer) || contains(container, activeRenderer) ||
             contains(activePage, container) || contains(container, activePage)) return 0
         val parent = container.parent as? ViewGroup ?: return 0
         if (!contains(parent, activePage)) return 0
-        val renderers = (0 until container.childCount).map { container.getChildAt(it) }.filter(::isRenderer)
-        if (renderers.size != 1) return 0
-        val stale = renderers.single()
-        if (stale === activeRenderer || stale.parent !== container) return 0
-        container.removeView(stale)
-        return 1
+        val children = (0 until container.childCount).map { container.getChildAt(it) }
+        val renderers = children.filter(::isRenderer)
+        val covers = if (includeCover) children.filter(::isPreviewCover) else emptyList()
+        if (renderers.size > 1 || covers.size > 1) return 0
+        val stale = renderers + covers
+        if (stale.isEmpty() || stale.any { it === activeRenderer || it.parent !== container }) return 0
+        for (child in stale) {
+            if (child.parent === container) container.removeView(child)
+        }
+        if (includeCover && container.background is android.graphics.drawable.ColorDrawable &&
+            (0 until container.childCount).all { container.getChildAt(it).tag == "prePlayVideoSearchIconView" }) {
+            container.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        }
+        return stale.size
     }
 }

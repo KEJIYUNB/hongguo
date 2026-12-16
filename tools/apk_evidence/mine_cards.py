@@ -107,6 +107,19 @@ def verify(target):
         assert len(more_candidates) == 1
         more = more_candidates[0]
         assert any('mine-function-more' in line for member in more.get_methods() for line in instructions(member))
+        banners = [c for c in classes.values() if node_type in c.get_interfaces() and
+                   sorted(f.get_descriptor() for f in fields(c)) == sorted([LIST, STRING])]
+        assert len(banners) == 1
+        banner = banners[0]
+        ctor = next(m for m in banner.get_methods() if m.get_name() == '<init>' and parameters(m) == [LIST])
+        assert any('"mine-function-banner"' in line for line in instructions(ctor))
+        key = next(m for m in banner.get_methods() if m.get_name() == next(iter(node.get_methods())).get_name()
+                   and m.get_descriptor() == '()' + STRING)
+        key_field = next(f for f in fields(banner) if f.get_descriptor() == STRING)
+        key_ref = banner.get_name() + '->' + key_field.get_name() + ' ' + STRING
+        assert any(key_ref in line for line in instructions(key))
+        assert any(key_ref in line for line in instructions(ctor))
+        print('BANNER', target['edition'], banner.get_name(), 'mine-function-banner')
         parent = classes[owner.get_name()[:-1] + '$a;']
         native_body = instructions(next(member for member in parent.get_methods() if member.get_name() == 'invoke'))
         empty_check = next(index for index, line in enumerate(native_body) if '->isEmpty()Z' in line)

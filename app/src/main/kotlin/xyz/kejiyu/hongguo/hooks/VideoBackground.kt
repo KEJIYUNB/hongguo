@@ -47,7 +47,7 @@ internal object VideoBackground {
 
     private fun active(): Boolean = Hooks.gMasterOn && VideoBackgroundStore.enabled
     private fun color(): Int = preview ?: VideoBackgroundStore.color
-    private fun supported(): Boolean = Hooks.gPkg == "com.phoenix.read" && Hooks.gTargetVersionCode == 74767L ||
+    private fun supported(): Boolean = Hooks.gPkg == "com.phoenix.read" && Hooks.gTargetVersionCode == CnHost.CODE ||
         Hooks.gPkg == "com.phoenix.read.oversea.gp" && Hooks.gTargetVersionCode == 74332L
 
     private fun write(view: View, drawable: Drawable?) {
@@ -111,6 +111,10 @@ internal object VideoBackground {
         if (active() && supported()) for (view in saved.keys.toList()) apply(view)
         else restore()
         StatusBarContrast.refresh(invalidate = true)
+    }
+
+    internal fun hasCurrentBackdrop(): Boolean = active() && saved.any { (view, state) ->
+        view.background === state.applied && Hooks.isInsideCurrentActivityDecor(view)
     }
 
     fun restore() {

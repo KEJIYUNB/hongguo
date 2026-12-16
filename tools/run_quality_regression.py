@@ -1,3 +1,4 @@
+from hook_sources import read_hooks
 import argparse
 import os
 import zipfile
@@ -248,7 +249,7 @@ def main():
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     source = root / 'app/src/main/kotlin/xyz/kejiyu/hongguo/hooks'
-    hooks = (source / 'Hooks.kt').read_text()
+    hooks = read_hooks(source)
     for obsolete in ('applyHighestViaController', 'applyHighestToKnownEngines', 'gControllerMaxResolution',
                      'gEngineMaxResolution', 'rememberAndApplyHighestResolution'):
         assert obsolete not in hooks, obsolete

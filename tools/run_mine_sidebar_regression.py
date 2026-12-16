@@ -1,3 +1,4 @@
+from hook_sources import read_hooks
 import argparse
 import importlib.util
 import os
@@ -61,8 +62,11 @@ internal object Hooks {var gMasterOn=true}
     'Compose.kt': '''package androidx.compose.runtime
 interface Scope {fun invalidate()}
 interface Composer {fun getRecomposeScope():Scope?}
+interface l {fun h():Scope?}
+interface z1 {fun getValue():Any?; fun setValue(item:Any?)}
+interface a5 {fun getValue():Any?}
 class TestScope:Scope {var invalidations=0;override fun invalidate(){invalidations++}}
-class TestComposer(val scope:TestScope=TestScope()):Composer {override fun getRecomposeScope()=scope}
+class TestComposer(val scope:TestScope=TestScope()):Composer,l {override fun getRecomposeScope()=scope;override fun h()=scope}
 ''',
     'Modifier.kt': '''package androidx.compose.ui
 interface Modifier
@@ -113,8 +117,8 @@ class Domestic {
 }
 class CnPage {
  companion object {
-  @JvmStatic fun group(items:List<*>,footer:(Composer,Int)->Unit,click:()->Any?,modifier:Modifier?,composer:Composer,flags:Int) {}
-  @JvmStatic fun item(item:n,index:Int,footer:(Composer,Int)->Unit,click:()->Any?,composer:Composer,flags:Int) {}
+  @JvmStatic fun group(items:List<*>,footer:(Composer,Int)->Unit,click:()->Any?,modifier:Modifier?,composer:androidx.compose.runtime.l,flags:Int) {}
+  @JvmStatic fun item(item:n,index:Int,footer:(Composer,Int)->Unit,click:()->Any?,composer:androidx.compose.runtime.l,flags:Int) {}
  }
 }
 class Overseas {
@@ -154,6 +158,8 @@ private fun row(id:Int?,title:String,route:String="app://$title")=n(route,"dark"
 fun main() {
  val cn=MineSidebarContract.target(CnPage::class.java)!!
  val overseas=MineSidebarContract.target(Overseas::class.java)!!
+ verify(ComposeUiContract.isMutableState(androidx.compose.runtime.z1::class.java),"obfuscated mutable state")
+ verify(!ComposeUiContract.isMutableState(androidx.compose.runtime.a5::class.java),"reject read-only state")
  verify(cn.listIndex==0&&cn.composerIndex==4&&cn.flagsIndex==5,"domestic signature discovered")
  verify(overseas.listIndex==2&&overseas.composerIndex==1&&overseas.flagsIndex==0,"overseas reordered signature discovered")
  verify(cn.shape.id.name=="id"&&cn.shape.title.name=="title"&&cn.shape.route.name=="route","serializer maps fields by markers not declaration order")
@@ -301,7 +307,7 @@ def main():
         jar('org.jetbrains', 'annotations', '13.0'),
     ])
     hooks = root / 'app/src/main/kotlin/xyz/kejiyu/hongguo/hooks'
-    production = ['MineSidebarPolicy.kt', 'MineSidebarContract.kt', 'MineSidebarControls.kt']
+    production = ['ComposeUiContract.kt', 'MineSidebarPolicy.kt', 'MineSidebarContract.kt', 'MineSidebarControls.kt']
     with tempfile.TemporaryDirectory(prefix='hongguo-mine-sidebar-') as directory:
         work = Path(directory)
         for name, content in files.items():
@@ -334,7 +340,7 @@ def main():
                     archive.write(item, item.relative_to(output).as_posix())
             runtime = str(optimized) + ':' + runtime
         subprocess.run(['java', '-cp', runtime, 'xyz.kejiyu.hongguo.hooks.TestKt'], check=True)
-    source = (hooks / 'Hooks.kt').read_text()
+    source = read_hooks(hooks)
     assert 'MineSidebarControls.load(gPrefs!!)' in source
     assert 'MineSidebarControls.install(module, classLoader, appCtx)' in source
     master = source[source.index('    internal fun setMasterEnabled('):source.index('    internal fun doToggle(')]

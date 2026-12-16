@@ -103,11 +103,9 @@ internal fun TargetOverride.normalized(): TargetOverride {
 
 internal object DexSourceIdentity {
     fun key(info: ApplicationInfo): String {
-        val files = (listOfNotNull(info.sourceDir) + info.splitSourceDirs.orEmpty()).distinct().sorted()
-        val input = files.joinToString("\n") { path ->
-            val file = File(path)
-            "$path|${file.length()}|${file.lastModified()}"
-        }
+        val files = (listOfNotNull(info.sourceDir) + info.splitSourceDirs.orEmpty()).distinct()
+        val sizes = files.map { runCatching { File(it).length() }.getOrDefault(-1L) }.sorted()
+        val input = sizes.joinToString(",")
         return MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
     }

@@ -128,7 +128,7 @@ internal object MineSidebarControls {
                 result.onSuccess { target ->
                     runCatching {
                         val composer = target.method.parameterTypes[target.composerIndex]
-                        getScope = composer.getMethod("getRecomposeScope")
+                        getScope = requireNotNull(ComposeUiContract.scopeGetter(composer))
                         invalidateScope = getScope!!.returnType.getMethod("invalidate")
                         module.hook(target.method).setId("mineSidebarDynamicItems")
                             .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)

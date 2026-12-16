@@ -1,3 +1,4 @@
+from hook_sources import read_hooks
 import argparse
 from pathlib import Path
 import subprocess
@@ -146,6 +147,7 @@ internal object Hooks {
     var gHomeTabsOn=false
     var gHomeChannelsIndividual=true
     var gRestoreControlsOnPause=true
+    var gAppForeground=true
     var gVideoPaused=false
     var transparent=false
     var gHiddenHomeChannels:Set<String> = emptySet()
@@ -467,7 +469,7 @@ def main():
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     source = root / 'app/src/main/kotlin/xyz/kejiyu/hongguo/hooks'
-    hooks = (source / 'Hooks.kt').read_text()
+    hooks = read_hooks(source)
     cache = args.gradle_cache / 'caches/modules-2/files-2.1'
 
     def jar(group, artifact, version):
@@ -489,6 +491,7 @@ def main():
              'applyOpacity', 'clearOpacity', 'applyOptionalHide', 'restoreView', 'forceOnePauseRestoreView',
              'initializeHomeChannelSelection', 'syncHomeChannelRoot']
     production = '\n'.join(method(hooks, name) for name in names)
+    production += next(line for line in hooks.splitlines() if 'internal fun pauseRestoreActive()' in line) + '\n'
     start = hooks.index('    internal inline fun <T> internalViewMutation(')
     production += hooks[start:hooks.index('    internal fun rememberViewState(', start)]
     start = hooks.index('    internal fun preserveHostVisibility(')

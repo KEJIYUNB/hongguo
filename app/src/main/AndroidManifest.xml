@@ -7,6 +7,8 @@
     <uses-permission
         android:name="android.permission.INTERNET" />
 
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
     <queries>
         <intent>
             <action android:name="android.intent.action.VIEW" />
@@ -50,6 +52,21 @@
             android:exported="true"
             android:excludeFromRecents="true"
             android:taskAffinity="xyz.kejiyu.hongguo.dexrestart" />
+
+        <activity
+            android:name=".VideoSaveActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:windowSoftInputMode="adjustResize|stateHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:label="@string/video_save_title">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="video/mp4" />
+            </intent-filter>
+        </activity>
 
         <activity-alias
             android:name=".LauncherAlias"

@@ -9,13 +9,14 @@ internal data class DexCoverageReport(
         append("命中 $hits 项 · 未命中 ${unresolved.size} 项")
         if (nativePaths.isNotEmpty()) append(" · 原生路径 ${nativePaths.size} 项")
         append(" · 已保存")
+        append("\n以上统计仅含 DEX；界面控件在打开对应页面时识别。")
         if (unresolved.isNotEmpty()) append("\n未命中：${unresolved.sorted().joinToString()}")
         if (nativePaths.isNotEmpty()) append("\n原生路径：${nativePaths.entries.sortedBy { it.key }.joinToString { "${it.key}（${it.value}）" }}")
     }
 }
 
 internal fun nativeFullscreenWatchPath(pkg: String, versionCode: Long): Boolean =
-    pkg == "com.phoenix.read" && versionCode == 74767L
+    pkg == "com.phoenix.read" && versionCode == CnHost.CODE
 
 internal fun TargetOverride.coverageReport(pkg: String, versionCode: Long): DexCoverageReport {
     val active = values().filterKeys { it !in UNUSED_TARGET_FIELDS }

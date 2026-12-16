@@ -31,7 +31,7 @@ internal object StartupManualPlayback {
                         val args = chain.getArg(0) ?: return@runCatching
                         val ctx = context.get(args) as? Context ?: return@runCatching
                         val version = ctx.packageManager.getPackageInfo(pkg, 0).longVersionCode
-                        val supported = pkg == "com.phoenix.read" && version == 74767L ||
+                        val supported = pkg == "com.phoenix.read" && version == CnHost.CODE ||
                             pkg == "com.phoenix.read.oversea.gp" && version == 74332L
                         if (supported && ctx.packageName == pkg && !auto.getBoolean(args) &&
                             !(series.get(args) as? String).isNullOrBlank() &&

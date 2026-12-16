@@ -30,7 +30,8 @@ internal object HistoryEditLayout {
     private fun fields(owner: Any): List<java.lang.reflect.Field> = generateSequence(owner.javaClass as Class<*>?) { it.superclass }
         .flatMap { it.declaredFields.asSequence() }.filter { !Modifier.isStatic(it.modifiers) }.toList()
 
-    private fun supported(): Boolean = Hooks.gPkg == "com.phoenix.read" && Hooks.gTargetVersionCode == 74767L
+    private fun supported(): Boolean = Hooks.gPkg == "com.phoenix.read" && Hooks.gTargetVersionCode == CnHost.CODE ||
+        Hooks.isOversea74332()
 
     private fun start(fragment: Any) {
         if (!supported() || !Hooks.gMasterOn) return
@@ -182,7 +183,7 @@ internal object HistoryEditLayout {
                         chain.proceed()
                     })
             }
-            LogUtil.info("历史管理底部间距保护已安装 | 仅当前国版历史编辑页 | 不修改删除行为")
+            LogUtil.info("历史管理底部间距保护已安装 | ${Hooks.gPkg} / ${Hooks.gTargetVersionCode} 历史编辑页 | 不修改删除行为")
         }.onFailure { LogUtil.warn("历史管理底部间距保护未安装: $it") }
     }
 }

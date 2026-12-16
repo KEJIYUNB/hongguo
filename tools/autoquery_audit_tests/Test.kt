@@ -156,7 +156,7 @@ fun main() {
     verify("resolutionPreferenceMethod" in DexTargetValidation.problems(qualityPreference.copy(resolutionPreferenceMethod="wrong"),loader),"wrong quality preference return type rejected")
     verify("resolutionPreferenceMethod" in DexTargetValidation.problems(qualityPreference.copy(resolutionPreferenceMethod="missing"),loader),"renamed quality preference invalidates cached targets")
     val oldQuality=android.content.Context()
-    for((pkg,previous,current) in listOf(Triple(TargetNames.CN_PACKAGE,"kejiyu_dex_target_cn_v19","kejiyu_dex_target_cn_v20"),
+    for((pkg,previous,current) in listOf(Triple(TargetNames.CN_PACKAGE,"kejiyu_dex_target_cn_v20","kejiyu_dex_target_cn_v21"),
         Triple(TargetNames.OVERSEA_PACKAGE,"kejiyu_dex_target_v17","kejiyu_dex_target_v18"))) {
         oldQuality.getSharedPreferences(previous,0).edit().putBoolean("complete",true).putLong("version=$pkg",123L)
             .putString("sourceIdentity",DexSourceIdentity.key(oldQuality.applicationInfo)).putString("resolutionController","old").commit()

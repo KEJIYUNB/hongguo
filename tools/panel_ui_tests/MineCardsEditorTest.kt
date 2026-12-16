@@ -75,7 +75,31 @@ class MineCardsEditorTest {
         assertFalse(toggle(dialog, "只屏蔽选中的按钮").isChecked)
         assertFalse(toggle(dialog, "只屏蔽选中的按钮").isEnabled)
         assertFalse(toggle(dialog, "消息").isEnabled)
-        assertEquals(5, nodes(dialog.window!!.decorView).filterIsInstance<Switch>().size)
+        assertEquals(6, nodes(dialog.window!!.decorView).filterIsInstance<Switch>().size)
+    }
+
+    @Test fun bannerSwitchExistsBeforeAnyCardLoadsAndSurvivesRefresh() {
+        setChoices(emptyList())
+        val dialog = open()
+        val name = "隐藏个人页推广横幅"
+        assertFalse(toggle(dialog, name).isChecked)
+        assertTrue(toggle(dialog, name).isEnabled)
+        (row(dialog, name).parent as View).performClick()
+        assertTrue(Hooks.gPrefs!!.getBoolean("mine_cards_hide_banner", false))
+        assertFalse(MineCardsControls.enabled)
+        assertTrue(MineCardsControls.hidden.isEmpty())
+        setChoices(listOf(MineCardChoice("type:Message", "消息"), MineCardChoice("type:Follow", "追更")))
+        repeat(3) { click(dialog, "重新读取当前按钮") }
+        assertEquals(1, nodes(dialog.window!!.decorView).filterIsInstance<Switch>().count { it.contentDescription == name })
+        assertTrue(toggle(dialog, name).isChecked)
+        assertFalse(toggle(dialog, "消息").isChecked)
+        assertFalse(toggle(dialog, "追更").isChecked)
+        dialog.cancel()
+        MineCardsControls.load(Hooks.gPrefs!!)
+        val reopened = open()
+        assertTrue(toggle(reopened, name).isChecked)
+        toggle(reopened, name).isChecked = false
+        assertFalse(Hooks.gPrefs!!.getBoolean("mine_cards_hide_banner", true))
     }
 
     @Test fun mainToggleDoesNotSilentlyEnableIndividualMode() {
@@ -117,7 +141,7 @@ class MineCardsEditorTest {
             setChoices(listOf(MineCardChoice("type:Future", "新入口$index")))
             click(dialog, "重新读取当前按钮")
             val all = nodes(dialog.window!!.decorView)
-            assertEquals(3, all.filterIsInstance<Switch>().size)
+            assertEquals(4, all.filterIsInstance<Switch>().size)
             assertTrue(all.filterIsInstance<TextView>().any { it.text.toString() == "1 项设置 · 0 项已开启" })
             assertFalse(all.filterIsInstance<TextView>().any { it.text.toString() == "消息" })
             assertTrue(toggle(dialog, "新入口$index").isEnabled)
@@ -129,13 +153,13 @@ class MineCardsEditorTest {
         MineCardsControls.setEnabled(Hooks.gPrefs, true)
         setChoices(emptyList())
         val dialog = open()
-        assertEquals(2, nodes(dialog.window!!.decorView).filterIsInstance<Switch>().size)
+        assertEquals(3, nodes(dialog.window!!.decorView).filterIsInstance<Switch>().size)
         assertTrue(nodes(dialog.window!!.decorView).filterIsInstance<TextView>().any {
             it.text.toString().contains("请先进入“我的”主页加载")
         })
         setChoices(listOf(MineCardChoice("type:Future", "后加载按钮")))
         click(dialog, "重新读取当前按钮")
-        assertEquals(3, nodes(dialog.window!!.decorView).filterIsInstance<Switch>().size)
+        assertEquals(4, nodes(dialog.window!!.decorView).filterIsInstance<Switch>().size)
         assertFalse(toggle(dialog, "后加载按钮").isEnabled)
         assertTrue(MineCardsControls.enabled)
         assertFalse(MineCardsControls.individual)

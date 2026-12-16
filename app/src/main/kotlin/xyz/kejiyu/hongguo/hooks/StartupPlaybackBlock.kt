@@ -214,11 +214,11 @@ internal object StartupPlaybackBlock {
             clearTouch()
             return
         }
-        val current = Hooks.currentCommentHolder()
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 clearTouch()
-                if (event.pointerCount != 1 || current == null) return
+                if (event.pointerCount != 1) return
+                val current = Hooks.currentCommentHolder() ?: return
                 val root = Hooks.shortVideoHolderRoot(current) ?: return
                 if (!playbackTap(current, root, event)) return
                 touchIdentity = Hooks.commentVideoIdentity(current) ?: return
@@ -228,18 +228,21 @@ internal object StartupPlaybackBlock {
                 downY = event.rawY
             }
             MotionEvent.ACTION_MOVE -> {
+                if (downTime < 0L) return
                 val dx = event.rawX - downX
                 val dy = event.rawY - downY
                 val slop = ViewConfiguration.get(activity).scaledTouchSlop.toFloat()
                 if (dx * dx + dy * dy > slop * slop) clearTouch()
             }
             MotionEvent.ACTION_UP -> {
+                if (downTime < 0L) return
+                val current = Hooks.currentCommentHolder()
                 val elapsed = event.eventTime - downTime
                 val dx = event.rawX - downX
                 val dy = event.rawY - downY
                 val slop = ViewConfiguration.get(activity).scaledTouchSlop.toFloat()
                 val identity = current?.let { Hooks.commentVideoIdentity(it) }
-                if (downTime < 0L || event.downTime != downTime || touchHolder?.get() !== current ||
+                if (event.downTime != downTime || touchHolder?.get() !== current ||
                     identity == null || identity != touchIdentity || event.pointerCount != 1 ||
                     dx * dx + dy * dy > slop * slop || elapsed !in 0L..ViewConfiguration.getLongPressTimeout().toLong()) {
                     clearTouch()

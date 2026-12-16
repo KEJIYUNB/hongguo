@@ -10,6 +10,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.os.Bundle
 import io.github.libxposed.api.XposedInterface
+import java.lang.ref.WeakReference
 import java.lang.reflect.Constructor
 import java.lang.reflect.Field
 import java.lang.reflect.Method
@@ -108,13 +109,28 @@ internal object SidebarSettingsEntry {
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                 .intercept(XposedInterface.Hooker { chain ->
                     val result = chain.proceed()
-                    runCatching { attachStateHook(module, chain.thisObject, itemClasses) }
-                        .onFailure { LogUtil.warn("首页侧栏常用功能自动查询未完成: ${it.javaClass.simpleName}") }
+                    if (result is View) attachWhenReady(module, chain.thisObject, result, itemClasses)
                     result
                 })
             count++
         }
         check(count > 0) { "首页侧栏菜单页面原生内容入口未找到" }
+    }
+
+    private fun attachWhenReady(module: MainHook, fragment: Any, root: View, itemClasses: List<Class<*>>) {
+        val page = WeakReference(fragment)
+        val content = WeakReference(root)
+        val delays = longArrayOf(120L, 480L, 1200L)
+        fun attempt(index: Int) {
+            val current = page.get() ?: return
+            val view = content.get() ?: return
+            if (index > 0 && !view.isAttachedToWindow) return
+            runCatching { attachStateHook(module, current, itemClasses) }.onFailure { error ->
+                if (index < delays.size) main.postDelayed({ attempt(index + 1) }, delays[index])
+                else LogUtil.warn("首页侧栏常用功能未命中 | ${error.javaClass.simpleName}: ${error.message}")
+            }
+        }
+        attempt(0)
     }
 
     private fun itemShape(type: Class<*>): Boolean {
@@ -143,6 +159,9 @@ internal object SidebarSettingsEntry {
                 owners.add(value)
             }
         }
+        check(owners.isNotEmpty()) { "未找到含 8 个可写状态的侧栏数据对象" }
+        val context = fragmentActivity(fragment) ?: hostContext(fragment.javaClass.classLoader)
+            ?: error("侧栏原生图标资源上下文未就绪")
         val states = owners.distinct().flatMap { owner ->
             owner.javaClass.declaredFields.mapNotNull { field ->
                 if (Modifier.isStatic(field.modifiers) || !isMutableStateType(field.type)) return@mapNotNull null
@@ -150,22 +169,17 @@ internal object SidebarSettingsEntry {
                     field.isAccessible = true
                     val state = field.get(owner) ?: return@runCatching null
                     val data = readStateValue(state) ?: return@runCatching null
-                    val shape = discoverShape(data, itemClasses)
+                    val shape = discoverShape(data, itemClasses, context)
                     Triple(state, data, shape)
                 }.getOrNull()
             }
         }.distinctBy { it.first }
-        val (state, data, shape) = states.singleOrNull() ?: error("首页常用功能列表 State 自动查询不唯一")
+        val (state, data, shape) = states.singleOrNull() ?: error("首页常用功能列表 State 匹配数=${states.size}")
         val setter = findStateSetter(state.javaClass) ?: error("首页常用功能 State setter 未找到")
-        val activity = fragmentActivity(fragment)
-        val themed = if (activity != null) shape.copy(
-            lightIcon = resourceUri(activity, "icon_mine_icon_setting_new_light"),
-            darkIcon = resourceUri(activity, "icon_mine_icon_setting_new_dark"),
-        ) else shape
-        watchedStates[state] = WatchedState(themed, setter)
-        replaceWithAddedRow(state, data, themed, setter)
+        watchedStates[state] = WatchedState(shape, setter)
+        check(replaceWithAddedRow(state, data, shape, setter)) { "功能列表尚未就绪" }
         synchronized(hookedSetters) {
-            if (!hookedSetters.add(setter)) return
+            if (setter in hookedSetters) return
             module.hook(setter).setId("sidebarFunctionDataNativeEntry_${setter.declaringClass.name.hashCode()}")
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                 .intercept(XposedInterface.Hooker { chain ->
@@ -177,13 +191,13 @@ internal object SidebarSettingsEntry {
                         .onFailure { LogUtil.warn("首页侧栏模块设置行更新失败: ${it.javaClass.simpleName}") }
                     result
                 })
+            hookedSetters.add(setter)
         }
         LogUtil.info("首页侧栏常用功能列表自动查询命中 | owner=${state.javaClass.name} | data=${data.javaClass.name} | row=${shape.itemType.name}")
     }
 
     private fun isMutableStateType(type: Class<*>): Boolean =
-        type.name == "androidx.compose.runtime.MutableState" ||
-            type.interfaces.any { it.name == "androidx.compose.runtime.MutableState" }
+        ComposeUiContract.isMutableState(type) || type.interfaces.any(ComposeUiContract::isMutableState)
 
     internal fun isFunctionStateOwnerClass(type: Class<*>): Boolean {
         val stateCount = type.declaredFields.count { field ->
@@ -194,7 +208,7 @@ internal object SidebarSettingsEntry {
 
     private fun isFunctionStateOwner(type: Class<*>): Boolean = isFunctionStateOwnerClass(type)
 
-    private fun discoverShape(data: Any, itemClasses: List<Class<*>>): RowShape {
+    private fun discoverShape(data: Any, itemClasses: List<Class<*>>, context: Context): RowShape {
         val dataType = data.javaClass
         val matchingItemTypes = itemClasses.filter { candidate ->
             dataType.declaredFields.any { field ->
@@ -232,8 +246,6 @@ internal object SidebarSettingsEntry {
             constructor.parameterTypes.let { it.size == 5 && it[0] == enumType && it.drop(1).all { part -> part == String::class.java } }
         } ?: error("常用功能原生功能项构造器不唯一")
         itemConstructor.isAccessible = true
-        val rowLoader = itemType.classLoader ?: error("侧栏功能项 ClassLoader 不可用")
-        val context = hostContext(rowLoader) ?: error("侧栏原生图标资源上下文未就绪")
         return RowShape(
             dataType,
             rowsField,

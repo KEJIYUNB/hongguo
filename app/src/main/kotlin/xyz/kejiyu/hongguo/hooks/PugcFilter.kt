@@ -22,21 +22,21 @@ internal object PugcFilter {
             val oversea = pkg == TargetNames.OVERSEA_PACKAGE
             val fragment = Class.forName("com.dragon.read.component.shortvideo.impl.feedtab.VideoFeedTabFragmentImpl", false, loader)
             val agency = Class.forName("com.dragon.read.component.shortvideo.impl.feedtab.FeedTabDataStrategyAgency", false, loader)
-            fun method(owner: Class<*>, name: String? = null, vararg types: Class<*>): Method = owner.declaredMethods.single {
+            fun method(owner: Class<*>, name: String? = null, vararg types: Class<*>): Method = owner.declaredMethods.singleOrNull {
                 (name == null || it.name == name) && it.returnType == Void.TYPE && it.parameterTypes.contentEquals(types)
-            }.apply { isAccessible = true }
+            }?.apply { isAccessible = true } ?: error("信息流方法缺失或不唯一: ${owner.simpleName}.${name ?: "*"}(${types.joinToString { it.simpleName }})")
             val list = List::class.java
             val first = method(fragment, null, Integer::class.java, list)
-            val more = method(fragment, if (oversea) "eh" else "Di", list)
+            val more = method(fragment, if (oversea) "eh" else "Mi", list)
             val refresh = PugcHostContract.refreshMethod(agency)
             val refreshCallback = PugcHostContract.refreshCallback(refresh)
-            val completeRefresh = method(agency, if (oversea) "B3" else "V3", java.lang.Boolean.TYPE)
+            val completeRefresh = method(agency, if (oversea) "B3" else "a4", java.lang.Boolean.TYPE)
             val loadMore = method(fragment, null, String::class.java, String::class.java, String::class.java)
-            val syncRequest = method(agency, if (oversea) "D3" else "X3")
-            val requestInfo = (if (oversea) listOf("T2", "Z2", "V2") else listOf("n3", "t3", "p3")).map { name ->
+            val syncRequest = method(agency, if (oversea) "D3" else "c4")
+            val requestInfo = (if (oversea) listOf("T2", "Z2", "V2") else listOf("s3", "y3", "u3")).map { name ->
                 agency.getDeclaredMethod(name).apply { check(returnType == String::class.java); isAccessible = true }
             }
-            val dataSize = agency.getDeclaredMethod(if (oversea) "Q2" else "j3").apply {
+            val dataSize = agency.getDeclaredMethod(if (oversea) "Q2" else "p3").apply {
                 check(returnType == Integer.TYPE)
                 isAccessible = true
             }
@@ -48,18 +48,22 @@ internal object PugcFilter {
             val states = WeakHashMap<Any, State>()
             val handler = Handler(Looper.getMainLooper())
             fun state(host: Any): State = synchronized(states) { states.getOrPut(host) { State() } }
-            fun enabled() = Hooks.gMasterOn && (Hooks.gBlockPugcOn || Hooks.gBlockLiveOn)
+            fun enabled() = Hooks.gMasterOn && (Hooks.gBlockPugcOn || Hooks.gBlockLiveOn || Hooks.gBlockMiniGameOn)
             fun filter(items: List<*>): PugcFilterResult = FeedContentFilterPolicy.filter(items,
-                Hooks.gBlockPugcOn, Hooks.gBlockLiveOn)
+                Hooks.gBlockPugcOn, Hooks.gBlockLiveOn, Hooks.gBlockMiniGameOn)
             val liveAvailable = runCatching { Class.forName(FeedContentFilterPolicy.LIVE_MODEL, false, loader) }.isSuccess
+            val miniAvailable = FeedContentFilterPolicy.MINI_GAME_MODELS.count { name -> runCatching { Class.forName(name, false, loader) }.isSuccess }
             LogUtil.info("直播推荐过滤类型核对 | model=${FeedContentFilterPolicy.LIVE_MODEL} | available=$liveAvailable | enabled=${Hooks.gBlockLiveOn}")
+            LogUtil.info("小游戏卡片过滤类型核对 | models=${FeedContentFilterPolicy.MINI_GAME_MODELS.size} | available=$miniAvailable | enabled=${Hooks.gBlockMiniGameOn}")
             fun report(entry: String, original: List<*>, result: PugcFilterResult) {
                 if (result.removed == 0) return
                 val live = if (Hooks.gBlockLiveOn) original.count { FeedContentFilterPolicy.isLiveModel(it) } else 0
-                val pugc = result.removed - live
+                val mini = if (Hooks.gBlockMiniGameOn) original.count { FeedContentFilterPolicy.isMiniGameModel(it) } else 0
+                val pugc = result.removed - live - mini
                 if (pugc > 0) LogUtil.incr("pugcVideoFiltered")
                 if (live > 0) LogUtil.incr("liveFeedFiltered")
-                LogUtil.info("信息流内容已过滤 | entry=$entry | total=${original.size} | personal=$pugc | live=$live | removed=${result.removed} | kept=${result.items.size}")
+                if (mini > 0) LogUtil.incr("miniGameFeedFiltered")
+                LogUtil.info("信息流内容已过滤 | entry=$entry | total=${original.size} | personal=$pugc | live=$live | miniGame=$mini | removed=${result.removed} | kept=${result.items.size}")
             }
             fun refill(host: Any, state: State) {
                 val token = state.refill.reserve()

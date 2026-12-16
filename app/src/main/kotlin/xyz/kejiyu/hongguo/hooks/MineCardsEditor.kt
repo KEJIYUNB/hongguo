@@ -11,14 +11,21 @@ internal object MineCardsEditor {
     fun show(act: Activity, p: PanelPalette) {
         try {
             val dialog = SmoothDialog(act)
-            val sheet = PanelSheet(act, p, "个人功能区", "编辑资料下方 · 商城、消息等实际按钮")
+            val sheet = PanelSheet(act, p, "个人功能区", "编辑资料下方的推广横幅和功能按钮")
             sheet.tag = "KEJIYU_PANEL_ROOT"
             val body = sheet.content
+            val (bannerRow, bannerSwitch) = Hooks.makePanelRow(act, "隐藏个人页推广横幅",
+                "只隐藏消息、追更旁的图卡。当前没有横幅也可提前开启，不用打开下方开关。", MineCardsControls.hideBanner, p)
+            bannerSwitch.setOnCheckedChangeListener { _, enabled ->
+                MineCardsControls.setHideBanner(Hooks.gPrefs, enabled)
+            }
+            bannerRow.setOnClickListener { bannerSwitch.isChecked = !bannerSwitch.isChecked }
+            body.addView(bannerRow)
             val (enableRow, enableSwitch) = Hooks.makePanelRow(act, "隐藏个人功能区",
-                "默认隐藏整块；下方可切换为只隐藏选中按钮", MineCardsControls.enabled, p)
+                "默认隐藏整排，包括横幅、消息和追更", MineCardsControls.enabled, p)
             body.addView(enableRow)
             val (modeRow, modeSwitch) = Hooks.makePanelRow(act, "只屏蔽选中的按钮",
-                "关闭为整块隐藏；开启后只隐藏下方勾选项", MineCardsControls.individual, p)
+                "开启后按名单隐藏按钮，横幅由上方开关控制", MineCardsControls.individual, p)
             body.addView(modeRow)
             val listHost = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
             body.addView(listHost, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -83,7 +90,7 @@ internal object MineCardsEditor {
                 setOnClickListener { populate() }
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             body.addView(PanelUi.text(act,
-                "直接开启主设置时隐藏整个功能区，包括该区块的横幅和更多入口；开启“只屏蔽选中的按钮”后，只移除勾选的按钮，其余保留原生布局。\n\n按钮名称来自宿主实际加载的数据，不按按钮位置或固定名称匹配。新增按钮默认显示；暂时消失的按钮保留原设置。整块模式下仍会查询完整名单，不需要先把区块显示出来。\n\n此功能不隐藏头像、昵称、编辑资料、作品列表、底部导航或右侧栏，也不删除订单和消息。关闭本功能或模块总开关后恢复原生显示。",
+                "按钮名单来自“我的”页面。新按钮默认显示，暂时消失的按钮保留原设置。整排隐藏时仍能读取名单。\n\n这些设置不删除消息、订单或观看历史。关闭模块总开关可恢复原生显示。",
                 12f, p.textSecondary).apply {
                 setPadding(Hooks.dp(act, 4f), Hooks.dp(act, 14f), Hooks.dp(act, 4f), Hooks.dp(act, 4f))
             })

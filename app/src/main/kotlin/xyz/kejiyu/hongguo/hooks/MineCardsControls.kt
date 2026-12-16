@@ -16,6 +16,10 @@ import xyz.kejiyu.hongguo.MainHook
 
 internal object MineCardsControls {
     const val ENABLED = "mine_cards_hide"
+    private const val HIDE_BANNER = "mine_cards_hide_banner"
+    private const val BANNER_KEY = "mine-function-banner"
+    @Volatile var hideBanner = false
+        private set
     const val INDIVIDUAL = "mine_cards_individual"
     const val BLOCKED = "mine_cards_blocked_v1"
     @Volatile var enabled = false
@@ -36,6 +40,7 @@ internal object MineCardsControls {
 
     fun load(prefs: SharedPreferences) {
         enabled = prefs.getBoolean(ENABLED, false)
+        hideBanner = prefs.getBoolean(HIDE_BANNER, false)
         individual = prefs.getBoolean(INDIVIDUAL, false)
         hidden = MineCardsPolicy.decode(prefs.getString(BLOCKED, "").orEmpty())
     }
@@ -43,6 +48,12 @@ internal object MineCardsControls {
     fun setEnabled(prefs: SharedPreferences?, value: Boolean) {
         enabled = value
         prefs?.edit()?.putBoolean(ENABLED, value)?.apply()
+        refresh()
+    }
+
+    fun setHideBanner(prefs: SharedPreferences?, value: Boolean) {
+        hideBanner = value
+        prefs?.edit()?.putBoolean(HIDE_BANNER, value)?.apply()
         refresh()
     }
 
@@ -113,16 +124,23 @@ internal object MineCardsControls {
         check(found.size == rows.size)
         items = found.filterNotNull()
         issue = if (rows.isEmpty()) "当前功能区尚未加载，请先进入“我的”主页"
-            else "已读取当前功能区 ${items.size} 个按钮；横幅等非按钮仅在整块模式隐藏"
+            else "已读取当前功能区 ${items.size} 个按钮，推广横幅不计入按钮名单"
         val currentSignature = items.joinToString { "${it.key}=${it.title}" }
         if (currentSignature != signature) {
             signature = currentSignature
             LogUtil.info("个人功能区动态发现 | items=$signature")
         }
-        if (!Hooks.gMasterOn || !enabled) return source to entry
-        val whole = MineCardsPolicy.hideAll(Hooks.gMasterOn, enabled, individual)
-        val visible = if (whole) emptyList() else
-            rows.filterIndexed { index, _ -> !MineCardsPolicy.blocked(Hooks.gMasterOn, enabled, individual, hidden, found[index]) }
+        val master = Hooks.gMasterOn
+        val section = enabled
+        val banner = hideBanner
+        if (!master || !section && !banner) return source to entry
+        val whole = MineCardsPolicy.hideAll(master, section, individual)
+        val visible = if (whole) emptyList() else rows.filterIndexed { index, node ->
+            val isBanner = banner && node != null && !shape.functionType.isInstance(node) &&
+                !shape.moreType.isInstance(node) && shape.key.declaringClass.isInstance(node) &&
+                shape.key.invoke(node) == BANNER_KEY
+            !isBanner && !MineCardsPolicy.blocked(master, section, individual, hidden, found[index])
+        }
         if (!whole && visible.size == rows.size) return source to entry
         val rendered = MineCardsRenderList(source, entry, visible)
         val output = MineCardsContract.withRows(shape, source, rendered)
@@ -157,7 +175,7 @@ internal object MineCardsControls {
             val result = runCatching { discover(context, loader) ?: error("个人功能区绘制契约缺失或不唯一") }
             main.post {
                 result.onSuccess { target -> runCatching {
-                    getScope = target.method.parameterTypes[target.composerIndex].getMethod("getRecomposeScope")
+                    getScope = requireNotNull(ComposeUiContract.scopeGetter(target.method.parameterTypes[target.composerIndex]))
                     invalidateScope = getScope!!.returnType.getMethod("invalidate")
                     module.hook(target.method).setId("mineCardsDynamicItems")
                         .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)

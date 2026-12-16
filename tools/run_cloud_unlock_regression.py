@@ -1,3 +1,4 @@
+from hook_sources import read_hooks
 import argparse
 from pathlib import Path
 import subprocess
@@ -217,7 +218,7 @@ def main():
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     source = root / 'app/src/main/kotlin/xyz/kejiyu/hongguo'
-    hooks = (source / 'hooks/Hooks.kt').read_text()
+    hooks = read_hooks(source / 'hooks')
     entry = (source / 'MainHook.kt').read_text()
     feature = (source / 'hooks/CloudControlUnlock.kt').read_text()
     assert entry.index('CloudControlUnlock.install(') < entry.index('Hooks.installBusinessHooks(')

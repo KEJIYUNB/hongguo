@@ -10,7 +10,6 @@ internal data class MineSidebarTarget(val method: Method, val listIndex: Int, va
     val shape: MineSidebarShape)
 
 internal object MineSidebarContract {
-    private const val COMPOSER = "androidx.compose.runtime.Composer"
     private const val FUNCTION0 = "kotlin.jvm.functions.Function0"
     private const val FUNCTION2 = "kotlin.jvm.functions.Function2"
 
@@ -18,21 +17,23 @@ internal object MineSidebarContract {
         val groups = owner.declaredMethods.filter { method ->
             val parts = method.parameterTypes.map { it.name }
             Modifier.isStatic(method.modifiers) && method.returnType == Void.TYPE && parts.size in 5..6 &&
-                parts.count { it == "java.util.List" } == 1 && parts.count { it == COMPOSER } == 1 &&
+                parts.count { it == "java.util.List" } == 1 &&
                 parts.count { it == "int" } == 1 && parts.count { it == FUNCTION0 } == 1 &&
                 parts.count { it == FUNCTION2 } == 1 &&
-                parts.all { it in setOf("java.util.List", COMPOSER, "int", FUNCTION0, FUNCTION2, "androidx.compose.ui.Modifier") }
+                parts.count { it == "androidx.compose.ui.Modifier" } == parts.size - 5 &&
+                method.parameterTypes.count { ComposeUiContract.scopeGetter(it) != null } == 1
         }
         val group = groups.singleOrNull() ?: return null
+        val composer = group.parameterTypes.single { ComposeUiContract.scopeGetter(it) != null }
         val row = owner.declaredMethods.filter { method ->
             val p = method.parameterTypes.map { it.name }
             Modifier.isStatic(method.modifiers) && method.returnType == Void.TYPE && p.size == 6 &&
-                p[1] == "int" && p[2] == FUNCTION2 && p[3] == FUNCTION0 && p[4] == COMPOSER && p[5] == "int"
+                p[1] == "int" && p[2] == FUNCTION2 && p[3] == FUNCTION0 && method.parameterTypes[4] == composer && p[5] == "int"
         }.singleOrNull() ?: return null
         val shape = shape(row.parameterTypes[0]) ?: return null
         val parts = group.parameterTypes.map { it.name }
         MineSidebarTarget(group.apply { isAccessible = true }, parts.indexOf("java.util.List"),
-            parts.indexOf(COMPOSER), parts.indexOf("int"), shape)
+            group.parameterTypes.indexOf(composer), parts.indexOf("int"), shape)
     }.getOrNull()
 
     fun shape(model: Class<*>): MineSidebarShape? = runCatching {

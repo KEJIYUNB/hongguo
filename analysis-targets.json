@@ -3,18 +3,18 @@
   "purpose": "当前红果适配分析原包白名单。每次分析前核验实际 Manifest 和 SHA-256；不匹配则停止，不可自动改用缓存或旧包。",
   "module": {
     "packageName": "xyz.kejiyu.hongguo",
-    "versionName": "1.0.9",
-    "versionCode": 20261209
+    "versionName": "1.1.0",
+    "versionCode": 20261216
   },
   "targets": [
     {
       "edition": "cn",
-      "sourcePath": "analysis-apks/com.phoenix.read-7.4.7.67.apk",
+      "sourcePath": "analysis-apks/com.phoenix.read-7.4.9.64.apk",
       "sourceType": "apk",
-      "sourceSha256": "af92873f9e37d984c69adfa4afcaa7a8205facf128c217cceeeab730522f453c",
+      "sourceSha256": "409bebaab0f1a23668f163f7223c10ef340b93808ccf7b6370b9f2d4f3b73626",
       "packageName": "com.phoenix.read",
-      "versionName": "7.4.7.67",
-      "versionCode": 74767
+      "versionName": "7.4.9.64",
+      "versionCode": 74964
     },
     {
       "edition": "oversea",

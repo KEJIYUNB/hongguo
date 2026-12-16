@@ -1,3 +1,4 @@
+from hook_sources import read_hooks
 import argparse
 import importlib.util
 import os
@@ -30,10 +31,15 @@ class Looper {
  }
 }
 object SystemClock {
+ @JvmStatic fun uptimeMillis()=1000L
  @JvmStatic fun elapsedRealtimeNanos()=System.nanoTime()
 }
 class Handler {
  private val tasks=java.util.concurrent.ConcurrentLinkedQueue<Runnable>()
+ val delayed=LinkedHashMap<Runnable,Long>()
+ fun postDelayed(task:Runnable,delay:Long){delayed[task]=delay}
+ fun removeCallbacks(task:Runnable){tasks.remove(task);delayed.remove(task)}
+ fun queued()=tasks.size
  fun post(task:Runnable){tasks.add(task)}
  fun flush(){while(true){val task=tasks.poll()?:return;task.run()}}
 }
@@ -62,6 +68,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+private class SingleViewPager2Container:View()
 private var count=0
 private fun verify(value:Boolean,title:String){check(value){title};count++;println("PASS $title")}
 private class Node(val id:Int,val parent:Node?=null) {
@@ -167,6 +174,49 @@ fun main() {
  verify(workers.none{it.isAlive}&&failure.get()==null,"24000 overlapping offer/drain/remove/clear operations remain safe")
  for(edition in listOf("com.phoenix.read","com.phoenix.read.oversea.gp")) {
   val owner=Activity();Hooks.reset(owner)
+  val list=View().apply{parent=SingleViewPager2Container()}
+  repeat(8){Hooks.onVideoScroll(list,0)}
+  val idle=Hooks.idleRuns
+  val pins=ProgressPin.pins
+  for(state in listOf(1,1,2,2))Hooks.onVideoScroll(list,state)
+  verify(ProgressPin.pins==pins+1&&ProgressPin.active===list,"$edition one pin through drag and settle")
+  Hooks.onVideoScroll(View(),0)
+  verify(ProgressPin.active===list,"$edition unrelated list cannot release progress")
+  repeat(2){Hooks.onVideoScroll(list,0)}
+  verify(ProgressPin.active == null,"$edition idle releases progress")
+  println("scroll: redundant idle=$idle starts=${Hooks.starts} settles=${Hooks.idleRuns-idle}")
+  Hooks.cancelVideoStateRefresh()
+  Hooks.mainHandler.flush()
+  Hooks.applied.clear()
+  repeat(8){Hooks.refreshVideoPauseState("signal",it%2==1)}
+  val queued=Hooks.mainHandler.queued()
+  Hooks.mainHandler.flush()
+  println("pause: immediate jobs=$queued applied=${Hooks.applied} delayed=${Hooks.mainHandler.delayed.values}")
+  verify(queued==1&&Hooks.applied==listOf(true),"$edition first main-loop turn applies latest signal once without debounce")
+  verify(idle==0&&Hooks.starts==1&&Hooks.idleRuns==1,"$edition redundant scroll requests do not restart settling")
+  Hooks.refreshVideoPauseState("resume",false);Hooks.mainHandler.flush()
+  verify(Hooks.applied==listOf(true,false),"$edition resume supersedes delayed pause recheck")
+  Hooks.refreshVideoPauseState("cancel",true);Hooks.cancelVideoStateRefresh();Hooks.mainHandler.flush()
+  verify(Hooks.applied.size==2&&Hooks.mainHandler.delayed.isEmpty(),"$edition cancellation removes immediate and delayed work")
+  Hooks.refreshVideoPauseState("old page",true);Hooks.current=Any();Hooks.mainHandler.flush()
+  verify(!Hooks.gVideoPaused,"$edition old page hint does not pause replacement")
+  Hooks.cancelVideoStateRefresh()
+  Hooks.reset(owner)
+  Hooks.maskChecks.clear()
+  Hooks.refreshVideoPauseState("initial-play",false);Hooks.mainHandler.flush()
+  verify(Hooks.maskChecks.singleOrNull()===Hooks.current,"$edition first play reconciles mask with no pause transition")
+  val nextHolder=Any();Hooks.current=nextHolder
+  val retry=Hooks.mainHandler.delayed.keys.single()
+  Hooks.mainHandler.delayed.remove(retry);retry.run()
+  verify(Hooks.maskChecks.size==2&&Hooks.maskChecks.last()===nextHolder,"$edition late layout checks current holder only")
+  Hooks.refreshVideoPauseState("pause",true);Hooks.mainHandler.flush()
+  verify(Hooks.maskChecks.size==2,"$edition pause restore must not re-hide mask")
+  Hooks.refreshVideoPauseState("resume",false);Hooks.mainHandler.flush()
+  verify(Hooks.maskChecks.size==3,"$edition resume sync follows state update")
+  Hooks.gMasterOn=false;Hooks.refreshVideoPauseState("disabled",false);Hooks.mainHandler.flush()
+  verify(Hooks.maskChecks.size==3,"$edition disabled module does not touch mask")
+  Hooks.gMasterOn=true;Hooks.cancelVideoStateRefresh()
+  Hooks.reset(owner)
   val roots=List(3){View()}
   roots.forEach{check(Hooks.enqueue(it))}
   verify(owner.window.decorView.tasks.size==1,"$edition repeated requests merge into one animation callback")
@@ -214,13 +264,14 @@ def main():
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     source = root / 'app/src/main/kotlin/xyz/kejiyu/hongguo/hooks'
-    hooks = (source / 'Hooks.kt').read_text()
+    hooks = read_hooks(source)
     spec = importlib.util.spec_from_file_location('extract', root / 'tools/run_home_channel_regression.py')
     helper = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(helper)
     methods = hooks.replace('    private fun ', '    internal fun ')
     drain = helper.method(methods, 'drainUiRefresh')
     schedule = helper.method(methods, 'scheduleUiFrame')
+    events = ''.join(helper.method(methods, name) for name in ['onVideoScroll', 'refreshVideoPauseState', 'cancelVideoStateRefresh'])
     assert 'gUiPendingRoots.drain()' in drain
     assert 'gUiPendingRoots.keys' not in hooks
     assert 'gUiPendingRoots.offer(target)' in hooks
@@ -236,7 +287,35 @@ import android.app.Activity
 import android.view.View
 import android.os.Looper
 import xyz.kejiyu.hongguo.LogUtil
+internal object PreplayOverlayRecovery {fun schedule(){}}
+internal object ProgressPin {
+ var active:View? = null
+ var pins=0
+ fun start(view:View){pins++;active=view}
+ fun stop(view:View){if(active===view)active=null}
+}
 internal object Hooks {
+ var starts=0;var idleRuns=0;var gVideoPaused=false;var gVideoTransitionUntil=0L
+ val gVideoScrolling=java.util.WeakHashMap<View,Boolean>()
+ var videoStateRefresh:Runnable? = null
+ var videoStateFallback:Boolean? = null;var videoStateFallbackHolder:java.lang.ref.WeakReference<Any>? = null
+ object pauseRecovery {var session=1L}
+ var current=Any();val applied=ArrayList<Boolean>()
+ var gMasterOn=true;var gControlOn=true;var gPlayerOn=false;var gBottomTabsOn=false
+ val maskChecks=ArrayList<Any>()
+ fun syncShortVideoMask(holder:Any){maskChecks.add(holder)}
+ fun pauseRestoreActive()=gVideoPaused
+ fun currentShortVideoHolder():Pair<Any,Int>?=current to 0
+ fun liveHolderPaused(holder:Any):Boolean? = null
+ fun detectPausedFromVideoLayers():Boolean? = null
+ fun setVideoPaused(paused:Boolean,reason:String){gVideoPaused=paused;applied.add(paused)}
+ fun commitVideoPaused(paused:Boolean,reason:String){setVideoPaused(paused,reason)}
+ fun resetManualSpeed(){starts++}
+ fun isVideoEventView(view:View)=true
+ fun clearNativeSpeedHold(){}
+ fun cancelPendingPause(){}
+ fun enqueueUiRoot(view:View?){idleRuns++}
+ fun guardUiFirstDraw(view:View?){}
  val mainHandler=android.os.Handler()
  var gUiActive=true
  var gCurrentActivity:Activity?=null
@@ -257,9 +336,9 @@ internal object Hooks {
  fun performFullUiRefresh(){fullRuns++}
  fun pending()=gUiPendingRoots.isNotEmpty()
  fun clear(){gUiPendingRoots.clear();gUiFullRefresh=false;gUiScheduled=false}
- fun reset(activity:Activity){clear();gCurrentActivity=activity;gUiActive=true;fullRuns=0;activity.window.decorView.tasks.clear()}
+ fun reset(activity:Activity){starts=0;idleRuns=0;clear();gCurrentActivity=activity;gUiActive=true;fullRuns=0;activity.window.decorView.tasks.clear()}
  fun enqueue(view:View):Boolean {val accepted=gUiPendingRoots.offer(view);if(!accepted)gUiFullRefresh=true;scheduleUiFrame();return accepted}
-''' + drain + schedule + '\n}\n'
+''' + events + drain + schedule + '\n}\n'
     cache = args.gradle_cache / 'caches/modules-2/files-2.1'
 
     def jar(group, artifact, version):

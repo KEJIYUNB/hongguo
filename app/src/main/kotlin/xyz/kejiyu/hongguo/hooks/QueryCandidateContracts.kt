@@ -23,6 +23,16 @@ internal object QueryCandidateContracts {
         return (if (anchors.isNotEmpty()) anchors else candidates).singleOrNull()
     }
 
+    fun seriesRefreshMethod(owner: Class<*>, methods: List<Method>, anchored: (Method) -> Boolean,
+        setsVisibility: (Method) -> Boolean, updatesSystemUi: (Method) -> Boolean): Method? {
+        val candidates = methods.filter {
+            it.declaringClass == owner && !Modifier.isStatic(it.modifiers) && !Modifier.isAbstract(it.modifiers) &&
+                it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(java.lang.Boolean.TYPE, java.lang.Boolean.TYPE))
+        }
+        val masks = candidates.filter { anchored(it) && setsVisibility(it) }
+        return if (masks.isNotEmpty()) masks.singleOrNull() else candidates.filter(updatesSystemUi).singleOrNull()
+    }
+
     fun homeMaskField(type: Class<*>, used: Set<String>, isView: (Class<*>) -> Boolean): Field? =
         generateSequence(type) { it.superclass }.takeWhile { it != Any::class.java }.flatMap { it.declaredFields.asSequence() }
             .filter { !Modifier.isStatic(it.modifiers) && it.name in used && isView(it.type) }.toList().singleOrNull()

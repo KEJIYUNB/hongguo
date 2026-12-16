@@ -134,11 +134,11 @@ class HostCrashTest {
         assertEquals(8, HostCrashStore.pending(listOf(directory)).map { it.file.name }.distinct().size)
     }
 
-    private fun host(version: Long = 74767, name: String = pkg): Context {
+    private fun host(version: Long = 74964, name: String = pkg): Context {
         val app = RuntimeEnvironment.getApplication()
         Shadows.shadowOf(app.packageManager).installPackage(PackageInfo().apply {
             packageName = name
-            versionName = "7.4.7.67"
+            versionName = if (version == 74332L) "7.4.3.32" else "7.4.9.64"
             longVersionCode = version
         })
         return object : ContextWrapper(app) {

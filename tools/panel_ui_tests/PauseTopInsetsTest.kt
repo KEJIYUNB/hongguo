@@ -36,7 +36,7 @@ class PauseTopInsetsTest {
         activity.actionBar?.hide()
         activity.resources.configuration.orientation = Configuration.ORIENTATION_PORTRAIT
         Hooks.gPkg = "com.phoenix.read"
-        Hooks.gTargetVersionCode = 74767L
+        Hooks.gTargetVersionCode = 74964L
         Hooks.gCurrentActivity = activity
         Hooks.gMasterOn = true
         Hooks.gUiActive = true
@@ -50,7 +50,7 @@ class PauseTopInsetsTest {
         activity.setContentView(content)
         activity.window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
         activity.window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-        Hooks.topNames[header] = "j94"
+        Hooks.topNames[header] = "j9j"
         Hooks.frameHolder = FrameHolder(content, CommentVideoIdentity("vid", "series", "post"))
         place(0)
         inset(140)

@@ -49,7 +49,8 @@ internal object AutoFullscreenContract {
 internal class RotationSettler(private val delayMillis: Long = 180L) {
     var settled: RotationPosture? = null
         private set
-    private var candidate: RotationPosture? = null
+    var candidate: RotationPosture? = null
+        private set
     private var since = 0L
 
     fun observe(angle: Int, now: Long): Long? {

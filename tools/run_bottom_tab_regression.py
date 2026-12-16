@@ -1,3 +1,4 @@
+from hook_sources import read_hooks
 import argparse
 import importlib.util
 from pathlib import Path
@@ -18,8 +19,13 @@ def main():
         'fun isMainBottomNavContainer(view:View?)=view?.javaClass?.name in setOf("com.dragon.read.widget.BottomTabBarLayout","com.dragon.read.widget.BottomTabFrameLayout","com.dragon.read.widget.BottomTabScaleLayout")')
     files['View.kt'] = files['View.kt'].replace('fun requestLayout(){layouts++}', 'fun requestLayout(){layouts++};var nativeBottomMask=false;var height=148;var measuredHeight=148')
     files['View.kt'] += '\nfun android.view.View.invalidate() {}\n'
+    files['View.kt'] = files['View.kt'].replace('var nativeBottomMask=false;', 'var entry="";var background:Any?=kotlin.run { null };var nativeBottomMask=false;')
+    files['TextView.kt'] += '\nopen class FrameLayout:android.view.ViewGroup()\n'
+    files['Gradient.kt'] = 'package android.graphics.drawable\nclass GradientDrawable'
     files['Activity.kt'] = """package android.app
+class Window(val decorView:android.view.View)
 open class Activity(val frame:android.view.View) {
+    val window=Window(frame)
     var isFinishing=false
     var isDestroyed=false
 }
@@ -58,7 +64,34 @@ internal object TargetNames {const val OVERSEA_PACKAGE="com.phoenix.read.oversea
     fun rememberNativeNavBarColor(activity:Activity?) {}
     fun applyNavigationBarPolicy(activity:Activity?) {}
     fun updateNativeNavBarRestoreColor(activity:Activity?) {}
-    fun viewEntryName(view:View)="native-bottom"
+    val gUiApplying=ThreadLocal<Boolean>()
+    val gUiResourcesReady=true
+    val gUiVideoRoots=java.util.WeakHashMap<View,Boolean>()
+    val gHomeMenuOn=false;val gHomeSearchOn=false;val gDanmakuOn=false;val gFullscreenWatchHideOn=false
+    val gProgressOff=false;val gRefreshOff=false
+    object VideoBackgroundStore {val enabled=false}
+    object VideoBackground {fun refresh(view:View){}}
+    fun uiFeaturesEnabled()=gMasterOn&&(gControlOn||gPlayerOn||gBottomTabsOn)
+    fun resolveUiResources(root:View){}
+    fun enqueueUiRoot(root:View){}
+    fun scanTreeHomeCompact(root:View){}
+    fun scanTreePlayer(root:View){}
+    fun scanTreeFeedSeriesEntryBar(root:View){}
+    fun scanTreeProgress(root:View){}
+    fun scanTreeRefreshAccessory(root:View){}
+    fun scanRightControlRoots(root:View){}
+    fun reapplyOpacityTargets(){}
+    var gTargetVersionCode=74964L
+    var gPlayerOn=false
+    var inHome=false
+    object gNames {val shortMaskField="mask"}
+    var maskHolder:View?=kotlin.run { null }
+    fun shortVideoHolderSnapshot()=listOfNotNull(maskHolder?.let{it to 1})
+    fun findFieldValue(holder:Any,field:String)=holder as? View
+    fun direct(root:ViewGroup,name:String)=root.children.firstOrNull{it.entry==name}
+    fun inCnHomeFeed(view:View)=inHome
+    fun inOverseaHomeFeed(view:View)=inHome
+    fun viewEntryName(view:View)=view.entry.ifBlank{"native-bottom"}
     fun isNativeMainBottomFrame(view:View?)=view?.javaClass?.name=="com.dragon.read.widget.BottomTabFrameLayout"
     fun findNativeMainBottomFrame(activity:Activity?):View?=activity?.frame
     fun isCnHomeHeightRequest()=false
@@ -392,6 +425,87 @@ fun main() {
     Hooks.gBottomTabsOn=false
     Hooks.collapseNativeVideoFeedBottomMask(mask)
     verify(mask.visibility==View.VISIBLE,"whole-bar off restores only module-owned mask")
+    for ((pkg,version,entry) in listOf(Triple(TargetNames.CN_PACKAGE,74964L,"i9c"),Triple(TargetNames.OVERSEA_PACKAGE,74332L,"short_series_player_mask"))) {
+        Hooks.gPkg=pkg;Hooks.gTargetVersionCode=version
+        val layer=android.widget.FrameLayout()
+        val gradient=android.view.ViewGroup().apply {this.entry=entry;background=android.graphics.drawable.GradientDrawable()}
+        val other=View();layer.add(gradient);layer.add(other);Hooks.maskHolder=layer
+        Hooks.gControlOn=true;Hooks.gVideoPaused=false;Hooks.gBottomTabsOn=false;Hooks.transparent=false
+        val page=android.widget.FrameLayout().apply {add(layer)}
+        Hooks.gUiVideoRoots[page]=true
+        val sibling=android.widget.FrameLayout().apply {add(View())}
+        page.add(sibling)
+        Hooks.applyUiSubtree(sibling)
+        verify(gradient.visibility==View.VISIBLE,"$pkg sibling refresh must not change another subtree")
+        gradient.inCurrentWindow=false
+        Hooks.syncShortVideoMask(layer)
+        verify(gradient.visibility==View.VISIBLE,"$pkg early bind outside window cannot hide a mask")
+        gradient.inCurrentWindow=true
+        Hooks.applyUiSubtree(android.widget.FrameLayout())
+        verify(gradient.visibility==View.VISIBLE,"$pkg unrelated subtree cannot change video mask")
+        Hooks.applyUiSubtree(page)
+        verify(gradient.visibility==View.INVISIBLE,"$pkg first attached draw hides gradient without a pause")
+        Hooks.applyUiSubtree(page)
+        verify(Hooks.gForcedShortMaskVisibility[gradient]==View.VISIBLE,"$pkg repeat draw preserves native state")
+        Hooks.gVideoPaused=true;Hooks.applyUiSubtree(page)
+        verify(gradient.visibility==View.VISIBLE,"$pkg pause still restores the mask")
+        Hooks.gVideoPaused=false;Hooks.gRestoreControlsOnPause=false
+        val group=android.widget.FrameLayout()
+        page.removeAll();page.add(group);group.add(layer)
+        layer.isAttachedToWindow=false
+        Hooks.applyUiSubtree(layer)
+        verify(gradient.visibility==View.VISIBLE,"$pkg detached wrapper is not a drawable page")
+        layer.isAttachedToWindow=true
+        Hooks.applyUiSubtree(layer)
+        verify(gradient.visibility==View.INVISIBLE,"$pkg late wrapper hides already-inflated gradient")
+        Hooks.syncShortVideoMask(layer,restoreOnly=true)
+        Hooks.applyUiSubtree(group)
+        verify(gradient.visibility==View.INVISIBLE,"$pkg merged ancestor draw includes mask subtree")
+        Hooks.syncShortVideoMask(layer,restoreOnly=true)
+        val next=android.widget.FrameLayout()
+        val nextMask=android.view.ViewGroup().apply {this.entry=entry;background=android.graphics.drawable.GradientDrawable()}
+        next.add(nextMask);group.add(next);Hooks.maskHolder=next
+        Hooks.applyUiSubtree(layer)
+        verify(nextMask.visibility==View.VISIBLE,"$pkg late callback from previous episode ignored")
+        Hooks.applyUiSubtree(next)
+        verify(nextMask.visibility==View.INVISIBLE&&gradient.visibility==View.VISIBLE,"$pkg new episode hides its own mask without pause")
+        Hooks.syncShortVideoMask(next,restoreOnly=true);Hooks.maskHolder=layer
+        gradient.background=null
+        Hooks.applyUiSubtree(page)
+        verify(gradient.visibility==View.VISIBLE,"$pkg wait for actual gradient background")
+        gradient.background=android.graphics.drawable.GradientDrawable()
+        Hooks.applyUiSubtree(gradient)
+        verify(gradient.visibility==View.INVISIBLE,"$pkg delayed mask child handled with pause restore disabled")
+        Hooks.gRestoreControlsOnPause=true
+        Hooks.syncShortVideoMasks()
+        verify(gradient.visibility==View.INVISIBLE,"$pkg remove gradient ending above reclaimed bottom strip")
+        verify(layer.visibility==View.VISIBLE&&other.visibility==View.VISIBLE,"preserve native wrapper and other controls")
+        Hooks.gVideoPaused=true;Hooks.syncShortVideoMasks()
+        verify(gradient.visibility==View.VISIBLE,"pause restores native gradient")
+        Hooks.gVideoPaused=false;Hooks.transparent=true;Hooks.syncShortVideoMasks()
+        verify(gradient.visibility==View.VISIBLE,"transparent controls retain readability")
+        Hooks.transparent=false;Hooks.gControlOn=false;Hooks.gPlayerOn=true;Hooks.syncShortVideoMasks()
+        verify(gradient.visibility==View.INVISIBLE,"catalog-only fullscreen hides gradient")
+        Hooks.gPlayerOn=false;Hooks.syncShortVideoMasks()
+        verify(gradient.visibility==View.VISIBLE,"switch off restores gradient")
+        Hooks.gBottomTabsOn=true;Hooks.inHome=true;Hooks.syncShortVideoMasks()
+        verify(gradient.visibility==View.INVISIBLE,"home bottom tab removal clears short gradient")
+        Hooks.gBottomTabsOn=false;Hooks.inHome=false;Hooks.syncShortVideoMasks()
+        gradient.visibility=View.GONE;Hooks.gControlOn=true;Hooks.syncShortVideoMasks();Hooks.gControlOn=false;Hooks.syncShortVideoMasks()
+        verify(gradient.visibility==View.GONE,"never reveal a natively hidden mask")
+        gradient.visibility=View.VISIBLE;gradient.entry="other";Hooks.gControlOn=true;Hooks.syncShortVideoMasks()
+        verify(gradient.visibility==View.VISIBLE,"unrelated backgrounds stay visible")
+        gradient.entry=entry;gradient.inCurrentWindow=false;Hooks.syncShortVideoMasks()
+        verify(gradient.visibility==View.VISIBLE,"ignore other windows")
+        gradient.inCurrentWindow=true;Hooks.syncShortVideoMasks();Hooks.gMasterOn=false;Hooks.syncShortVideoMasks()
+        verify(gradient.visibility==View.VISIBLE&&Hooks.gForcedShortMaskVisibility.isEmpty(),"master off releases all hidden masks")
+        Hooks.gMasterOn=true;Hooks.gTargetVersionCode=-1;Hooks.syncShortVideoMasks()
+        verify(gradient.visibility==View.VISIBLE,"ignore unverified host versions")
+        Hooks.gTargetVersionCode=version;gradient.add(View());Hooks.syncShortVideoMasks()
+        verify(gradient.visibility==View.VISIBLE,"never hide a layer with content")
+        Hooks.maskHolder=null
+    }
+    Hooks.gPkg=TargetNames.CN_PACKAGE;Hooks.gTargetVersionCode=74964L
     Hooks.blindView(shell)
     verify(shell.visibility==View.VISIBLE,"generic blind cannot take over independent bottom frame")
     for(master in listOf(false,true)) for(whole in listOf(false,true))
@@ -601,13 +715,15 @@ fun main() {
 }
 '''
     source = root / 'app/src/main/kotlin/xyz/kejiyu/hongguo/hooks'
-    hooks = (source / 'Hooks.kt').read_text()
+    hooks = read_hooks(source)
     names = ['rememberViewState', 'recordConditionalNativeVisibility', 'recordConditionalNativeAlpha',
              'applyOpacity', 'clearOpacity', 'applyOptionalHide', 'restoreView', 'forceOnePauseRestoreView',
              'initializeHomeChannelSelection', 'syncHomeChannelRoot', 'collapseNativeMainBottomFrame',
              'collapseNativeVideoFeedBottomMask', 'enforceNativeMainBottomHidden', 'scanTreeBottomTabs',
-             'setModuleVisibility', 'blindView', 'scanTreeQuick', 'bottomTabsHidden', 'restorePauseForcedViews']
+             'setModuleVisibility', 'blindView', 'scanTreeQuick', 'bottomTabsHidden', 'restorePauseForcedViews', 'isDescendantOf', 'isVideoEventView', 'applyUiSubtree']
     production = '\n'.join(base.method(hooks, name) for name in names)
+    production += next(line for line in hooks.splitlines() if 'internal fun pauseRestoreActive()' in line) + '\n'
+    production += hooks[hooks.index('    internal fun syncShortVideoMask('):hooks.index('    internal fun registerCnHomeFragment(')]
     start = hooks.index('    internal inline fun <T> internalViewMutation(')
     production += hooks[start:hooks.index('    internal fun rememberViewState(', start)]
     start = hooks.index('    internal fun preserveHostVisibility(')
@@ -647,7 +763,7 @@ fun main() {
             text = text.replace('__PRODUCTION_NATIVE_LIFECYCLE__', lifecycle).replace('__PRODUCTION_NATIVE_HEIGHT__', height)
             (work / name).write_text(text)
         sources = list(work.glob('*.kt')) + [source / name for name in
-            ['BottomTabControls.kt', 'BottomTabPolicy.kt', 'HomeChannelControls.kt', 'HomeChannelPolicy.kt', 'PauseRestorePolicy.kt']]
+            ['CnHost.kt', 'BottomTabControls.kt', 'BottomTabPolicy.kt', 'HomeChannelControls.kt', 'HomeChannelPolicy.kt', 'PauseRestorePolicy.kt']]
         result = subprocess.run(['java', '-cp', compiler, 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
             '-nowarn', '-no-stdlib', '-no-reflect', '-classpath', stdlib, '-d', str(work / 'classes')]
             + list(map(str, sources)), capture_output=True, text=True)

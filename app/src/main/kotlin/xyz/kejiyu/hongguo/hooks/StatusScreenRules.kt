@@ -45,7 +45,7 @@ internal object StatusScreenRules {
         if (StatusScreenPolicy.enabled && !activity.isFinishing && !activity.isDestroyed) Hooks.applyStatusBarPolicy(activity)
     }
 
-    private fun supported(): Boolean = Hooks.gPkg == "com.phoenix.read" && Hooks.gTargetVersionCode == 74767L ||
+    private fun supported(): Boolean = Hooks.gPkg == "com.phoenix.read" && Hooks.gTargetVersionCode == CnHost.CODE ||
         Hooks.gPkg == "com.phoenix.read.oversea.gp" && Hooks.gTargetVersionCode == 74332L
 
     private fun value(target: Any, name: String): Any? = runCatching {
@@ -102,7 +102,7 @@ internal object StatusScreenRules {
             val children = value(manager, "getFragments") as? List<*> ?: return
             for (child in children.filterNotNull()) visit(child, depth + 1)
         }
-        val selected = if (name == MAIN) value(activity, if (Hooks.gPkg == "com.phoenix.read") "w1" else "G1") else null
+        val selected = if (name == MAIN) value(activity, if (Hooks.gPkg == "com.phoenix.read") "J1" else "G1") else null
         if (selected != null) visit(selected, 0) else {
             val manager = value(activity, "getSupportFragmentManager")
             val fragments = manager?.let { value(it, "getFragments") as? List<*> }.orEmpty()

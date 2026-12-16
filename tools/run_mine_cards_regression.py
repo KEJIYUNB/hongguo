@@ -1,3 +1,4 @@
+from hook_sources import read_hooks
 import argparse
 import importlib.util
 import os
@@ -41,6 +42,7 @@ interface Node {
  fun nativeKey():String
  class Function(val data:Item):Node {override fun nativeKey()="function:${data.id}"}
  class Banner(val payload:List<String>):Node {override fun nativeKey()="mine-function-banner"}
+ class Other(val payload:List<String>):Node {override fun nativeKey()="mine-function-banner-other"}
  class More:Node {val label="更多\\n功能";val key="mine-function-more";override fun nativeKey()=key}
 }
 interface OtherNode {
@@ -116,6 +118,28 @@ fun main() {
  for ((target,native) in listOf(cn to source,os to overseas)) {
   MineCardsControls.setEnabled(prefs,false)
   MineCardsControls.setIndividual(prefs,false)
+  prefs.edit().putBoolean("mine_cards_hide_banner",true).apply()
+  MineCardsControls.load(prefs)
+  val alone=MineCardsControls.render(target,native,entry)
+  val originals=rows(target,native)
+  val kept=rows(target,alone.first)
+  verify(kept.size==4&&kept.none{it===originals[2]},"banner-only preference removes the native banner while whole section is off")
+  verify(kept.indices.all{kept[it]===originals[if(it<2)it else it+1]},"banner removal preserves button identity and order")
+  verify(alone.second===entry&&MineCardsControls.hidden.isEmpty(),"banner-only mode leaves more and button selections untouched")
+  Hooks.gMasterOn=false
+  verify(MineCardsControls.render(target,alone.first,alone.second).first===native,"master off restores original banner")
+  Hooks.gMasterOn=true
+  MineCardsControls.setEnabled(prefs,true)
+  MineCardsControls.setIndividual(prefs,true)
+  MineCardsControls.setHidden(prefs,"type:Message",true)
+  val combined=MineCardsControls.render(target,alone.first,entry)
+  verify(rows(target,combined.first)==listOf(originals[0],originals[3],originals[4]),"banner plus explicitly selected button")
+  MineCardsControls.setHidden(prefs,"type:Message",false)
+  MineCardsControls.setEnabled(prefs,false)
+  MineCardsControls.setIndividual(prefs,false)
+  prefs.edit().putBoolean("mine_cards_hide_banner",false).apply()
+  MineCardsControls.load(prefs)
+  verify(MineCardsControls.render(target,combined.first,entry).first===native,"switch off restores exact source after recompose")
   val untouched=MineCardsControls.render(target,native,entry)
   verify(untouched.first===native&&untouched.second===entry,"disabled exact native state and entry")
   val choices=MineCardsControls.choices()
@@ -183,6 +207,23 @@ fun main() {
  verify(MineCardsControls.hidden==saved&&MineCardsControls.enabled&&MineCardsControls.individual,"mode and choices persisted")
  verify(MineCardsPolicy.discover(emptyList(),listOf("x")).isEmpty(),"misaligned metadata rejected")
  val onlyButtons=CnState(true,raw.filter{it !is Node.Banner},source.prompt,true)
+ MineCardsControls.setEnabled(prefs,false)
+ prefs.edit().putBoolean("mine_cards_hide_banner",true).apply()
+ MineCardsControls.load(prefs)
+ verify(MineCardsControls.render(cn,onlyButtons,entry).first===onlyButtons,"no banner leaves whole row intact")
+ val other=Node.Other(listOf("promotion"))
+ val follow=Node.Function(item(JgZoneItemId.Future,"追更"))
+ val later=CnState(true,listOf(raw[2],raw[1],follow,other),source.prompt,true)
+ val laterOut=MineCardsControls.render(cn,later,entry)
+ verify(rows(cn,laterOut.first)==listOf(raw[1],follow,other),"late first-position banner removed without hiding message, follow or similar key")
+ val single=CnState(true,listOf(raw[2]),source.prompt,true)
+ val empty=MineCardsControls.render(cn,single,entry)
+ verify(rows(cn,empty.first).isEmpty()&&!(empty.second as Entry).show,"banner-only list leaves no more placeholder")
+ prefs.edit().putBoolean("mine_cards_hide_banner",false).apply()
+ MineCardsControls.load(prefs)
+ val original=MineCardsControls.render(cn,empty.first,empty.second)
+ verify(original.first===single&&original.second===entry,"banner-only group restores its more configuration")
+ MineCardsControls.setEnabled(prefs,true)
  MineCardsControls.render(cn,onlyButtons,entry)
  MineCardsControls.choices().forEach{MineCardsControls.setHidden(prefs,it.key,true)}
  val all=MineCardsControls.render(cn,onlyButtons,entry)
@@ -279,7 +320,7 @@ def page_fixture():
         parameters += ending
         return '@JvmStatic fun ' + name + '(' + ','.join(parameters) + ') {}'
 
-    cn = declaration('render', 'CnState', True)
+    cn = declaration('render', 'CnState', True).replace('runtime.State', 'runtime.a5').replace('runtime.Composer', 'runtime.l')
     os = declaration('bind', 'OsState', False)
     return 'package com.dragon.read.kmp.mine.page.ui\n' + '\n'.join([
         'class CnPage {companion object {' + cn + '}}',
@@ -329,7 +370,7 @@ def main():
         for name, content in files.items():
             (work / name).write_text(content)
         sources = list(work.glob('*.kt')) + [hooks / name for name in
-                  ['MineCardsPolicy.kt', 'MineCardsContract.kt', 'MineCardsControls.kt']]
+                  ['ComposeUiContract.kt', 'MineCardsPolicy.kt', 'MineCardsContract.kt', 'MineCardsControls.kt']]
         subprocess.run(['java', '-cp', compiler, 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler', '-nowarn',
                         '-no-stdlib', '-no-reflect', '-classpath', stdlib, '-d', str(work / 'classes')]
                        + list(map(str, sources)), check=True)
@@ -357,7 +398,7 @@ def main():
                     archive.write(item, item.relative_to(output).as_posix())
             runtime = str(optimized) + ':' + runtime
         subprocess.run(['java', '-cp', runtime, 'xyz.kejiyu.hongguo.hooks.TestKt'], check=True)
-    source = (hooks / 'Hooks.kt').read_text()
+    source = read_hooks(hooks)
     assert 'MineCardsControls.load(gPrefs!!)' in source
     assert 'MineCardsControls.install(module, classLoader, appCtx)' in source
     master = source[source.index('    internal fun setMasterEnabled('):source.index('    internal fun doToggle(')]

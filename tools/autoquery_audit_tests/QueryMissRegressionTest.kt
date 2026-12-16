@@ -55,6 +55,8 @@ open class HomeMaskFixture {
     fun unrelated(value:Boolean) {}
     fun changeMask(value:Boolean) {}
     fun otherMask(value:Boolean) {}
+    fun lf(first:Boolean,second:Boolean) {}
+    fun gf(first:Boolean,second:Boolean) {}
     fun wrongType(value:Int) {}
     fun wrongReturn(value:Boolean):Boolean=value
     companion object { @JvmStatic fun staticMask(value:Boolean) {} }
@@ -111,7 +113,7 @@ fun main() {
         else if(f.name in TARGET_LIST_FIELDS) listOf("hit") else "hit" }.toMutableList<Any?>().apply {add(emptySet<String>())}.toTypedArray()
     val recorded=(constructor.newInstance(*arguments) as TargetOverride).normalized()
     verify(recorded.missed==recordedMisses,"screenshot eight retained in raw diagnostics")
-    val report=recorded.coverageReport("com.phoenix.read",74767L)
+    val report=recorded.coverageReport("com.phoenix.read",74964L)
     verify(report.hits==TARGET_FIELDS.size-UNUSED_TARGET_FIELDS.size-recordedMisses.size&&report.unresolved.size==7&&report.nativePaths.size==1,"raw screenshot splits seven real misses from one native path")
     verify("downloadLimitFields" in report.unresolved&&"fullscreenWatchClass" in report.nativePaths,"no real miss hidden")
     verify(recorded.coverageReport("com.phoenix.read.oversea.gp",74332L).unresolved.size==8,"overseas full screen remains real miss")
@@ -119,12 +121,19 @@ fun main() {
     val fixed=recorded.copy(doubleTapLikeView="View",downloadLimitFields=listOf("a","b","c"),
         qualityNoticeClass="Notice",qualityNoticeEventMethod="event",qualityNoticeResolutionMethod="resolution",
         qualityNoticeViewField="tip",seriesPagerGetter="direct").normalized()
-    val fixedReport=fixed.coverageReport("com.phoenix.read",74767L)
+    val fixedReport=fixed.coverageReport("com.phoenix.read",74964L)
     verify(fixedReport.hits==TARGET_FIELDS.size-UNUSED_TARGET_FIELDS.size-1&&fixedReport.unresolved.isEmpty()&&fixedReport.nativePaths.size==1,"all seven repaired does not fake independent CN class")
     verify(fixed.missed==setOf("fullscreenWatchClass"),"raw empty slot still retained")
     verify(report.summary().contains("未命中 7 项")&&report.summary().contains("downloadLimitFields"),"completion includes exact unresolved names")
     verify(fixedReport.summary().contains("原生路径 1 项"),"completion distinguishes native control path")
     val home=HomeMaskFixture::class.java
+    val lf=home.declaredMethods.single { it.name=="lf" }
+    val gf=home.declaredMethods.single { it.name=="gf" }
+    val choices=home.declaredMethods.toList()
+    verify(QueryCandidateContracts.seriesRefreshMethod(home,choices,{it==lf},{it==lf},{false})==lf,"74964 mask refresh without system UI call")
+    verify(QueryCandidateContracts.seriesRefreshMethod(home,choices,{false},{true},{it==gf})==gf,"legacy system UI refresh")
+    verify(QueryCandidateContracts.seriesRefreshMethod(home,choices,{true},{true},{false}) == null,"reject conflicting refresh methods")
+    verify(QueryCandidateContracts.seriesRefreshMethod(home,choices,{true},{false},{false}) == null,"reject mask without visibility changes")
     val unrelated=home.getDeclaredMethod("unrelated",Boolean::class.javaPrimitiveType)
     val mask=home.getDeclaredMethod("changeMask",Boolean::class.javaPrimitiveType)
     val second=home.getDeclaredMethod("otherMask",Boolean::class.javaPrimitiveType)
@@ -170,11 +179,11 @@ fun main() {
         "three repaired overseas slots and one native path never claim a fabricated hit")
     verify(overseaFixed.missed==setOf("rightBindingMethods"),"raw overseas empty binding remains empty")
     verify(overseaAll.coverageReport("com.phoenix.read.oversea.gp",74333L).nativePaths.isEmpty(),"unknown overseas version is never exempted")
-    verify(overseaAll.coverageReport("com.phoenix.read",74767L).nativePaths.isEmpty(),"overseas binding exemption never applies to CN")
+    verify(overseaAll.coverageReport("com.phoenix.read",74964L).nativePaths.isEmpty(),"overseas binding exemption never applies to CN")
     verify(overseaAll.copy(rightBindingMethods=listOf("real")).coverageReport("com.phoenix.read.oversea.gp",74332L).nativePaths.isEmpty(),
         "a genuinely resolved binding is still counted as a hit")
     verify(DexCacheStore.tag("com.phoenix.read.oversea.gp",74332L).endsWith(":s14"),"overseas low-level query cache upgraded after changing discovery")
-    verify(DexCacheStore.tag("com.phoenix.read",74767L).endsWith(":s15"),"CN low-level query cache upgraded after shared mask discovery change")
+    verify(DexCacheStore.tag("com.phoenix.read",74964L).endsWith(":s16"),"CN low-level query cache upgraded after shared mask discovery change")
     val context=android.content.Context()
     context.getSharedPreferences("kejiyu_dex_target_v17",0).edit().putBoolean("complete",true).putLong("version=com.phoenix.read.oversea.gp",74332L).apply()
     verify(DexTargetStore.load(context,"com.phoenix.read.oversea.gp",74332L)==null,"old international target table is not reused")

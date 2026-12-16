@@ -1,3 +1,4 @@
+from hook_sources import read_hooks
 import argparse
 import json
 from pathlib import Path
@@ -13,7 +14,7 @@ def verify(root):
     code = root / 'app/src/main/kotlin/xyz/kejiyu/hongguo/hooks'
     targets = (code / 'DexTargets.kt').read_text(encoding='utf-8')
     cache = (code / 'DexCacheStore.kt').read_text(encoding='utf-8')
-    hooks = (code / 'Hooks.kt').read_text(encoding='utf-8')
+    hooks = read_hooks(code)
     coverage = (code / 'DexQueryCoverage.kt').read_text(encoding='utf-8')
     resolver = (code / 'DexAutoResolver.kt').read_text(encoding='utf-8')
     structural = (code / 'DexStructuralResolver.kt').read_text(encoding='utf-8')
@@ -102,7 +103,7 @@ def verify(root):
         errors.append('选集分页入口未区分读取入口、包装入口和新建工厂')
     if 'coverageReport(pkg, versionCode)' not in resolver or 'coverage.summary()' not in resolver:
         errors.append('结果统计未区分真实未命中与已核验原生路径')
-    if 'isFullscreenWatchControl(v)' in hooks.split('internal fun quickMatch', 1)[1].split('private const val SERIES_CORNER', 1)[0]:
+    if 'isFullscreenWatchControl(v)' in section(hooks, 'internal fun quickMatch(', 'internal fun isOverseaEpisodeStrip('):
         errors.append('全屏观看按钮仍依赖基础控件匹配')
     for field in ['progressBar', 'toolbarShowMethod', 'oledApplyMethod', 'downloadLimitFields', 'qualityHelperClass',
                   'qualityToastField', 'qualitySpinnerField', 'qualityTextField', 'playTipTextField', 'playTipShowMethod', 'playTipHideMethod', 'shortCleanManagerMethod', 'autoplayPlayer', 'rightBindingMethods', 'fullscreenWatchClass', 'commentPromotionStateClass', 'commentPromotionTextFields']:

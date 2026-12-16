@@ -24,6 +24,10 @@ internal object AutoFullscreen {
     private var pendingToken: String? = null
     private var ownedToken: String? = null
     private var ownedTask = -1
+    private var pendingDirection: RotationPosture? = null
+    private var sourceOrientation: Int? = null
+    private var ownedDirection: RotationPosture? = null
+    private var nativeOrientation: Int? = null
     private val nativeDepth = ThreadLocal<Int>()
     private var attemptedHolder = WeakReference<Any>(null)
     private var attemptedData = WeakReference<Any>(kotlin.run { null })
@@ -102,7 +106,7 @@ internal object AutoFullscreen {
     }
 
     private fun supported(): Boolean = when (Hooks.gPkg) {
-        TargetNames.CN_PACKAGE -> Hooks.gTargetVersionCode == 74767L
+        TargetNames.CN_PACKAGE -> Hooks.gTargetVersionCode == CnHost.CODE
         TargetNames.OVERSEA_PACKAGE -> Hooks.gTargetVersionCode == 74332L
         else -> false
     }
@@ -129,6 +133,7 @@ internal object AutoFullscreen {
             override fun onLowMemory() {}
         })
         application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityPreCreated(activity: Activity, savedInstanceState: Bundle?) { claim(activity) }
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) { claim(activity) }
             override fun onActivityResumed(activity: Activity) { resume(activity) }
             override fun onActivityPaused(activity: Activity) {
@@ -141,7 +146,11 @@ internal object AutoFullscreen {
                 if (owned.get() === activity) {
                     owned.clear()
                     exiting = false
-                    if (!activity.isChangingConfigurations) ownedToken = null
+                    if (!activity.isChangingConfigurations) {
+                        ownedToken = null
+                        ownedDirection = null
+                        nativeOrientation = null
+                    }
                 }
                 if (pendingSource.get() === activity && !activity.isChangingConfigurations) clearPending()
             }
@@ -186,12 +195,24 @@ internal object AutoFullscreen {
         refresh()
     }
 
+    private fun orientOwned(activity: Activity, direction: RotationPosture?) {
+        if (direction == null || direction == RotationPosture.PORTRAIT || owned.get() !== activity ||
+            exiting || !usable(activity)) return
+        ownedDirection = direction
+        runCatching {
+            val original = activity.requestedOrientation
+            if (nativeOrientation == null) nativeOrientation = original
+            if (original != direction.orientation) activity.requestedOrientation = direction.orientation
+        }.onFailure { LogUtil.warn("横屏自动全屏：方向切换失败 ${it.javaClass.simpleName}") }
+    }
+
     private fun claim(activity: Activity) {
         if (activity.javaClass.name != AutoFullscreenContract.LAND_ACTIVITY || !enabled()) return
         val token = activity.intent?.getStringExtra(REQUEST_TOKEN) ?: return
         if (token == ownedToken && activity.taskId == ownedTask) {
             owned = WeakReference(activity)
             exiting = false
+            orientOwned(activity, ownedDirection)
             return
         }
         val owner = pendingSource.get() ?: return
@@ -204,6 +225,9 @@ internal object AutoFullscreen {
         stopRecovery()
         posture.clear()
         exiting = false
+        nativeOrientation = null
+        ownedDirection = null
+        orientOwned(activity, pendingDirection)
         clearPending()
         LogUtil.info("横屏自动全屏：已进入原生横屏页 | source=${owner.javaClass.name}")
     }
@@ -218,6 +242,14 @@ internal object AutoFullscreen {
         if (!feature) {
             stopListening()
             clearPending()
+            val page = owned.get()
+            val original = nativeOrientation
+            if (page != null && original != null && !page.isFinishing && !page.isDestroyed) runCatching {
+                val currentOrientation = page.requestedOrientation
+                if (currentOrientation == ownedDirection?.orientation && currentOrientation != original) page.requestedOrientation = original
+            }.onFailure { LogUtil.warn("横屏自动全屏：恢复原生方向失败 ${it.javaClass.simpleName}") }
+            nativeOrientation = null
+            ownedDirection = null
             owned.clear()
             ownedToken = null
             attemptedHolder.clear()
@@ -250,10 +282,28 @@ internal object AutoFullscreen {
         listening = false
     }
 
+    private fun prepareReverseLaunch(activity: Activity) {
+        if (pendingDirection != RotationPosture.REVERSE_LANDSCAPE || sourceOrientation != null ||
+            !usable(activity) || !activity.hasWindowFocus()) return
+        runCatching {
+            val original = activity.requestedOrientation
+            if (original == RotationPosture.REVERSE_LANDSCAPE.orientation) return
+            sourceOrientation = original
+            activity.requestedOrientation = RotationPosture.REVERSE_LANDSCAPE.orientation
+        }.onFailure { LogUtil.warn("横屏自动全屏：预设右转方向失败 ${it.javaClass.simpleName}") }
+    }
+
     private fun clearPending() {
         handler.removeCallbacks(expire)
+        val original = sourceOrientation
+        val source = pendingSource.get()
+        sourceOrientation = null
+        if (original != null && source != null && !source.isFinishing && !source.isDestroyed) runCatching {
+            if (source.requestedOrientation == RotationPosture.REVERSE_LANDSCAPE.orientation) source.requestedOrientation = original
+        }.onFailure { LogUtil.warn("横屏自动全屏：来源页方向恢复失败 ${it.javaClass.simpleName}") }
         pendingAt = -1L
         pendingToken = null
+        pendingDirection = null
         pendingSource.clear()
         requestHolder = WeakReference<Any>(kotlin.run { null })
         requestData = WeakReference<Any>(kotlin.run { null })
@@ -261,9 +311,11 @@ internal object AutoFullscreen {
     }
 
     private fun beginRequest(activity: Activity) {
+        if (pendingAt >= 0L) clearPending()
         pendingSource = WeakReference(activity)
         pendingToken = java.util.UUID.randomUUID().toString()
         pendingAt = SystemClock.uptimeMillis()
+        pendingDirection = posture.current(pendingAt) ?: posture.candidate?.takeIf { it == RotationPosture.REVERSE_LANDSCAPE }
         val holder = Hooks.currentShortVideoHolder()?.first
         requestHolder = WeakReference(holder)
         requestData = WeakReference<Any>(holder?.let { Hooks.findFieldValue(it, Hooks.gNames.fullscreenDataField) })
@@ -288,6 +340,13 @@ internal object AutoFullscreen {
         nativeDepth.set(previous + 1)
         try {
             return action()
+        } catch (error: Throwable) {
+            if (previous == 0 && !invoking && requestLaunched) {
+                clearPending()
+                attemptedHolder.clear()
+                attemptedData.clear()
+            }
+            throw error
         } finally {
             if (previous == 0) {
                 nativeDepth.remove()
@@ -303,8 +362,11 @@ internal object AutoFullscreen {
     fun markLaunch(activity: Activity, intent: Intent?) {
         if (!enabled() || pendingSource.get() !== activity || (nativeDepth.get() ?: 0) <= 0 && !invoking) return
         if (intent?.component?.className != AutoFullscreenContract.LAND_ACTIVITY) return
-        pendingToken?.let { intent.putExtra(REQUEST_TOKEN, it) }
+        val token = pendingToken ?: return
+        intent.putExtra(REQUEST_TOKEN, token)
+        if (requestLaunched) return
         requestLaunched = true
+        prepareReverseLaunch(activity)
         handler.removeCallbacks(expire)
         handler.postDelayed(expire, 4_000L)
         attemptedHolder = requestHolder
@@ -334,7 +396,10 @@ internal object AutoFullscreen {
             }
             return
         }
-        if (activity.javaClass.name == AutoFullscreenContract.LAND_ACTIVITY) return stopFor("already_native_fullscreen")
+        if (activity.javaClass.name == AutoFullscreenContract.LAND_ACTIVITY) {
+            orientOwned(activity, direction)
+            return stopRecovery()
+        }
         if (pendingAt >= 0L) return deferRecovery("request_pending")
         val holder = Hooks.currentShortVideoHolder()?.first ?: return deferRecovery("holder_not_ready")
         val root = Hooks.shortVideoHolderRoot(holder) ?: return deferRecovery("root_not_ready")

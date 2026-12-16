@@ -21,7 +21,7 @@ internal object PauseTopInsets {
     private var applying = false
     private val layout = ViewTreeObserver.OnGlobalLayoutListener { reconcile() }
 
-    private fun supported(): Boolean = Hooks.gPkg == "com.phoenix.read" && Hooks.gTargetVersionCode == 74767L ||
+    private fun supported(): Boolean = Hooks.gPkg == "com.phoenix.read" && Hooks.gTargetVersionCode == CnHost.CODE ||
         Hooks.gPkg == "com.phoenix.read.oversea.gp" && Hooks.gTargetVersionCode == 74332L
 
     private fun eligible(activity: Activity): Boolean = supported() && Hooks.gMasterOn && Hooks.gUiActive &&
@@ -52,7 +52,7 @@ internal object PauseTopInsets {
         fun visit(view: View) {
             if (view !== decor && (!view.isShown || view.width <= 0 || view.height <= 0)) return
             val entry = Hooks.viewEntryName(view)
-            if (view is ViewGroup && (entry == "j94" && Hooks.gPkg == "com.phoenix.read" ||
+            if (view is ViewGroup && (entry == CnHost.HEADER && Hooks.gPkg == "com.phoenix.read" ||
                     entry == "top_header_container" && Hooks.gPkg == "com.phoenix.read.oversea.gp")) {
                 result.add(view)
                 return

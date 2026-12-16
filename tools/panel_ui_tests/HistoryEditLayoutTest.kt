@@ -46,7 +46,7 @@ class HistoryEditLayoutTest {
         activity=Robolectric.buildActivity(Activity::class.java).setup().get()
         activity.actionBar?.hide()
         Hooks.gPkg="com.phoenix.read"
-        Hooks.gTargetVersionCode=74767L
+        Hooks.gTargetVersionCode=74964L
         Hooks.gMasterOn=true
         Hooks.gCurrentActivity=activity
         content=FrameLayout(activity)
@@ -110,7 +110,9 @@ class HistoryEditLayoutTest {
     }
     private fun height()=panel.layoutParams.height
 
-    @Test fun reversesBottomGapWithoutMovingNativeTitleOrDeleteBar() {
+    @Test fun reversesBottomGapWithoutMovingNativeTitleOrDeleteBar() = verifyGapCorrection()
+
+    private fun verifyGapCorrection() {
         geometry(top=120,panelHeight=2392)
         val originalTop=panel.top
         call(true)
@@ -270,9 +272,22 @@ class HistoryEditLayoutTest {
         assertEquals(0f,panel.translationY,0f)
     }
 
-    @Test fun unsupportedHostDoesNotInstallAnyHistoryHook() {
+    @Test fun internationalEditOnlyFillsConfirmedGapAndRestores() {
         Hooks.gPkg="com.phoenix.read.oversea.gp"
         Hooks.gTargetVersionCode=74332L
+        module=MainHook()
+        HistoryEditLayout.install(module,emitter.javaClass.classLoader)
+        assertTrue(module.hooks.keys.any { it.name=="emit" })
+        emit=module.hooks.keys.single { it.name=="emit" }
+        val original=height()
+        verifyGapCorrection()
+        call(false)
+        assertEquals(original,height())
+    }
+
+    @Test fun unsupportedHostDoesNotInstallAnyHistoryHook() {
+        Hooks.gPkg="com.phoenix.read.oversea.gp"
+        Hooks.gTargetVersionCode=74333L
         val other=MainHook()
         HistoryEditLayout.install(other,emitter.javaClass.classLoader)
         assertTrue(other.hooks.isEmpty())

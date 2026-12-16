@@ -25,7 +25,7 @@ internal object StartupHistory {
     }
 
     internal fun suppress(): Boolean = settingsReady() && enabled && StartupPlaybackBlock.holding() &&
-        (Hooks.gPkg == "com.phoenix.read" && Hooks.gTargetVersionCode == 74767L ||
+        (Hooks.gPkg == "com.phoenix.read" && Hooks.gTargetVersionCode == CnHost.CODE ||
             Hooks.gPkg == "com.phoenix.read.oversea.gp" && Hooks.gTargetVersionCode == 74332L)
 
     fun install(module: MainHook, loader: ClassLoader, pkg: String) {
