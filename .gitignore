@@ -75,3 +75,10 @@ Thumbs.db
 credentials.json
 service-account*.json
 google-services.json
+credentials*
+DEX_QUERY_DOUBLE_FRAMEWORK.md
+OFFICIAL_SIGNATURE_AUDIT.md
+.audit/
+_probe/
+extracted/
+releases/
