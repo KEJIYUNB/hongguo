@@ -33,7 +33,6 @@ import java.net.URL
 import java.util.Locale
 import javax.net.ssl.HttpsURLConnection
 import xyz.kejiyu.hongguo.LogUtil
-import xyz.kejiyu.hongguo.VideoSavePlan
 
 internal object ShareDownloadFlow {
     private const val DETAIL = "com.dragon.read.component.shortvideo.data.saas.video.SaasVideoDetailModel"
@@ -276,7 +275,7 @@ internal object ShareDownloadFlow {
     }
 
     private fun resolveDir(title: String): String {
-        val safe = runCatching { VideoSavePlan.safeTitle(title.take(48)) }.getOrDefault("红果短剧")
+        val safe = runCatching { ShareDownloadPlan.safeTitle(title.take(48)) }.getOrDefault("红果短剧")
         val text = dirTemplate().replace("{title}", safe).replace('\\', '/')
         val tokens = text.split('/')
             .map { it.trim() }
@@ -448,7 +447,7 @@ internal object ShareDownloadFlow {
                 runCatching {
                     if (!alive()) return@setOnClickListener toast(owner, "视频已切换，请重新点分享")
                     val available = episodes.map { it.number }.toSet()
-                    val picked = VideoSavePlan.episodes(input.text?.toString()?.trim().orEmpty(), available)
+                    val picked = ShareDownloadPlan.episodes(input.text?.toString()?.trim().orEmpty(), available)
                     if (picked.isEmpty()) return@setOnClickListener toast(owner, "请至少选择一集")
                     if (picked.size > LIMIT) return@setOnClickListener toast(owner, "一次最多保存 $LIMIT 集")
                     val choice = choices.getOrNull(selectedQuality)
@@ -827,7 +826,7 @@ internal object ShareDownloadFlow {
     }
 
     private fun publish(owner: Activity, file: File, title: String, number: Int, label: String) {
-        val safe = VideoSavePlan.safeTitle(title.take(48))
+        val safe = ShareDownloadPlan.safeTitle(title.take(48))
         val display = String.format(Locale.ROOT, "%s_第%03d集_%s.mp4", safe, number, label)
         val tree = treeUri()
         if (tree != null) {

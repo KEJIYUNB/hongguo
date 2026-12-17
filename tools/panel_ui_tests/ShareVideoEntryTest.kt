@@ -74,4 +74,21 @@ class ShareVideoEntryTest {
         assertFalse(ShareDownloadQuality.eligible("Unknown","High",available))
         assertFalse(ShareDownloadQuality.eligible("High","Unknown",available))
     }
+
+    @Test fun sharedDownloadEpisodeRangesPreserveValidation() {
+        assertEquals(setOf(1, 2, 3, 7), ShareDownloadPlan.episodes("1-3，2,7", setOf(1, 2, 3, 7)))
+        assertEquals(setOf(2, 3), ShareDownloadPlan.episodes("2～3", setOf(2, 3)))
+        assertTrue(runCatching { ShareDownloadPlan.episodes("1-4", setOf(1, 2, 4)) }.isFailure)
+        assertTrue(runCatching { ShareDownloadPlan.episodes("2-1", setOf(1, 2)) }.isFailure)
+        assertTrue(runCatching { ShareDownloadPlan.episodes("", setOf(1)) }.isFailure)
+    }
+
+    @Test fun sharedDownloadTitlesRemainSafeForAlbumAndFolderNames() {
+        assertEquals("样本剧", ShareDownloadPlan.safeTitle(" 样本剧 "))
+        assertFalse(ShareDownloadPlan.safeTitle("../片名/剧名").contains('/'))
+        assertFalse(ShareDownloadPlan.safeTitle("剧名\u202e.mp4").contains('\u202e'))
+        assertTrue(runCatching { ShareDownloadPlan.safeTitle(" ... ") }.isFailure)
+        assertTrue(runCatching { ShareDownloadPlan.safeTitle("剧".repeat(49)) }.isFailure)
+    }
+
 }
