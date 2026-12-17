@@ -34,8 +34,9 @@ internal object AdSlotBlock {
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                 .intercept(XposedInterface.Hooker { chain ->
                     if (!active(key)) return@Hooker chain.proceed()
+                    val result = chain.proceed()
                     runCatching { (chain.thisObject as? Activity)?.finish() }
-                    null
+                    result
                 })
             log.add(owner.simpleName)
         }.onFailure { LogUtil.warn("广告页拦截未接入 $className: ${it.javaClass.simpleName}") }

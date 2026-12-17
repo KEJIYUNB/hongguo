@@ -991,7 +991,18 @@ class RecyclerView(ctx:android.content.Context):android.widget.FrameLayout(ctx) 
             jar('org.jetbrains.kotlinx', 'kotlinx-coroutines-core-jvm', '1.6.4'),
             jar('org.jetbrains', 'annotations', '13.0'),
         ])
-        files = [work / 'CoreFeatureDefaultsFixture.kt', root / 'tools/panel_ui_tests/CoreFeatureDefaultsTest.kt', work / 'BuildConfig.kt', work / 'LaunchArgs.kt', work / 'LaunchService.kt',
+        ad_activities = []
+        for package, name in [('com.dragon.read.ad.openingscreenad', 'OpeningScreenADActivity'),
+                              ('com.dragon.read.ad.dark.ui', 'AdLandingActivity'),
+                              ('com.dragon.read.ad.immersive', 'ImmersiveActivity')]:
+            fixture = work / (name + '.kt')
+            fixture.write_text('package ' + package + '\nclass ' + name +
+                               ':xyz.kejiyu.hongguo.hooks.AdSlotFixtureActivity() {\n' +
+                               'override fun onCreate(state:android.os.Bundle?) {' +
+                               'dispatchCreate(state) { super.onCreate(state) }}\n}\n')
+            ad_activities.append(fixture)
+        files = ad_activities + [source / 'hooks/AdSlotBlock.kt', root / 'tools/panel_ui_tests/AdSlotBlockTest.kt',
+                 work / 'CoreFeatureDefaultsFixture.kt', root / 'tools/panel_ui_tests/CoreFeatureDefaultsTest.kt', work / 'BuildConfig.kt', work / 'LaunchArgs.kt', work / 'LaunchService.kt',
                  source / 'HostCrashStore.kt', source / 'HostCrashReporter.kt', source / 'hooks/StartupManualPlayback.kt',
                  source / 'hooks/CrashTest.kt', root / 'tools/panel_ui_tests/CrashTestTest.kt',
                  source / 'hooks/CrashDialogs.kt', root / 'tools/panel_ui_tests/CrashDialogsTest.kt',
@@ -1014,7 +1025,7 @@ class RecyclerView(ctx:android.content.Context):android.widget.FrameLayout(ctx) 
             with zipfile.ZipFile(program, 'w') as out, zipfile.ZipFile(libraries, 'w') as lib:
                 for item in (work / 'classes').rglob('*.class'):
                     name = item.relative_to(work / 'classes').as_posix()
-                    if 'Test' not in Path(name).name and not name.startswith('xyz/kejiyu/hongguo/hooks/AutoCloseEditor') and name.startswith(('xyz/kejiyu/hongguo/hooks/ShareDownloadPlan', 'xyz/kejiyu/hongguo/hooks/PugcFilter', 'xyz/kejiyu/hongguo/hooks/PugcHostContract', 'xyz/kejiyu/hongguo/hooks/AutoClose', 'xyz/kejiyu/hongguo/hooks/FullscreenCommentRequest', 'xyz/kejiyu/hongguo/hooks/HistoryEditLayout', 'xyz/kejiyu/hongguo/hooks/StatusScreenRules', 'xyz/kejiyu/hongguo/hooks/NativeStatusBarState', 'xyz/kejiyu/hongguo/hooks/FeedTagPolicy', 'xyz/kejiyu/hongguo/hooks/FeedTagRegistry', 'xyz/kejiyu/hongguo/hooks/FeedVideoTypePolicy', 'xyz/kejiyu/hongguo/hooks/FeedVideoTypeRegistry', 'xyz/kejiyu/hongguo/hooks/FeedContentFilter', 'xyz/kejiyu/hongguo/hooks/FeedFilter', 'xyz/kejiyu/hongguo/hooks/HomeChannelSource', 'xyz/kejiyu/hongguo/hooks/HomeChannelPolicy', 'xyz/kejiyu/hongguo/hooks/HomeChannelPlan')):
+                    if 'Test' not in Path(name).name and not name.startswith('xyz/kejiyu/hongguo/hooks/AutoCloseEditor') and name.startswith(('xyz/kejiyu/hongguo/hooks/AdSlotBlock', 'xyz/kejiyu/hongguo/hooks/ShareDownloadPlan', 'xyz/kejiyu/hongguo/hooks/PugcFilter', 'xyz/kejiyu/hongguo/hooks/PugcHostContract', 'xyz/kejiyu/hongguo/hooks/AutoClose', 'xyz/kejiyu/hongguo/hooks/FullscreenCommentRequest', 'xyz/kejiyu/hongguo/hooks/HistoryEditLayout', 'xyz/kejiyu/hongguo/hooks/StatusScreenRules', 'xyz/kejiyu/hongguo/hooks/NativeStatusBarState', 'xyz/kejiyu/hongguo/hooks/FeedTagPolicy', 'xyz/kejiyu/hongguo/hooks/FeedTagRegistry', 'xyz/kejiyu/hongguo/hooks/FeedVideoTypePolicy', 'xyz/kejiyu/hongguo/hooks/FeedVideoTypeRegistry', 'xyz/kejiyu/hongguo/hooks/FeedContentFilter', 'xyz/kejiyu/hongguo/hooks/FeedFilter', 'xyz/kejiyu/hongguo/hooks/HomeChannelSource', 'xyz/kejiyu/hongguo/hooks/HomeChannelPolicy', 'xyz/kejiyu/hongguo/hooks/HomeChannelPlan')):
                         out.write(item, name)
                     else:
                         lib.write(item, name)
@@ -1022,6 +1033,7 @@ class RecyclerView(ctx:android.content.Context):android.widget.FrameLayout(ctx) 
             rules.write_text("""-keep,allowoptimization class xyz.kejiyu.hongguo.hooks.ShareDownloadPlan { *; }
 -keep,allowoptimization class xyz.kejiyu.hongguo.hooks.PugcFilter** { *; }
 -keep,allowoptimization class xyz.kejiyu.hongguo.hooks.PugcHostContract** { *; }
+-keep,allowoptimization class xyz.kejiyu.hongguo.hooks.AdSlotBlock** { *; }
 -keep,allowoptimization class xyz.kejiyu.hongguo.hooks.AutoClose** { *; }
 -keep class kotlin.enums.** { *; }
 -keep,allowoptimization class xyz.kejiyu.hongguo.hooks.FullscreenCommentRequest { *; }
@@ -1068,6 +1080,7 @@ class RecyclerView(ctx:android.content.Context):android.widget.FrameLayout(ctx) 
         subprocess.run(['java', '-Drobolectric.dependency.repo.url=' + args.repository,
                         '-cp', runtime, 'org.junit.runner.JUnitCore'] + (args.test_class or [
                         'xyz.kejiyu.hongguo.hooks.ShareVideoEntryTest', 'xyz.kejiyu.hongguo.hooks.PanelSearchTest', 'xyz.kejiyu.hongguo.hooks.CoreFeatureDefaultsTest',
+                        'xyz.kejiyu.hongguo.hooks.AdSlotBlockTest',
                         'xyz.kejiyu.hongguo.hooks.HostCrashTest',
                         'xyz.kejiyu.hongguo.hooks.CrashTestTest',
                         'xyz.kejiyu.hongguo.hooks.CrashDialogsTest',
