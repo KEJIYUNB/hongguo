@@ -21,6 +21,7 @@ internal fun Hooks.installBusinessHooksInternal(module: MainHook, classLoader: C
     installFeedHooks(module, classLoader, pkg)
     installInteractionHooks(module, classLoader, pkg)
     ShareVideoEntry.install(module, classLoader)
+    CatalogDiagnostics.install(module, classLoader)
     HomeChannelControls.install(module, classLoader)
     BottomTabControls.install(module, classLoader)
     MineSidebarControls.install(module, classLoader, appCtx)

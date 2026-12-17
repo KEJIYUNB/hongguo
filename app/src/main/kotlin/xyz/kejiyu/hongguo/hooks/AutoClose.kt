@@ -7,6 +7,7 @@ import android.app.Instrumentation
 import android.app.Dialog
 import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
@@ -14,6 +15,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
+import android.widget.Toast
 import io.github.libxposed.api.XposedInterface
 import java.util.WeakHashMap
 import xyz.kejiyu.hongguo.LogUtil
@@ -24,12 +26,31 @@ internal object AutoCloseStore {
     const val IDLE_ENABLED = "experimental_idle_close"
     const val TIMED_MINUTES = "experimental_timed_close_minutes"
     const val IDLE_MINUTES = "experimental_idle_close_minutes"
+    const val TIMED_ACTION = "experimental_timed_close_action"
+    const val IDLE_ACTION = "experimental_idle_close_action"
+    const val TIMED_REMINDER_SECONDS = "experimental_timed_close_reminder_seconds"
+    const val IDLE_REMINDER_SECONDS = "experimental_idle_close_reminder_seconds"
     var timedEnabled = false
         private set
     var idleEnabled = false
         private set
     private var timedMinutes = AutoClosePolicy.DEFAULT_MINUTES
     private var idleMinutes = AutoClosePolicy.DEFAULT_MINUTES
+    private var timedAction = AutoCloseAction.KILL_PROCESS
+    private var idleAction = AutoCloseAction.KILL_PROCESS
+    private var timedReminderSeconds = 0
+    private var idleReminderSeconds = 0
+
+    fun reminderSeconds(timed: Boolean): Int = if (timed) timedReminderSeconds else idleReminderSeconds
+
+    fun setReminderSeconds(prefs: SharedPreferences?, timed: Boolean, seconds: Int) {
+        require(seconds in 0..AutoClosePolicy.MAX_REMINDER_SECONDS)
+        if (timed) timedReminderSeconds = seconds else idleReminderSeconds = seconds
+        prefs?.edit()?.putInt(if (timed) TIMED_REMINDER_SECONDS else IDLE_REMINDER_SECONDS, seconds)?.apply()
+        AutoClose.refresh(reminder = timed)
+    }
+
+    fun action(timed: Boolean): AutoCloseAction = if (timed) timedAction else idleAction
 
     fun minutes(timed: Boolean): Int = if (timed) timedMinutes else idleMinutes
 
@@ -38,6 +59,10 @@ internal object AutoCloseStore {
         idleEnabled = prefs.getBoolean(IDLE_ENABLED, false)
         timedMinutes = AutoClosePolicy.normalize(prefs.getInt(TIMED_MINUTES, AutoClosePolicy.DEFAULT_MINUTES))
         idleMinutes = AutoClosePolicy.normalize(prefs.getInt(IDLE_MINUTES, AutoClosePolicy.DEFAULT_MINUTES))
+        timedAction = AutoCloseAction.parse(prefs.getString(TIMED_ACTION, null))
+        idleAction = AutoCloseAction.parse(prefs.getString(IDLE_ACTION, null))
+        timedReminderSeconds = prefs.getInt(TIMED_REMINDER_SECONDS, 0).takeIf { it in 0..AutoClosePolicy.MAX_REMINDER_SECONDS } ?: 0
+        idleReminderSeconds = prefs.getInt(IDLE_REMINDER_SECONDS, 0).takeIf { it in 0..AutoClosePolicy.MAX_REMINDER_SECONDS } ?: 0
     }
 
     fun setEnabled(prefs: SharedPreferences?, timed: Boolean, enabled: Boolean) {
@@ -46,10 +71,18 @@ internal object AutoCloseStore {
         AutoClose.refresh()
     }
 
-    fun setMinutes(prefs: SharedPreferences?, timed: Boolean, minutes: Int) {
+    fun setMinutes(prefs: SharedPreferences?, timed: Boolean, minutes: Int,
+        action: AutoCloseAction = action(timed)) {
         require(minutes in AutoClosePolicy.MIN_MINUTES..AutoClosePolicy.MAX_MINUTES)
-        if (timed) timedMinutes = minutes else idleMinutes = minutes
-        prefs?.edit()?.putInt(if (timed) TIMED_MINUTES else IDLE_MINUTES, minutes)?.apply()
+        if (timed) {
+            timedMinutes = minutes
+            timedAction = action
+        } else {
+            idleMinutes = minutes
+            idleAction = action
+        }
+        prefs?.edit()?.putInt(if (timed) TIMED_MINUTES else IDLE_MINUTES, minutes)
+            ?.putString(if (timed) TIMED_ACTION else IDLE_ACTION, action.value)?.apply()
         AutoClose.refresh(restart = timed)
     }
 }
@@ -66,20 +99,41 @@ internal object AutoClose {
     private var frameworkProcess: String? = null
     private var application: Application? = null
     private var closing = false
+    private var completed = false
     private var lastConfig = ""
     private var lastBlocked = ""
     private val check = Runnable { evaluate() }
     private val lifecycle = object : Application.ActivityLifecycleCallbacks {
         override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) { bind(activity) }
         override fun onActivityStarted(activity: Activity) { bind(activity) }
-        override fun onActivityResumed(activity: Activity) { refresh(activity) }
-        override fun onActivityPaused(activity: Activity) { activeTouchDownTime = null }
-        override fun onActivityStopped(activity: Activity) { activeTouchDownTime = null }
+        override fun onActivityResumed(activity: Activity) { resumed(activity) }
+        override fun onActivityPaused(activity: Activity) { paused(activity) }
+        override fun onActivityStopped(activity: Activity) { paused(activity) }
         override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
         override fun onActivityDestroyed(activity: Activity) {
-            activeTouchDownTime = null
+            paused(activity)
             activities.remove(activity)
         }
+    }
+
+    private fun resumed(activity: Activity) {
+        if (closing || !accept(activity)) return
+        activities[activity] = true
+        completed = false
+        refresh(activity)
+    }
+
+    private fun paused(activity: Activity) {
+        if (activity.packageName != expectedPackage() || !mainProcess()) return
+        activeTouchDownTime = null
+        activities[activity] = false
+        updateForeground(SystemClock.elapsedRealtime())
+        evaluate()
+    }
+
+    private fun updateForeground(now: Long) {
+        val foreground = activities.any { (activity, resumed) -> resumed && !activity.isFinishing && !activity.isDestroyed }
+        state.setForeground(foreground && !completed, now)
     }
 
     private fun expectedPackage(): String = targetPackage ?: Hooks.gPkg
@@ -92,7 +146,9 @@ internal object AutoClose {
         if (app.packageName != expectedPackage()) return false
         val first = context == null
         context = app
-        if (ctx is Activity && !ctx.isFinishing && !ctx.isDestroyed) activities[ctx] = true
+        if (ctx is Activity && !ctx.isFinishing && !ctx.isDestroyed && ctx !in activities) {
+            activities[ctx] = ctx.hasWindowFocus()
+        }
         if (app is Application && application !== app) {
             application?.unregisterActivityLifecycleCallbacks(lifecycle)
             app.registerActivityLifecycleCallbacks(lifecycle)
@@ -144,13 +200,13 @@ internal object AutoClose {
         }
         hook(Instrumentation::class.java, "callActivityOnResume", Activity::class.java) { chain ->
             val result = chain.proceed()
-            (chain.getArg(0) as? Activity)?.let { bind(it) }
+            (chain.getArg(0) as? Activity)?.let { resumed(it) }
             result
         }
         for (name in listOf("callActivityOnPause", "callActivityOnDestroy")) {
             hook(Instrumentation::class.java, name, Activity::class.java) { chain ->
                 val activity = chain.getArg(0) as? Activity
-                if (activity?.packageName == expectedPackage()) activeTouchDownTime = null
+                if (activity != null) paused(activity)
                 val result = chain.proceed()
                 if (name == "callActivityOnDestroy") activities.remove(activity)
                 result
@@ -181,9 +237,9 @@ internal object AutoClose {
         }
     }
 
-    fun refresh(activity: Activity? = Hooks.gCurrentActivity, restart: Boolean? = null) {
+    fun refresh(activity: Activity? = Hooks.gCurrentActivity, restart: Boolean? = null, reminder: Boolean? = null) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            main.post { refresh(activity, restart) }
+            main.post { refresh(activity, restart, reminder) }
             return
         }
         if (closing) return
@@ -197,12 +253,18 @@ internal object AutoClose {
             return
         }
         val now = SystemClock.elapsedRealtime()
+        if (restart != null || !Hooks.gMasterOn || !AutoCloseStore.timedEnabled && !AutoCloseStore.idleEnabled) completed = false
+        updateForeground(now)
+        if (completed) return
         val config = "master=${Hooks.gMasterOn} | timed=${AutoCloseStore.timedEnabled}/${AutoCloseStore.minutes(true)}" +
-            " | idle=${AutoCloseStore.idleEnabled}/${AutoCloseStore.minutes(false)}"
+            " | idle=${AutoCloseStore.idleEnabled}/${AutoCloseStore.minutes(false)}" +
+            " | action=${AutoCloseStore.action(true)}/${AutoCloseStore.action(false)}" +
+            " | reminderSeconds=${AutoCloseStore.reminderSeconds(true)}/${AutoCloseStore.reminderSeconds(false)}"
         state.configure(Hooks.gMasterOn, AutoCloseStore.timedEnabled, AutoCloseStore.minutes(true),
             AutoCloseStore.idleEnabled, AutoCloseStore.minutes(false), now)
         if (!Hooks.gMasterOn || !AutoCloseStore.idleEnabled) activeTouchDownTime = null
         if (restart != null) state.restart(restart, now)
+        if (reminder != null) state.resetReminder(reminder)
         if (lastConfig != config || restart != null) {
             lastConfig = config
             LogUtil.info("自动关闭计时配置 | $config | restart=$restart | nextMs=${state.delay(now)}")
@@ -216,15 +278,17 @@ internal object AutoClose {
         if (!Hooks.gMasterOn) return "模块总开关已关闭，未计时"
         if (context == null || !mainProcess()) return "未启动：等待红果主进程初始化"
         if (closing) return "正在关闭红果"
+        if (completed) return "本轮已完成，返回红果后重新计时"
         val remaining = state.remaining(timed, SystemClock.elapsedRealtime()) ?: return "未启动：等待计时配置"
         val seconds = (remaining + 999L) / 1000L
-        return "计时中，剩余 ${seconds / 60} 分 ${seconds % 60} 秒"
+        val status = if (state.isForeground) "计时中" else "已暂停，返回红果继续"
+        return "$status，剩余 ${seconds / 60} 分 ${seconds % 60} 秒"
     }
 
     private fun recordTouch(owner: Any, event: MotionEvent) {
         if (closing || !Hooks.gMasterOn || !AutoCloseStore.idleEnabled) return
         if (context == null && owner is View) bind(owner.context)
-        if (context == null) return
+        if (context == null || !state.isForeground || completed) return
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> activeTouchDownTime = event.downTime
             MotionEvent.ACTION_MOVE, MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP -> {
@@ -233,20 +297,32 @@ internal object AutoClose {
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> activeTouchDownTime = null
             else -> return
         }
-        state.touch(SystemClock.elapsedRealtime())
+        state.touch(SystemClock.elapsedRealtime(), AutoCloseStore.reminderSeconds(false))
         evaluate()
     }
 
     private fun evaluate() {
         main.removeCallbacks(check)
-        if (context == null || closing) return
+        if (context == null || closing || completed) return
         val now = SystemClock.elapsedRealtime()
+        updateForeground(now)
         val reason = state.due(now)
         if (reason != null) {
             close(reason)
             return
         }
-        state.delay(now)?.let { main.postDelayed(check, it.coerceAtLeast(1L)) }
+        val next = state.nextReason()
+        val seconds = AutoCloseStore.reminderSeconds(next == AutoCloseReason.TIMED)
+        if (next != null) {
+            state.takeReminder(next, seconds, now)?.let { remaining ->
+                val timed = next == AutoCloseReason.TIMED
+                val title = if (timed) "定时关闭" else "无触控自动关闭"
+                val action = if (AutoCloseStore.action(timed) == AutoCloseAction.HOME) "退出到桌面" else "结束红果进程"
+                Toast.makeText(context, "$title：剩余 $remaining 秒，即将$action", Toast.LENGTH_LONG).show()
+            }
+        }
+        listOfNotNull(state.delay(now), next?.let { state.reminderDelay(it, seconds, now) })
+            .minOrNull()?.let { main.postDelayed(check, it.coerceAtLeast(1L)) }
     }
 
     private fun close(reason: AutoCloseReason) {
@@ -255,7 +331,22 @@ internal object AutoClose {
         closing = true
         state.clear()
         activeTouchDownTime = null
-        LogUtil.info("实验性自动关闭 | 原因=$reason | package=${Hooks.gPkg} | action=finish-own-tasks-and-kill-self")
+        val action = AutoCloseStore.action(reason == AutoCloseReason.TIMED)
+        LogUtil.info("实验性自动关闭 | 原因=$reason | package=${Hooks.gPkg} | action=${action.value}")
+        if (action == AutoCloseAction.HOME) {
+            completed = true
+            activities.keys.toList().forEach { activities[it] = false }
+            state.setForeground(false, SystemClock.elapsedRealtime())
+            try {
+                app.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (error: Exception) {
+                completed = false
+                LogUtil.warn("自动退出到桌面失败: ${error.javaClass.simpleName}: ${error.message}")
+            } finally {
+                closing = false
+            }
+            return
+        }
         runCatching { (app.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.cancel(9999) }
         runCatching {
             (app.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.appTasks?.forEach { task ->
@@ -282,6 +373,7 @@ internal object AutoClose {
         frameworkProcess = null
         hooked.clear()
         closing = false
+        completed = false
         lastConfig = ""
         lastBlocked = ""
     }

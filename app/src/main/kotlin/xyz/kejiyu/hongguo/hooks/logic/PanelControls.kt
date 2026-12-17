@@ -26,11 +26,18 @@ internal fun Hooks.showOpacityEditor(act: Activity, p: PanelPalette, control: Op
         val channelsEditor = control == OpacityControl.HOME_TABS
         val progressEditor = control == OpacityControl.PROGRESS
         val sheet = when {
-            channelsEditor -> PanelSheet(act, p, "首页频道", "开启即屏蔽 · 已屏蔽频道暂停也不恢复")
+            channelsEditor -> PanelSheet(act, p, "首页频道", "逐项移除频道与滑动页面 · 关闭面板后重建首页")
             progressEditor -> PanelSheet(act, p, "视频进度条", "固定位置可单独开启，完全隐藏时不显示进度条")
             else -> PanelSheet(act, p, "${control.label}透明度", "独立设置当前控件，不影响其他隐藏项")
         }
         val body = sheet.content
+        if (channelsEditor) {
+            HomeChannelSource.editing = true
+            dialog.setOnDismissListener {
+                HomeChannelSource.editing = false
+                HomeChannelSource.refresh(act)
+            }
+        }
         if (progressEditor) {
             val (row, toggle) = makePanelRow(act, "固定进度条位置", "上下滑动时留在原位，停稳后显示当前视频的进度",
                 ProgressPin.enabled, p)
@@ -87,7 +94,7 @@ internal fun Hooks.showOpacityEditor(act: Activity, p: PanelPalette, control: Op
             }
             individualRow.setOnClickListener { individualSwitch.isChecked = !individualSwitch.isChecked }
             refreshChannels()
-            body.addView(PanelUi.text(act, "播放时整栏按隐藏开关处理；开启暂停恢复后显示未勾选频道，已勾选频道仍隐藏。",
+            body.addView(PanelUi.text(act, "整栏隐藏和逐项屏蔽独立生效。逐项屏蔽会移除频道及其滑动页面；关闭本面板后重建首页，冷启动缓存同样过滤。不能把全部频道移除，全部勾选时保留原频道。",
                 12f, p.textSecondary).apply {
                 setPadding(dp(act, 4f), dp(act, 12f), dp(act, 4f), dp(act, 4f))
             })
@@ -149,6 +156,7 @@ internal fun Hooks.showOpacityEditor(act: Activity, p: PanelPalette, control: Op
         dialog.configureWindow(widthFraction = 0.90f, heightFraction = if (channelsEditor) 0.82f else 0.62f, dimAmount = 0.66f)
         dialog.show()
     } catch (e: Throwable) {
+        if (control == OpacityControl.HOME_TABS) HomeChannelSource.editing = false
         LogUtil.error("透明度设置", e)
     }
 }

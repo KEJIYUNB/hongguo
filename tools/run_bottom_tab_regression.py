@@ -15,6 +15,7 @@ def main():
     base = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(base)
     files = dict(base.FILES)
+    files['Clock.kt'] = 'package android.os\nobject SystemClock { fun uptimeMillis()=1000L }'
     files['Hooks.kt'] = files['Hooks.kt'].replace('fun isMainBottomNavContainer(view:View?)=view?.javaClass?.name=="com.dragon.read.widget.BottomTabBarLayout"',
         'fun isMainBottomNavContainer(view:View?)=view?.javaClass?.name in setOf("com.dragon.read.widget.BottomTabBarLayout","com.dragon.read.widget.BottomTabFrameLayout","com.dragon.read.widget.BottomTabScaleLayout")')
     files['View.kt'] = files['View.kt'].replace('fun requestLayout(){layouts++}', 'fun requestLayout(){layouts++};var nativeBottomMask=false;var height=148;var measuredHeight=148')
@@ -34,7 +35,7 @@ open class Activity(val frame:android.view.View) {
 internal object TargetNames {const val OVERSEA_PACKAGE="com.phoenix.read.oversea.gp";const val CN_PACKAGE="com.phoenix.read"}
 """
     bridge = files['Hooks.kt']
-    bridge = bridge.replace('import android.os.Looper', 'import android.os.Looper\nimport android.app.Activity')
+    bridge = bridge.replace('import android.os.Looper', 'import android.os.Looper\nimport android.os.SystemClock\nimport android.app.Activity')
     bridge = bridge.replace('    var gMasterOn=true', '    var gMasterOn=true\n    var gControlOn=true\n    var gVideoInfoOn=false')
     bridge = bridge.replace('    fun isNativeVideoFeedBottomMask(view:View?)=false',
         '    fun isNativeVideoFeedBottomMask(view:View?)=view?.nativeBottomMask==true')
@@ -57,6 +58,8 @@ internal object TargetNames {const val OVERSEA_PACKAGE="com.phoenix.read.oversea
     val mainHandler=android.os.Handler(Looper.getMainLooper())
     var reserveUpdates=0
     var visibleVideo=true
+    var gStartupGraceUntil=0L
+    fun homeFeedPageVisible()=inHome
     var uiRefreshes=0
     fun currentShortVideoHolder():Any?=if(visibleVideo) this else null
     fun restorePauseForcedViewsForTest() {restorePauseForcedViews()}

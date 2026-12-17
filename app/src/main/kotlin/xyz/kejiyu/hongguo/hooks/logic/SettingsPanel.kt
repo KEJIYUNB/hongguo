@@ -55,8 +55,14 @@ internal fun Hooks.showPanel(ctx: Context?) {
             saveKey: String,
             emphasis: Boolean = false,
             onRowAction: (() -> Unit)? = null,
+            liveDescription: TextView? = null,
         ): Pair<LinearLayout, Switch> {
             val (row, sw) = makePanelRow(act, title, description, getter(), p, emphasis, onRowAction != null)
+            if (liveDescription != null) {
+                val labels = row.getChildAt(0) as ViewGroup
+                labels.removeViewAt(1)
+                labels.addView(liveDescription, 1)
+            }
             val owner = requireNotNull(section)
             sw.setOnCheckedChangeListener { _, v ->
                 setter(v)
@@ -224,7 +230,7 @@ internal fun Hooks.showPanel(ctx: Context?) {
         addHideSwitch("隐藏相关作品", "只隐藏视频页的相关作品和推荐入口", { gRightRelatedOn }, { gRightRelatedOn = it }, RIGHT_RELATED_PREF, OpacityControl.RELATED)
 
         addSection("首页与导航")
-        addHideSwitch("隐藏首页频道", "播放时隐藏整栏；暂停恢复未勾选频道，逐项勾选的频道始终隐藏", { gHomeTabsOn }, { gHomeTabsOn = it }, HOME_TABS_PREF, OpacityControl.HOME_TABS, onDisabled = { restoreOptionalViews(gKnownHomeTabViews) })
+        addHideSwitch("隐藏首页频道", "播放时隐藏整栏；逐项模式同时移除频道和左右滑动页面，保存后重建首页，至少保留一个频道", { gHomeTabsOn }, { gHomeTabsOn = it }, HOME_TABS_PREF, OpacityControl.HOME_TABS, onDisabled = { restoreOptionalViews(gKnownHomeTabViews) })
         addSwitch("隐藏底部 Tab 栏", "播放时隐藏整栏；暂停恢复未勾选入口，点此设置逐项屏蔽",
             { gBottomTabsOn }, { enabled ->
                 gBottomTabsOn = enabled
@@ -281,6 +287,13 @@ internal fun Hooks.showPanel(ctx: Context?) {
         addSwitch("屏蔽信息流小游戏推荐", "只移除刷视频时插入的小游戏卡片，不处理游戏中心入口；已有缓存需重启或重新加载", { gBlockMiniGameOn }, {
             gBlockMiniGameOn = it
         }, MINI_GAME_PREF)
+        addSwitch("屏蔽指定视频类型", "选择不想看的视频类型", { gBlockMotionComicOn }, { enabled ->
+            if (enabled && gBlockedFeedVideoTypes.isEmpty()) saveBlockedFeedVideoTypes(FeedVideoTypePolicy.DEFAULT_BLOCKED)
+            gBlockMotionComicOn = enabled
+        }, MOTION_COMIC_FEED_PREF, onRowAction = { FeedVideoTypeEditor.show(act, p) })
+        addSwitch("按题材标签屏蔽推荐", "添加不想看的题材标签", { gBlockFeedTagsOn }, {
+            gBlockFeedTagsOn = it
+        }, TAG_FEED_PREF, onRowAction = { FeedTagEditor.show(act, p) })
         addSwitch("拦截广告 / 挂件", "拦截已适配的广告层、金宝箱和悬浮挂件", { gAdOn }, { gAdOn = it }, "ad_block")
         addSwitch("屏蔽评论区活动广告", "屏蔽评论顶部活动／奖励推广栏；开关后重启红果生效，不影响正常评论", { gCommentPromotionOn }, { gCommentPromotionOn = it }, "comment_promotion_hide")
 
@@ -297,24 +310,19 @@ internal fun Hooks.showPanel(ctx: Context?) {
 
         addSection("定时与自动关闭")
         fun addAutoClose(timed: Boolean) {
-            lateinit var row: LinearLayout
-            fun description(): String = "${AutoCloseStore.minutes(timed)} 分钟 · ${AutoClose.status(timed)} · 点击设置时间"
-            row = addSwitch(if (timed) "定时关闭软件" else "无触控自动关闭软件", description(),
+            val status = AutoCloseStatusText(act, p, timed, summary = true)
+            addSwitch(if (timed) "定时关闭软件" else "无触控自动关闭软件", status.text.toString(),
                 { if (timed) AutoCloseStore.timedEnabled else AutoCloseStore.idleEnabled },
                 {
                     AutoClose.bind(act)
                     AutoCloseStore.setEnabled(gPrefs, timed, it)
-                    val labels = row.getChildAt(0) as? ViewGroup
-                    (labels?.getChildAt(1) as? TextView)?.text = description()
+                    status.update()
                     Toast.makeText(act, AutoClose.status(timed), Toast.LENGTH_SHORT).show()
                 },
                 if (timed) AutoCloseStore.TIMED_ENABLED else AutoCloseStore.IDLE_ENABLED,
                 onRowAction = {
-                    AutoCloseEditor.show(act, p, timed) {
-                        val labels = row.getChildAt(0) as? ViewGroup
-                        (labels?.getChildAt(1) as? TextView)?.text = description()
-                    }
-                }).first
+                    AutoCloseEditor.show(act, p, timed) { status.update() }
+                }, liveDescription = status)
         }
         addAutoClose(true)
         addAutoClose(false)

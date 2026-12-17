@@ -34,6 +34,13 @@ object Registry {
     }
 }
 ''',
+    'HomeChannelSource.kt': '''package xyz.kejiyu.hongguo.hooks
+internal object HomeChannelSource {
+    fun refresh(view:android.view.View) {}
+    fun choices():List<HomeChannel> = emptyList()
+    fun install(module:xyz.kejiyu.hongguo.MainHook, loader:ClassLoader) {}
+}
+''',
     'Module.kt': '''package xyz.kejiyu.hongguo
 import io.github.libxposed.api.Registry
 import io.github.libxposed.api.XposedInterface

@@ -1,5 +1,6 @@
 package xyz.kejiyu.hongguo.hooks
 
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.view.View
@@ -17,11 +18,19 @@ internal object PugcFilter {
         var waitingForFirst = false
     }
 
+    private class Installation {
+        val hooks = HashSet<Method>()
+        val states = WeakHashMap<Any, State>()
+    }
+    private val installations = WeakHashMap<MainHook, MutableMap<Class<*>, Installation>>()
+
+    @Synchronized
     fun install(module: MainHook, loader: ClassLoader, pkg: String) {
         try {
             val oversea = pkg == TargetNames.OVERSEA_PACKAGE
             val fragment = Class.forName("com.dragon.read.component.shortvideo.impl.feedtab.VideoFeedTabFragmentImpl", false, loader)
             val agency = Class.forName("com.dragon.read.component.shortvideo.impl.feedtab.FeedTabDataStrategyAgency", false, loader)
+            val installation = installations.getOrPut(module) { HashMap() }.getOrPut(fragment) { Installation() }
             fun method(owner: Class<*>, name: String? = null, vararg types: Class<*>): Method = owner.declaredMethods.singleOrNull {
                 (name == null || it.name == name) && it.returnType == Void.TYPE && it.parameterTypes.contentEquals(types)
             }?.apply { isAccessible = true } ?: error("信息流方法缺失或不唯一: ${owner.simpleName}.${name ?: "*"}(${types.joinToString { it.simpleName }})")
@@ -45,25 +54,32 @@ internal object PugcFilter {
                 check(type.isAssignableFrom(fragment))
                 isAccessible = true
             }
-            val states = WeakHashMap<Any, State>()
+            val states = installation.states
             val handler = Handler(Looper.getMainLooper())
             fun state(host: Any): State = synchronized(states) { states.getOrPut(host) { State() } }
-            fun enabled() = Hooks.gMasterOn && (Hooks.gBlockPugcOn || Hooks.gBlockLiveOn || Hooks.gBlockMiniGameOn)
+            fun blockedTypes(): Set<String> = if (Hooks.gBlockMotionComicOn) Hooks.gBlockedFeedVideoTypes else emptySet()
+            val getContext = fragment.getMethod("getContext")
+            fun enabled(host: Any): Boolean {
+                if (Hooks.gPrefs == null) {
+                    val context = getContext.invoke(host) as? Context ?: return false
+                    if (context.packageName != pkg) return false
+                    Hooks.initPrefs(context.applicationContext ?: context)
+                }
+                return Hooks.gMasterOn && (Hooks.gBlockPugcOn || Hooks.gBlockLiveOn || Hooks.gBlockMiniGameOn ||
+                    blockedTypes().isNotEmpty() || Hooks.gBlockFeedTagsOn && Hooks.gBlockedFeedTags.isNotEmpty())
+            }
             fun filter(items: List<*>): PugcFilterResult = FeedContentFilterPolicy.filter(items,
-                Hooks.gBlockPugcOn, Hooks.gBlockLiveOn, Hooks.gBlockMiniGameOn)
+                Hooks.gBlockPugcOn, Hooks.gBlockLiveOn, Hooks.gBlockMiniGameOn, blockedTypes(),
+                Hooks.gBlockFeedTagsOn, Hooks.gBlockedFeedTags)
             val liveAvailable = runCatching { Class.forName(FeedContentFilterPolicy.LIVE_MODEL, false, loader) }.isSuccess
             val miniAvailable = FeedContentFilterPolicy.MINI_GAME_MODELS.count { name -> runCatching { Class.forName(name, false, loader) }.isSuccess }
             LogUtil.info("直播推荐过滤类型核对 | model=${FeedContentFilterPolicy.LIVE_MODEL} | available=$liveAvailable | enabled=${Hooks.gBlockLiveOn}")
             LogUtil.info("小游戏卡片过滤类型核对 | models=${FeedContentFilterPolicy.MINI_GAME_MODELS.size} | available=$miniAvailable | enabled=${Hooks.gBlockMiniGameOn}")
             fun report(entry: String, original: List<*>, result: PugcFilterResult) {
                 if (result.removed == 0) return
-                val live = if (Hooks.gBlockLiveOn) original.count { FeedContentFilterPolicy.isLiveModel(it) } else 0
-                val mini = if (Hooks.gBlockMiniGameOn) original.count { FeedContentFilterPolicy.isMiniGameModel(it) } else 0
-                val pugc = result.removed - live - mini
-                if (pugc > 0) LogUtil.incr("pugcVideoFiltered")
-                if (live > 0) LogUtil.incr("liveFeedFiltered")
-                if (mini > 0) LogUtil.incr("miniGameFeedFiltered")
-                LogUtil.info("信息流内容已过滤 | entry=$entry | total=${original.size} | personal=$pugc | live=$live | miniGame=$mini | removed=${result.removed} | kept=${result.items.size}")
+                val stats = FeedFilterDiagnostics.snapshot()
+                LogUtil.incr("feedContentFiltered")
+                LogUtil.info("信息流内容已过滤 | entry=$entry | total=${original.size} | removed=${result.removed} | kept=${result.items.size} | cumulative=$stats")
             }
             fun refill(host: Any, state: State) {
                 val token = state.refill.reserve()
@@ -73,8 +89,9 @@ internal object PugcFilter {
                 }
                 val weak = WeakReference(host)
                 handler.postDelayed({
-                    if (!state.refill.begin(token) || !enabled()) return@postDelayed
+                    if (!state.refill.begin(token)) return@postDelayed
                     val current = weak.get() ?: return@postDelayed
+                    if (!enabled(current)) return@postDelayed
                     try {
                         val view = fragment.getMethod("getView").invoke(current) as? View
                         if (view?.isShown != true) return@postDelayed
@@ -89,14 +106,16 @@ internal object PugcFilter {
                 }, 350L)
             }
             fun hook(target: Method, id: String, block: (XposedInterface.Chain) -> Any?) {
+                if (target in installation.hooks) return
                 module.hook(target).setId(id).setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                     .intercept(Hooker { chain -> block(chain) })
+                installation.hooks.add(target)
                 LogUtil.info("  ✓ 信息流内容上游过滤 | ${target.declaringClass.name}.${target.name}")
             }
             hook(first, "pugcFirstData") { chain ->
                 val host = chain.thisObject ?: return@hook chain.proceed()
                 val current = state(host)
-                if (!enabled()) {
+                if (!enabled(host)) {
                     current.refill.reset()
                     current.waitingForFirst = false
                     return@hook chain.proceed()
@@ -115,7 +134,7 @@ internal object PugcFilter {
             }
             hook(more, "pugcMoreData") { chain ->
                 val host = chain.thisObject ?: return@hook chain.proceed()
-                if (!enabled()) return@hook chain.proceed()
+                if (!enabled(host)) return@hook chain.proceed()
                 val input = chain.getArg(0) as? List<*> ?: return@hook chain.proceed()
                 val result = filter(input)
                 val current = state(host)
@@ -136,9 +155,9 @@ internal object PugcFilter {
                 returned
             }
             hook(refresh, "pugcRefreshData") { chain ->
-                if (!enabled()) return@hook chain.proceed()
                 val source = chain.thisObject ?: return@hook chain.proceed()
                 val host = fragmentField.get(source)?.takeIf { fragment.isInstance(it) } ?: return@hook chain.proceed()
+                if (!enabled(host)) return@hook chain.proceed()
                 val input = chain.getArg(0) as? List<*> ?: return@hook chain.proceed()
                 val result = filter(input)
                 val current = state(host)
@@ -161,7 +180,7 @@ internal object PugcFilter {
             }
             if (deep != null) hook(deep, "pugcDeepData") { chain ->
                 val host = chain.thisObject ?: return@hook chain.proceed()
-                if (!enabled()) return@hook chain.proceed()
+                if (!enabled(host)) return@hook chain.proceed()
                 val input = chain.getArg(2) as? List<*> ?: return@hook chain.proceed()
                 val tail = chain.getArg(3) as? List<*> ?: return@hook chain.proceed()
                 val headResult = filter(input)

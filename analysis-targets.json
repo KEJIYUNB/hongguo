@@ -18,7 +18,7 @@
     },
     {
       "edition": "oversea",
-      "sourcePath": "analysis-apks/com.phoenix.read.oversea.gp-7.4.3.32.apk",
+      "sourcePath": "analysis-apks/com.phoenix.read-7.4.9.64.apk",
       "sourceType": "apk",
       "sourceSha256": "8ff52062dd099699ad1ddec9aa0fc98f02e4d0b46a292e92ea99e0a000cc4701",
       "packageName": "com.phoenix.read.oversea.gp",

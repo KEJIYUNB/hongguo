@@ -18,6 +18,7 @@ internal object HomeChannelControls {
     private class Root(view: ViewGroup, var height: Float? = null, var signature: String = "") {
         val owner = java.lang.ref.WeakReference(view)
         var choices: List<HomeChannel> = emptyList()
+        var blocked: Set<String> = emptySet()
         var confirmed = false
         var issue = ""
         val layout = View.OnLayoutChangeListener { target, _, _, _, _, _, _, _, _ -> schedule(target) }
@@ -52,7 +53,7 @@ internal object HomeChannelControls {
         val state = items[view] ?: return null
         state.visibility = requested
         schedule(state.owner.get() ?: view)
-        return if (active() && state.channel.key in Hooks.gHiddenHomeChannels) View.GONE else requested
+        return if (blocked(state)) View.GONE else requested
     }
 
     fun alpha(view: View, requested: Float): Float? {
@@ -95,10 +96,14 @@ internal object HomeChannelControls {
         }
         applying = true
         try { walk(header, 0) } finally { applying = false }
+        HomeChannelSource.refresh(header)
     }
 
+    private fun blocked(state: Item): Boolean = active() && state.channel.key in Hooks.gHiddenHomeChannels &&
+        state.owner.get()?.let { roots[it]?.blocked?.contains(state.channel.key) } == true
+
     private fun applyItem(view: View, state: Item) {
-        val hidden = active() && state.channel.key in Hooks.gHiddenHomeChannels
+        val hidden = blocked(state)
         if (view.visibility != (if (hidden) View.GONE else state.visibility) || view.alpha != state.alpha) {
             Hooks.internalViewMutation { view.visibility = if (hidden) View.GONE else state.visibility; view.alpha = state.alpha }
             view.requestLayout()
@@ -129,18 +134,21 @@ internal object HomeChannelControls {
         }
         val ids = value(view, "getTagList") as? List<*> ?: emptyList<Any>()
         val channels = HomeChannelPolicy.discover(titles, ids)
+        Hooks.initializeHomeChannelSelection(channels.filterNotNull())
+        val plan = HomeChannelPolicy.plan(titles, ids, Hooks.gHiddenHomeChannels, active(),
+            value(view, "getCurrentTab") as? Int ?: 0)
+        state.blocked = plan.removed.map { it.key }.toSet()
         state.issue = ""
         state.confirmed = true
         state.choices = channels.filterNotNull()
         lastChannels = state.choices
-        Hooks.initializeHomeChannelSelection(lastChannels)
         val children = (0 until container.childCount).map { container.getChildAt(it) }
         val old = items.keys.filter { items[it]?.owner?.get() === view && it !in children }
         old.forEach(::restore)
         for ((index, child) in children.withIndex()) {
             val channel = channels[index]
             if (items[child]?.channel != channel) restore(child)
-            if (channel == null || !active() || channel.key !in Hooks.gHiddenHomeChannels) {
+            if (channel == null || channel.key !in state.blocked) {
                 restore(child)
                 continue
             }
@@ -150,7 +158,7 @@ internal object HomeChannelControls {
         val current = value(view, "getCurrentTab") as? Int ?: -1
         val selected = children.getOrNull(current)
         indicator(state, active() && selected?.visibility != View.VISIBLE &&
-            channels.getOrNull(current)?.key?.let { it in Hooks.gHiddenHomeChannels } == true)
+            channels.getOrNull(current)?.key?.let { it in state.blocked } == true)
         val signature = channels.mapNotNull { it?.let { c -> "${c.key}=${c.title}" } }.joinToString()
         if (state.signature != signature) {
             state.signature = signature
@@ -173,7 +181,8 @@ internal object HomeChannelControls {
         val current = roots.entries.filter { (view, state) ->
             view.isAttachedToWindow && Hooks.isInsideCurrentActivityDecor(view) && homeRoot(view) != null && state.confirmed
         }
-        return if (current.isNotEmpty()) current.flatMap { it.value.choices }.distinctBy { it.key } else lastChannels
+        val source = HomeChannelSource.choices()
+        return if (source.isNotEmpty()) source else if (current.isNotEmpty()) current.flatMap { it.value.choices }.distinctBy { it.key } else lastChannels
     }
 
     fun refresh() {
@@ -204,6 +213,7 @@ internal object HomeChannelControls {
     }
 
     fun install(module: MainHook, loader: ClassLoader) {
+        HomeChannelSource.install(module, loader)
         runCatching {
             val type = Class.forName(TAB_CLASS, false, loader)
             type.declaredMethods.filter { !Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE &&

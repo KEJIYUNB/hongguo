@@ -7,3 +7,6 @@ open class VideoTabSingleLiveModel(var isLiveCompleted: Boolean = false) {
 }
 
 class VideoLiveModel
+
+open class VideoMiniGameModel
+open class VideoTabSingleMiniGameModel

@@ -56,6 +56,14 @@ object Hooks {
     internal const val LIVE_FEED_PREF = "block_feed_live"
     internal var gBlockMiniGameOn = false
     internal const val MINI_GAME_PREF = "block_feed_minigame"
+    @Volatile internal var gBlockMotionComicOn = false
+    internal const val MOTION_COMIC_FEED_PREF = "block_feed_motion_comic"
+    @Volatile internal var gBlockedFeedVideoTypes: Set<String> = emptySet()
+    internal const val BLOCKED_FEED_VIDEO_TYPES_PREF = "blocked_feed_video_types"
+    @Volatile internal var gBlockFeedTagsOn = false
+    internal const val TAG_FEED_PREF = "block_feed_tags"
+    @Volatile internal var gBlockedFeedTags: Set<String> = emptySet()
+    internal const val BLOCKED_FEED_TAGS_PREF = "blocked_feed_tags"
     internal var gVipOn = true
     internal var gVipIconOn = true
     @Volatile internal var gMaxQualityOn = false
@@ -404,7 +412,17 @@ object Hooks {
             gBlockPugcOn = gPrefs!!.getBoolean(PUG_VIDEO_PREF, false)
             gBlockLiveOn = gPrefs!!.getBoolean(LIVE_FEED_PREF, false)
             gBlockMiniGameOn = gPrefs!!.getBoolean(MINI_GAME_PREF, false)
-            LogUtil.info("内容过滤 | blockPugc=$gBlockPugcOn | blockLive=$gBlockLiveOn | blockMiniGame=$gBlockMiniGameOn | keys=$PUG_VIDEO_PREF,$LIVE_FEED_PREF,$MINI_GAME_PREF")
+            gBlockMotionComicOn = gPrefs!!.getBoolean(MOTION_COMIC_FEED_PREF, false)
+            gBlockedFeedVideoTypes = if (gPrefs!!.contains(BLOCKED_FEED_VIDEO_TYPES_PREF)) {
+                FeedVideoTypePolicy.decode(gPrefs!!.getString(BLOCKED_FEED_VIDEO_TYPES_PREF, ""))
+            } else {
+                val migrated = if (gBlockMotionComicOn) FeedVideoTypePolicy.DEFAULT_BLOCKED else emptySet()
+                gPrefs!!.edit().putString(BLOCKED_FEED_VIDEO_TYPES_PREF, FeedVideoTypePolicy.encode(migrated)).apply()
+                migrated
+            }
+            gBlockFeedTagsOn = gPrefs!!.getBoolean(TAG_FEED_PREF, false)
+            gBlockedFeedTags = FeedTagPolicy.decode(gPrefs!!.getString(BLOCKED_FEED_TAGS_PREF, ""))
+            LogUtil.info("内容过滤 | blockPugc=$gBlockPugcOn | blockLive=$gBlockLiveOn | blockMiniGame=$gBlockMiniGameOn | typeFilter=$gBlockMotionComicOn | types=${gBlockedFeedVideoTypes.sorted()} | tags=$gBlockFeedTagsOn | tagCount=${gBlockedFeedTags.size}")
             gVipOn = gPrefs!!.getBoolean("vip_unlock", true)
             gVipIconOn = gPrefs!!.getBoolean("vip_icon", true)
             gMaxQualityOn = gPrefs!!.getBoolean("max_quality", false)

@@ -475,7 +475,7 @@ class PanelUiTest {
         val community=controls.single { it.contentDescription=="社区" }
         community.performClick()
         assertEquals(setOf("id:1"),Hooks.gHiddenHomeChannels)
-        assertEquals("id:1",Hooks.gPrefs!!.getString(Hooks.HOME_CHANNEL_BLOCKED_PREF,""))
+        assertEquals(setOf("id:1"),HomeChannelPolicy.decode(Hooks.gPrefs!!.getString(Hooks.HOME_CHANNEL_BLOCKED_PREF,"").orEmpty()))
         community.performClick()
         assertTrue(Hooks.gHiddenHomeChannels.isEmpty())
         val mode=controls.single { it.contentDescription=="逐个屏蔽频道" }

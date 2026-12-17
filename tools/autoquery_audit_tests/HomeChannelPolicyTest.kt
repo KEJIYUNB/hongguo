@@ -39,5 +39,22 @@ fun main() {
     verify(HomeChannelPolicy.decode("!invalid!").isEmpty())
     verify(HomeChannelPolicy.decode(HomeChannelPolicy.encode(setOf("not-a-channel"))).isEmpty())
     verify(HomeChannelPolicy.encode(selected) == HomeChannelPolicy.encode(selected.reversed().toSet()))
+    val titles = listOf("推荐", "漫剧", "找剧", "直播")
+    for (mask in 0..15) for (selectedIndex in -1..5) {
+        val hidden = titles.indices.filter { mask and (1 shl it) != 0 }.map { "title:${titles[it]}" }.toSet()
+        val plan = HomeChannelPolicy.plan(titles, emptyList<Any>(), hidden, true, selectedIndex)
+        verify(plan.keepIndices.isNotEmpty())
+        verify(plan.selected in plan.keepIndices.indices)
+        verify(plan.keepIndices == plan.keepIndices.sorted())
+        if (mask == 15) verify(plan.removed.isEmpty() && plan.keepIndices.size == titles.size)
+        else verify(plan.removed.map { it.key }.toSet() == hidden)
+    }
+    val shifted = HomeChannelPolicy.plan(titles, emptyList<Any>(), setOf("title:漫剧"), true, 1)
+    verify(shifted.keepIndices == listOf(0, 2, 3) && shifted.selected == 1)
+    val disabled = HomeChannelPolicy.plan(titles, emptyList<Any>(), setOf("title:漫剧"), false, 1)
+    verify(disabled.keepIndices == listOf(0, 1, 2, 3) && disabled.selected == 1)
+    val ambiguous = HomeChannelPolicy.plan(listOf("重复", "重复", "推荐"), emptyList<Any>(),
+        setOf("title:重复", "title:推荐"), true, 2)
+    verify(ambiguous.keepIndices == listOf(0, 1))
     println("ALL $tests DYNAMIC HOME CHANNEL POLICY TESTS PASSED")
 }

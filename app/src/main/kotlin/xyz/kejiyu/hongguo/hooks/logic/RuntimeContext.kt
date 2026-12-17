@@ -36,6 +36,16 @@ internal fun Hooks.scheduleStartupUiApply(activity: Activity) {
     if (isCnPlayerLayout() && gMasterOn && gPlayerOn) guardUiFirstDraw(activity.window.decorView)
 }
 
+internal fun Hooks.saveBlockedFeedTags(tags: Collection<String>) {
+    gBlockedFeedTags = FeedTagPolicy.distinctTags(tags)
+    gPrefs?.edit()?.putString(BLOCKED_FEED_TAGS_PREF, FeedTagPolicy.encode(gBlockedFeedTags))?.apply()
+}
+
+internal fun Hooks.saveBlockedFeedVideoTypes(types: Collection<String>) {
+    gBlockedFeedVideoTypes = FeedVideoTypePolicy.normalizeBlocked(types)
+    gPrefs?.edit()?.putString(BLOCKED_FEED_VIDEO_TYPES_PREF, FeedVideoTypePolicy.encode(gBlockedFeedVideoTypes))?.apply()
+}
+
 internal fun Hooks.savePref(key: String, value: Boolean) {
     val editor = gPrefs?.edit()?.putBoolean(key, value) ?: return
     if (key == MANUAL_SPEED_PRIORITY_PREF || key == DEFAULT_SPEED_PREF || key == "master_on") resetManualSpeed()
