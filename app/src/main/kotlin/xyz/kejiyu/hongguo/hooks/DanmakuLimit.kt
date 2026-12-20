@@ -25,7 +25,53 @@ internal object DanmakuLimit {
         return hookInt(module, owner, methodName, hookId)
     }
 
+    private val publishing = ThreadLocal<Int>()
+
+    private fun inPublisher(chain: XposedInterface.Chain): Any? {
+        val previous = publishing.get()
+        publishing.set((previous ?: 0) + 1)
+        return try { chain.proceed() } finally {
+            if (previous == null) publishing.remove() else publishing.set(previous)
+        }
+    }
+
+    private fun installKmp(module: MainHook, loader: ClassLoader) {
+        val settings = Class.forName("gx2.d1", false, loader)
+        val model = Class.forName("com.dragon.community.kmp_video_danmaku.publish.a", false, loader)
+        val factory = Class.forName("rp2.a", false, loader)
+        val maximum = settings.getDeclaredMethod("k").apply {
+            require(returnType == Integer.TYPE && java.lang.reflect.Modifier.isStatic(modifiers))
+        }
+        require(model.superclass.name == "com.dragon.community.kmp.publish.ui.l3")
+        require(model.getDeclaredField("N").type == Integer.TYPE && model.superclass.getDeclaredField("b").type == Integer.TYPE)
+        val constructor = model.declaredConstructors.single()
+        val messages = factory.getDeclaredMethod("a").apply {
+            require(returnType.name == "com.dragon.community.kmp_video_danmaku.publish.k" &&
+                java.lang.reflect.Modifier.isStatic(modifiers))
+        }
+        module.hook(constructor).setId("danmakuKmpPublisherScope")
+            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(XposedInterface.Hooker { inPublisher(it) })
+        module.hook(messages).setId("danmakuKmpMessageScope")
+            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(XposedInterface.Hooker { inPublisher(it) })
+        module.hook(maximum).setId("danmakuKmpMaxLength")
+            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(XposedInterface.Hooker { chain ->
+                val original = chain.proceed() as Int
+                if (Hooks.gMasterOn && enabled && (publishing.get() ?: 0) > 0) maxOf(MAX_LENGTH, original) else original
+            })
+        for (caller in listOf<java.lang.reflect.Executable>(constructor, messages)) {
+            runCatching {
+                if (!module.deoptimize(caller)) LogUtil.warn("弹幕输入调用方去优化未生效 | method=${caller.name}")
+            }.onFailure { LogUtil.warn("弹幕输入调用方去优化失败 | ${it.javaClass.simpleName}") }
+        }
+        LogUtil.info("弹幕输入长度开关已接入 | KMP 75117 | 本地输入上限=$MAX_LENGTH | 重新打开输入框生效 | 不修改服务端校验")
+    }
+
     fun install(module: MainHook, loader: ClassLoader, pkg: String) {
+        if (pkg == TargetNames.CN_PACKAGE && Hooks.gTargetVersionCode == CnHost.CODE) {
+            runCatching { installKmp(module, loader) }
+                .onFailure { LogUtil.warn("KMP 弹幕输入长度接入未完成，保留原生长度 | ${it.javaClass.simpleName}") }
+            return
+        }
         val hooked = ArrayList<String>()
         runCatching {
             val config = Class.forName("com.dragon.read.base.ssconfig.template.VideoDanmakuLibraConfig", false, loader)

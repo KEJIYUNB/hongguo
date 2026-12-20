@@ -48,11 +48,11 @@ class CatalogDiagnosticsTest {
             val module = MainHook()
             CatalogDiagnostics.install(module, javaClass.classLoader)
             val method = if (oversea) view.javaClass.getDeclaredMethod("d", aq4.b::class.java)
-                else view.javaClass.getDeclaredMethod("f", s05.b::class.java)
+                else view.javaClass.getDeclaredMethod("d", y15.b::class.java)
             var calls = 0
             val token = Any()
             for (visibility in listOf(View.GONE, View.VISIBLE, View.INVISIBLE)) {
-                val result = call(module, method, view, listOf(if (oversea) aq4.b() else s05.b())) {
+                val result = call(module, method, view, listOf(if (oversea) aq4.b() else y15.b())) {
                     calls++
                     view.visibility = visibility
                     token
@@ -70,9 +70,13 @@ class CatalogDiagnosticsTest {
     @Test fun nativeHideReasonKeepsOriginalCallAndVideoIdentity() {
         val module = MainHook()
         CatalogDiagnostics.install(module, javaClass.classLoader)
-        val owner = com.dragon.read.component.shortvideo.impl.inject.view.u0()
-        val method = owner.javaClass.getDeclaredMethod("J0", String::class.java)
+        val owner = com.dragon.read.component.shortvideo.impl.inject.view.w0()
+        val method = owner.javaClass.getDeclaredMethod("W0", String::class.java)
         var calls = 0
+        call(module, method, owner, listOf("ab_off")) { calls++; null }
+        assertEquals(1, calls)
+        assertFalse(LogUtil.records.any { it.contains("reason=ab_off") })
+        calls = 0
         call(module, method, owner, listOf("hide:missing_detail_model")) { calls++; null }
         assertEquals(1, calls)
         assertTrue(LogUtil.records.any { it.contains("reason=hide:missing_detail_model") &&
@@ -85,9 +89,9 @@ class CatalogDiagnosticsTest {
         activity.setContentView(view)
         val module = MainHook()
         CatalogDiagnostics.install(module, javaClass.classLoader)
-        val method = view.javaClass.getDeclaredMethod("f", s05.b::class.java)
+        val method = view.javaClass.getDeclaredMethod("d", y15.b::class.java)
         repeat(5) {
-            call(module, method, view, listOf(s05.b())) { null }
+            call(module, method, view, listOf(y15.b())) { null }
             Shadows.shadowOf(Looper.getMainLooper()).idle()
         }
         assertEquals(1, LogUtil.records.count { it.startsWith("全集入口绑定诊断") })
@@ -100,11 +104,11 @@ class CatalogDiagnosticsTest {
         activity.setContentView(view)
         val module = MainHook()
         CatalogDiagnostics.install(module, javaClass.classLoader)
-        val method = view.javaClass.getDeclaredMethod("f", s05.b::class.java)
+        val method = view.javaClass.getDeclaredMethod("d", y15.b::class.java)
         view.snapshot = "vid=old"
-        call(module, method, view, listOf(s05.b())) { null }
+        call(module, method, view, listOf(y15.b())) { null }
         view.snapshot = "vid=new"
-        call(module, method, view, listOf(s05.b())) { null }
+        call(module, method, view, listOf(y15.b())) { null }
         Shadows.shadowOf(Looper.getMainLooper()).idle()
         val lines = LogUtil.records.filter { it.startsWith("全集入口绑定诊断") }
         assertEquals(1, lines.size)

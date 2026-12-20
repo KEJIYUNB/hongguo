@@ -42,7 +42,7 @@ class StatusScreenTest {
         activity=Robolectric.buildActivity(MainFragmentActivity::class.java).setup().get()
         activity.actionBar?.hide()
         Hooks.gPkg="com.phoenix.read"
-        Hooks.gTargetVersionCode=74964L
+        Hooks.gTargetVersionCode=75117L
         Hooks.gCurrentActivity=activity
         Hooks.gMasterOn=true
         Hooks.gStatusOn=true

@@ -7,22 +7,25 @@ import java.lang.reflect.Proxy
 internal object DownloadLimitSchema {
     val keys = listOf("one_day_max_episode_limit", "one_day_max_series_limit", "total_max_series_limit")
 
+    val optionalKeys = listOf("vip_one_day_max_episode_limit", "vip_one_day_max_series_limit")
+
     fun resolve(type: Class<*>, serializer: Any): List<String>? = runCatching {
         val loader = type.classLoader
         val descriptor = serializer.javaClass.getMethod("getDescriptor").invoke(serializer)
         val descriptorType = Class.forName("kotlinx.serialization.descriptors.SerialDescriptor", false, loader)
         val count = descriptorType.getMethod("getElementsCount").invoke(descriptor) as Int
-        if (count != keys.size) return null
+        if (count != keys.size && count != keys.size + optionalKeys.size) return null
         val getName = descriptorType.getMethod("getElementName", Int::class.javaPrimitiveType)
         val names = (0 until count).map { getName.invoke(descriptor, it) as String }
-        if (names.toSet() != keys.toSet()) return null
+        if (names.toSet() != (if (count == keys.size) keys else keys + optionalKeys).toSet()) return null
         val compositeType = Class.forName("kotlinx.serialization.encoding.CompositeDecoder", false, loader)
         val decoderType = Class.forName("kotlinx.serialization.encoding.Decoder", false, loader)
-        val marks = intArrayOf(81_123, 82_231, 83_357)
+        val marks = IntArray(count) { 81_123 + it * 1_108 }
         val composite = Proxy.newProxyInstance(loader, arrayOf(compositeType), InvocationHandler { _, method, args ->
             when (method.name) {
                 "decodeSequentially" -> true
                 "decodeIntElement" -> marks[args!![1] as Int]
+                "decodeNullableSerializableElement" -> null
                 "endStructure" -> null
                 "toString" -> "DownloadLimitSchemaDecoder"
                 else -> error("未支持的序列化步骤 ${method.name}")

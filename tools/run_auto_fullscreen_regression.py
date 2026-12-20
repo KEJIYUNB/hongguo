@@ -136,7 +136,7 @@ class ViewTreeObserver {
  fun removeOnWindowFocusChangeListener(listener:OnWindowFocusChangeListener){focusListeners.remove(listener)}
  fun focus(value:Boolean){focusListeners.toList().forEach{it.onWindowFocusChanged(value)}}
 }
-open class View {var parent:View?=kotlin.run { null };var current=true;val viewTreeObserver=ViewTreeObserver()}
+open class View {var parent:View?=kotlin.run { null };var current=true;var visibility=0;val viewTreeObserver=ViewTreeObserver();companion object {const val GONE=8}}
 abstract class OrientationEventListener(context:android.content.Context,val rate:Int=3) {
  var active=false;var lastAngle=-999
  abstract fun onOrientationChanged(orientation:Int)
@@ -168,7 +168,7 @@ import android.view.View
 import com.dragon.read.component.shortvideo.data.saas.video.SaasVideoData
 internal object TargetNames {const val CN_PACKAGE="com.phoenix.read";const val OVERSEA_PACKAGE="com.phoenix.read.oversea.gp"}
 internal object Hooks {
- val mainHandler=Handler();var gPkg=TargetNames.CN_PACKAGE;var gTargetVersionCode=74964L
+ val mainHandler=Handler();var gPkg=TargetNames.CN_PACKAGE;var gTargetVersionCode=75117L
  var gMasterOn=true;var gAutoFullscreenOn=true;var gUiActive=true;var gCurrentActivity:Activity?=kotlin.run { null }
  var appCtx:android.content.Context?=kotlin.run { null };val gNames=Names();var holder:Holder?=kotlin.run { null }
  fun isWindowedMode(activity:Activity)=activity.windowed||activity.metricReduced
@@ -179,6 +179,11 @@ internal object Hooks {
  var gUiOwner:java.lang.ref.WeakReference<Activity>?=kotlin.run { null }
  var gUiFocusObserver:android.view.ViewTreeObserver?=kotlin.run { null }
  var gUiFocusListener:android.view.ViewTreeObserver.OnWindowFocusChangeListener?=kotlin.run { null }
+ var gStartupGraceOwner:java.lang.ref.WeakReference<Activity>?=kotlin.run { null }
+ var gStartupGraceUntil=0L
+ var gBottomTabsOn=false
+ fun bottomTabsHidden()=false
+ fun findNativeMainBottomFrame(activity:Activity?):View?=kotlin.run { null }
  var gPlayerOn=false;var gVideoPaused=false
  val pauseRecovery=PauseState()
  fun initPrefs(context:android.content.Context){}
@@ -226,7 +231,7 @@ private fun verify(value:Boolean,message:String){check(value){message};checks++}
 fun main(args:Array<String>) {
  val scenario=args[0];val overseas=args[1]=="oversea";val rotation=args[2].toInt()
  Hooks.gPkg=if(overseas)TargetNames.OVERSEA_PACKAGE else TargetNames.CN_PACKAGE
- Hooks.gTargetVersionCode=if(overseas)74332 else 74964
+ Hooks.gTargetVersionCode=if(overseas)74332 else 75117
  val activity=Activity();val app=Application();app.contentResolver.rotate=rotation
  if(scenario=="startup-focus") activity.focus=false
  val late=scenario in setOf("late-ui-focus","late-ui-ready","late-already-active","late-focus-feature-ready","ui-before-install",
@@ -639,7 +644,7 @@ fun main(args:Array<String>) {
  val overseas=args.firstOrNull()=="oversea"
  val initialRotation=args.getOrNull(1)?.toInt()?:1
  Hooks.gPkg=if(overseas)TargetNames.OVERSEA_PACKAGE else TargetNames.CN_PACKAGE
- Hooks.gTargetVersionCode=if(overseas)74332 else 74964
+ Hooks.gTargetVersionCode=if(overseas)74332 else 75117
  val app=Application()
  app.contentResolver.rotate=initialRotation
  val activity=object:Activity(){override val packageName=Hooks.gPkg}
@@ -756,7 +761,7 @@ fun main(args:Array<String>) {
  verify(sensor().active,"feature on resumes while system stays locked")
  Hooks.gTargetVersionCode=-1;AutoFullscreen.refresh()
  verify(!sensor().active,"unsupported version still stops independent sensor")
- Hooks.gTargetVersionCode=if(overseas)74332 else 74964;AutoFullscreen.refresh()
+ Hooks.gTargetVersionCode=if(overseas)74332 else 75117;AutoFullscreen.refresh()
  AutoFullscreen.install(app,kotlin.run { null })
  AutoFullscreen.refresh()
  verify(!sensor().active,"missing native query target still disables feature")

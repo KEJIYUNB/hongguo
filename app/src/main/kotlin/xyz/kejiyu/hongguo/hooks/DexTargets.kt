@@ -787,7 +787,7 @@ internal class DexTargetProbes(
         }.isNotEmpty()
     }.getOrDefault(false)
 
-    private fun usesCalleeOf(method: java.lang.reflect.Method, typeInName: String): Boolean {
+    private fun appliesPlaybackSpeed(method: java.lang.reflect.Method): Boolean {
         var hit = false
         runCatching {
             bridge.withBridge { dex ->
@@ -795,10 +795,12 @@ internal class DexTargetProbes(
                     matcher(org.luckypray.dexkit.query.matchers.MethodMatcher().apply {
                         declaredClass(method.declaringClass.name, StringMatchType.Equals, false)
                         name(method.name, StringMatchType.Equals, false)
-                        addUsingField(org.luckypray.dexkit.query.matchers.FieldMatcher().apply {
-                            declaredClass(method.declaringClass.name, StringMatchType.Equals, false)
-                            type(typeInName, StringMatchType.Contains, false)
-                        }, org.luckypray.dexkit.query.enums.UsingType.Any)
+                        paramTypes(*method.parameterTypes)
+                        returnType(method.returnType)
+                        addInvoke(MethodMatcher().apply {
+                            paramTypes("float", "boolean", "boolean", DexMethodContracts.SOURCE_CLASS)
+                            returnType("void")
+                        })
                     })
                 }).isNotEmpty()
             }
@@ -850,13 +852,11 @@ internal class DexTargetProbes(
             bridge.getClassesOrEmpty(keyOf("speedController.classes")) {
                 searchPackages("com.dragon.read")
                 matcher {
-                    className("v2.view.adapter.a", StringMatchType.Contains, false)
+                    className("v2.view.adapter.", StringMatchType.Contains, false)
                 }
             }
         }.onFailure { LogUtil.warn("DEX查询异常 | ${it.javaClass.simpleName}: ${it.message}") }.getOrDefault(emptyList()).map { it.className }
-        val loaded = boot(classNames).singleOrNull { c ->
-            ProfileInspector.fields(c).any { it.type.name == "com.dragon.read.component.shortvideo.api.controller.PlaybackSpeedChangeSource" }
-        }
+        val loaded = QueryCandidateContracts.speedController(boot(classNames))
         if (loaded == null) {
             record("speedController", ProbeState.MISS, "候选=${classNames.size}")
             return TargetOverride()
@@ -874,10 +874,10 @@ internal class DexTargetProbes(
             record("speedControllerSetMethod", ProbeState.HIT, set.first())
             out.copy(speedControllerSetMethod = set.first())
         } else if (set.isNotEmpty()) {
-            val preferred = set.firstOrNull { name ->
-                val m = methods.firstOrNull { it.name == name && it.parameterTypes.size == 3 } ?: return@firstOrNull false
-                usesCalleeOf(m, "PlaybackSpeedChangeSource")
-            }
+            val preferred = set.filter { name ->
+                val m = methods.firstOrNull { it.name == name && it.parameterTypes.size == 3 } ?: return@filter false
+                appliesPlaybackSpeed(m)
+            }.singleOrNull()
             if (preferred != null) {
                 record("speedControllerSetMethod", ProbeState.HIT, "$preferred | 候选=$set")
                 out.copy(speedControllerSetMethod = preferred)
@@ -1663,9 +1663,11 @@ internal class DexTargetProbes(
                 it.name == dex.name && AutoFullscreenContract.isEnterMethod(it)
             }
         }.distinctBy { it.toGenericString() }
-        val entry = candidates.singleOrNull()?.takeIf { method ->
-            adapterClass?.let { method.declaringClass == it || method.declaringClass.isAssignableFrom(it) } == true
+        val exact = candidates.filter { it.declaringClass == adapterClass }
+        val inherited = candidates.filter { method ->
+            adapterClass?.let { method.declaringClass.isAssignableFrom(it) } == true
         }
+        val entry = (if (exact.isNotEmpty()) exact else inherited).singleOrNull()
         record("fullscreenEnterMethod", if (entry != null) ProbeState.HIT else if (candidates.isEmpty()) ProbeState.MISS else ProbeState.AMBIGUOUS,
             "候选=${candidates.map { it.toGenericString() }}")
         val holder = holderClass
@@ -1815,10 +1817,15 @@ internal class DexTargetProbes(
             val hasCompanion = companions.size == 1
             val intCount = c.declaredFields.count { it.type == Integer.TYPE }
             val hasCtor = c.declaredConstructors.any { ctor ->
-                ctor.parameterTypes.contentEquals(arrayOf(Integer.TYPE, Integer.TYPE, Integer.TYPE, Integer.TYPE))
+                val params = ctor.parameterTypes.toList()
+                params == listOf(Integer.TYPE, Integer.TYPE, Integer.TYPE, Integer.TYPE) ||
+                    params == listOf(Integer.TYPE, Integer.TYPE, Integer.TYPE, Integer.TYPE, java.lang.Integer::class.java, java.lang.Integer::class.java)
             }
             val companionHasSerializer = companions.size == 1
-            hasCompanion && intCount == 3 && hasCtor && c.declaredFields.size == 4 && companionHasSerializer
+            val instanceFields = c.declaredFields.filter { !java.lang.reflect.Modifier.isStatic(it.modifiers) }
+            val additional = instanceFields.filter { it.type != Integer.TYPE }
+            hasCompanion && intCount == 3 && hasCtor && companionHasSerializer &&
+                (additional.isEmpty() || additional.size == 2 && additional.all { it.type == java.lang.Integer::class.java })
         }
         val cls = loaded.singleOrNull()
         record("downloadConfigClass", if (cls != null) ProbeState.HIT else if (loaded.isEmpty()) ProbeState.MISS else ProbeState.AMBIGUOUS,

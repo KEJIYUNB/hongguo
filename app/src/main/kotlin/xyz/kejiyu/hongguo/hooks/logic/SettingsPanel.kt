@@ -66,7 +66,7 @@ internal fun Hooks.showPanel(ctx: Context?) {
             val owner = requireNotNull(section)
             sw.setOnCheckedChangeListener { _, v ->
                 setter(v)
-                if (saveKey != "master_on") {
+                if (saveKey.isNotEmpty() && saveKey != "master_on") {
                     savePref(saveKey, v)
                     if (saveKey != "ad_block") applyToCurrent()
                 }
@@ -230,6 +230,32 @@ internal fun Hooks.showPanel(ctx: Context?) {
         addHideSwitch("隐藏相关作品", "只隐藏视频页的相关作品和推荐入口", { gRightRelatedOn }, { gRightRelatedOn = it }, RIGHT_RELATED_PREF, OpacityControl.RELATED)
 
         addSection("首页与导航")
+        lateinit var startupBottom: Pair<LinearLayout, Switch>
+        lateinit var startupChannel: Pair<LinearLayout, Switch>
+        fun refreshStartupDestinations() {
+            startupBottom.second.isChecked = StartupDestinationStore.value.mode == StartupDestinationMode.BOTTOM
+            startupChannel.second.isChecked = StartupDestinationStore.value.mode == StartupDestinationMode.CHANNEL
+            for ((pair, mode) in listOf(startupBottom to StartupDestinationMode.BOTTOM,
+                startupChannel to StartupDestinationMode.CHANNEL)) {
+                val labels = pair.first.getChildAt(0) as? ViewGroup
+                (labels?.getChildAt(1) as? TextView)?.text = StartupDestinationStore.summary(mode)
+            }
+        }
+        startupBottom = addSwitch("启动时打开底部页面", StartupDestinationStore.summary(StartupDestinationMode.BOTTOM),
+            { StartupDestinationStore.value.mode == StartupDestinationMode.BOTTOM }, { enabled ->
+                StartupDestinationStore.enable(gPrefs, StartupDestinationMode.BOTTOM, enabled)
+                refreshStartupDestinations()
+            }, "", onRowAction = {
+                StartupDestinationEditor.show(act, p, StartupDestinationMode.BOTTOM, ::refreshStartupDestinations)
+            })
+        startupChannel = addSwitch("启动时打开顶部频道", StartupDestinationStore.summary(StartupDestinationMode.CHANNEL),
+            { StartupDestinationStore.value.mode == StartupDestinationMode.CHANNEL }, { enabled ->
+                StartupDestinationStore.enable(gPrefs, StartupDestinationMode.CHANNEL, enabled)
+                refreshStartupDestinations()
+            }, "", onRowAction = {
+                StartupDestinationEditor.show(act, p, StartupDestinationMode.CHANNEL, ::refreshStartupDestinations)
+            })
+
         addHideSwitch("隐藏首页频道", "播放时隐藏整栏；逐项模式同时移除频道和左右滑动页面，保存后重建首页，至少保留一个频道", { gHomeTabsOn }, { gHomeTabsOn = it }, HOME_TABS_PREF, OpacityControl.HOME_TABS, onDisabled = { restoreOptionalViews(gKnownHomeTabViews) })
         addSwitch("隐藏底部 Tab 栏", "播放时隐藏整栏；暂停恢复未勾选入口，点此设置逐项屏蔽",
             { gBottomTabsOn }, { enabled ->
@@ -330,7 +356,7 @@ internal fun Hooks.showPanel(ctx: Context?) {
         addSection("实验性功能")
         addSwitch("解除云控", "强制启用国版评论和弹幕客户端开关；弹幕仍可手动关闭。切换后重启，服务端拒绝无法绕过", { CloudControlUnlock.enabled }, {
             CloudControlUnlock.enabled = it
-            Toast.makeText(act, "解除云控设置已保存，请强行停止并重新打开红果；仅适配国版 7.4.7.67", Toast.LENGTH_LONG).show()
+            Toast.makeText(act, "解除云控设置已保存，请强行停止并重新打开红果；仅适配国版 ${CnHost.VERSION}", Toast.LENGTH_LONG).show()
         }, CloudControlUnlock.PREF)
         run {
             val owner = requireNotNull(section)

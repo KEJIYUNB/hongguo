@@ -9,74 +9,92 @@ from loguru import logger
 logger.remove()
 ROOT = Path(__file__).resolve().parents[2]
 COMMENT = 'Lcom/dragon/read/component/biz/impl/community/service/r0;'
-SERVICE = 'Lcom/dragon/read/component/biz/impl/community/service/p1;'
+SERVICE = 'Lcom/dragon/read/component/biz/impl/community/service/o1;'
+PUBLISH = 'Lb67/i;'
 DANMAKU = 'Lcom/dragon/read/video/danmaku/i;'
+STATE = 'Lcom/dragon/read/social/seriescomment/t;'
 CONTENT = 'Lseriessdk/com/dragon/read/saas/rpc/model/VideoContentType;'
+WANTED = {COMMENT, SERVICE, PUBLISH, DANMAKU, STATE, CONTENT}
 
 
 def verify():
     target = next(item for item in json.loads((ROOT / 'analysis-targets.json').read_text())['targets'] if item['edition'] == 'cn')
     source = Path(target['sourcePath'])
     assert hashlib.sha256(source.read_bytes()).hexdigest() == target['sourceSha256']
+    assert target['versionCode'] == 75117
+    found = {}
     with zipfile.ZipFile(source) as archive:
-        cache = {}
+        for name in archive.namelist():
+            if not name.startswith('classes') or not name.endswith('.dex'):
+                continue
+            data = archive.read(name)
+            if not any(owner.encode() in data for owner in WANTED):
+                continue
+            for item in DEX(data).get_classes():
+                if item.get_name() in WANTED:
+                    found[item.get_name()] = item
+    assert WANTED <= found.keys(), WANTED - found.keys()
 
-        def owner(entry, name):
-            if entry not in cache:
-                cache[entry] = {item.get_name(): item for item in DEX(archive.read(entry)).get_classes()}
-            return cache[entry][name]
+    def method(owner, name, signature):
+        return next(item for item in found[owner].get_methods() if item.get_name() == name and
+                    item.get_descriptor().replace(' ', '') == signature)
 
-        def method(entry, name, member, signature):
-            return next(item for item in owner(entry, name).get_methods() if item.get_name() == member and
-                        item.get_descriptor().replace(' ', '') == signature)
+    def field(owner, name):
+        return next(item for item in found[owner].get_fields() if item.get_name() == name)
 
-        def code(item):
-            return [instruction.get_name() + ' ' + instruction.get_output() for instruction in item.get_instructions()]
+    def code(item):
+        return [instruction.get_name() + ' ' + instruction.get_output() for instruction in item.get_instructions()]
 
-        state = owner('classes11.dex', 'Lfd7/q;')
-        assert all(any(field.get_name() == name and field.get_descriptor() == 'Z' and field.get_access_flags() & 8
-                       for field in state.get_fields()) for name in ('i', 'j', 'k', 'l'))
-        for name, field in [('f', 'i'), ('r', 'l')]:
-            item = method('classes17.dex', COMMENT, name, '()Z')
-            assert not item.get_access_flags() & 8
-            assert any('Lfd7/q;->' + field + ' Z' in line for line in code(item))
-        for name in ('C', 'I'):
-            lines = code(method('classes11.dex', 'Lr27/i;', name, '()Z'))
-            assert any('Lfd7/q;->k Z' in line for line in lines)
-            assert any(line.startswith('xor-int/lit8 ') and line.endswith(', 1') for line in lines)
-        for name, signature in [('i', '()Z'), ('b', '(Ljava/lang/String;)Z'), ('h', '()Z')]:
-            assert method('classes13.dex', DANMAKU, name, signature).get_access_flags() & 8
-        gate = code(method('classes13.dex', DANMAKU, 'i', '()Z'))
-        assert any('"key_enable_danmaku"' in line for line in gate)
-        assert any(DANMAKU + '->b(Ljava/lang/String;)Z' in line for line in gate)
-        user = code(method('classes13.dex', DANMAKU, 'h', '()Z'))
-        assert any('"key_enable_danmaku_by_user"' in line for line in user)
-        assert any('SharedPreferences;->contains(Ljava/lang/String;)Z' in line for line in user)
-        prefs = next(field for field in owner('classes13.dex', DANMAKU).get_fields() if field.get_name() == 'b')
-        assert prefs.get_descriptor() == 'Landroid/content/SharedPreferences;' and prefs.get_access_flags() & 8
-        for name in ('M', 'z'):
-            lines = code(method('classes17.dex', SERVICE, name, '()Z'))
-            assert any(DANMAKU + '->b(Ljava/lang/String;)Z' in line for line in lines)
-        ab = code(method('classes13.dex', 'Lcom/dragon/read/video/danmaku/a;', 'invoke', '(Ljava/lang/Object;)Ljava/lang/Object;'))
-        assert any(DANMAKU + '->b(Ljava/lang/String;)Z' in line for line in ab)
-        assert any('NovelItemDanmakuConf' in line for line in ab)
-        assert any('getUserConfigRxJava' in line for line in ab)
-        assert any('BehaviorSubject;->onNext(Ljava/lang/Object;)V' in line for line in ab)
-        support = code(method('classes17.dex', SERVICE, 'P', '(Ljava/lang/String;' + CONTENT + 'Ljava/lang/Integer;)Z'))
-        assert any('"all_series_support_danmaku"' in line for line in support)
-        assert any('"allow_playlet_ids"' in line for line in support)
-        content = owner('classes16.dex', CONTENT)
-        assert content.get_access_flags() & 0x4000
-        kinds = {'ShortSeriesPlay', 'MotionComic', 'PUGC', 'TelePlay', 'Movie'}
-        assert kinds.issubset({field.get_name() for field in content.get_fields()})
-        comment = code(method('classes19.dex', 'Lw95/g0;', 'b', '(Lcom/dragon/read/component/shortvideo/data/saas/video/SaasVideoData;)Z'))
-        assert any('ISeriesCommentService;->f()Z' in line for line in comment)
-        assert any('ISeriesCommentService;->r()Z' in line for line in comment)
-        assert any('Video1ColPushBookVideo' in line for line in comment)
-        assert any('DropMaterial' in line for line in comment)
+    assert field(DANMAKU, 'b').get_descriptor() == 'Landroid/content/SharedPreferences;'
+    assert field(DANMAKU, 'b').get_access_flags() & 8
+    state_fields = {item.get_name(): item for item in found[STATE].get_fields()}
+    for name in ('i', 'j', 'k', 'l'):
+        assert state_fields[name].get_descriptor() == 'Z' and state_fields[name].get_access_flags() & 8
+    update = code(method(STATE, 'g', '()V'))
+    for name in ('i', 'j', 'k', 'l'):
+        assert any(line.startswith('sput-boolean ') and STATE + '->' + name + ' Z' in line for line in update)
+    for key in ('series_comment_ab_config_key_comment_open', 'series_comment_ab_config_key_publish_open',
+                'series_comment_ab_config_key_support_all'):
+        assert any('"' + key + '"' in line for line in update)
+    for name, field_name in [('f', 'i'), ('s', 'l'), ('h', 'j')]:
+        item = method(COMMENT, name, '()Z')
+        assert not item.get_access_flags() & 8
+        assert any(STATE + '->' + field_name + ' Z' in line for line in code(item))
+    for name in ('C', 'H'):
+        item = method(PUBLISH, name, '()Z')
+        lines = code(item)
+        assert not item.get_access_flags() & 8
+        assert any(STATE + '->k Z' in line for line in lines)
+        assert any(line.startswith('xor-int/lit8 ') and line.endswith(', 1') for line in lines)
+    ab = method(DANMAKU, 'a', '(Ljava/lang/String;)Z')
+    assert ab.get_access_flags() & 8
+    lines = code(ab)
+    assert '"1"' in lines[0][:80] or any('"1"' in line for line in lines)
+    assert any('"2"' in line for line in lines)
+    total = method(DANMAKU, 'k', '()Z')
+    lines = code(total)
+    assert total.get_access_flags() & 8
+    assert any('"key_enable_danmaku"' in line for line in lines)
+    assert any(DANMAKU + '->a(Ljava/lang/String;)Z' in line for line in lines)
+    user = method(DANMAKU, 'j', '()Z')
+    lines = code(user)
+    assert user.get_access_flags() & 8
+    assert any('"key_enable_danmaku_by_user"' in line for line in lines)
+    assert any('SharedPreferences;->contains(Ljava/lang/String;)Z' in line for line in lines)
+    series = method(SERVICE, 'P', '(Ljava/lang/String;' + CONTENT + 'Ljava/lang/Integer;)Z')
+    lines = code(series)
+    assert not series.get_access_flags() & 8
+    assert any('"all_series_support_danmaku"' in line for line in lines)
+    assert any('"allow_playlet_ids"' in line for line in lines)
+    content = found[CONTENT]
+    assert content.get_access_flags() & 0x4000
+    kinds = {item.get_name() for item in content.get_fields()}
+    assert {'ShortSeriesPlay', 'MotionComic', 'PUGC', 'TelePlay', 'Movie'} <= kinds
     print(json.dumps({'result': 'PASS', 'package': target['packageName'], 'version': target['versionName'],
-        'sourceSha256': target['sourceSha256'], 'gates': 8, 'publishFlags': 'C/I return !q.k; force false',
-        'danmaku': 'AB predicate shared by startup notification, total, horizontal and outflow gates',
+        'sourceSha256': target['sourceSha256'], 'gates': 8,
+        'comment': 'r0.f/s + danmaku a/k/j + b67.i C/H + o1.P',
+        'publishFlags': 'C/H return !seriescomment.t.k; force false only when enabled',
+        'danmaku': 'a(String) and k() bypass AB value; j() honors explicit user preference',
         'scope': 'Current CN original APK static contracts; not device acceptance or server permission verification'},
         ensure_ascii=False, indent=2))
 

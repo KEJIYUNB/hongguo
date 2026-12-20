@@ -19,8 +19,8 @@ internal fun Hooks.isNativeVideoFeedBottomMask(v: View?): Boolean {
     if (gPkg !in setOf(TargetNames.CN_PACKAGE, TargetNames.OVERSEA_PACKAGE) || v == null) return false
     return try {
         val idName = viewEntryName(v)
-        (idName == if (gPkg == TargetNames.CN_PACKAGE) "arv" else "bottom_tab_mask") ||
-            (isCnPlayerLayout() && idName == "asm" && v.javaClass == View::class.java &&
+        (idName == if (gPkg == TargetNames.CN_PACKAGE) "arx" else "bottom_tab_mask") ||
+            (isCnPlayerLayout() && idName == "aso" && v.javaClass == View::class.java &&
                 v.parent?.javaClass?.name == "com.dragon.read.component.biz.impl.bookmall.widge.PageEdgeOverTouchLayout")
     } catch (_: Throwable) { false }
 }
@@ -71,8 +71,8 @@ internal fun Hooks.direct(layer: ViewGroup, name: String): View? {
 internal fun Hooks.applyCnHomeGap(layer: ViewGroup, state: HomeControlInset, gap: Int) {
     if (gap == 0 && state.slotApplied == null) return
     val guide = direct(layer, "bottom_guide_line") ?: return
-    val slot = direct(layer, "i19") ?: return
-    val bar = direct(layer, "i9e")
+    val slot = direct(layer, "i2g") ?: return
+    val bar = direct(layer, "i_s")
     val guideLp = guide.layoutParams ?: return
     val slotLp = slot.layoutParams ?: return
     val end = reflectIntField(guideLp, "guideEnd") ?: return
@@ -84,7 +84,7 @@ internal fun Hooks.applyCnHomeGap(layer: ViewGroup, state: HomeControlInset, gap
         reflectIntField(slotLp, "topToTop") == guide.id
     val desiredEnd = if (active) baseEnd + gap else baseEnd
     val desiredHeight = if (active && bar != null) {
-        val dot = bar.findViewById<View>(bar.resources.getIdentifier("f81", "id", gPkg))
+        val dot = bar.findViewById<View>(bar.resources.getIdentifier("f7r", "id", gPkg))
         var center = bar.height / 2f
         if (dot != null && dot.isShown && dot.height > 0) {
             var y = dot.height / 2f
@@ -104,7 +104,7 @@ internal fun Hooks.applyCnHomeGap(layer: ViewGroup, state: HomeControlInset, gap
 
 private fun Hooks.cnPlayingGap(pager: View, tab: View?, native: Int): Int {
     if (!isCnPlayerLayout() || !gMasterOn || gVideoPaused || opacityEnabled(OpacityControl.BASIC) || native <= 0 ||
-        tab == null || !tab.isShown || viewEntryName(tab) != "apk" || tab.rootView !== pager.rootView) return 0
+        tab == null || !tab.isShown || viewEntryName(tab) != "apm" || tab.rootView !== pager.rootView) return 0
     val parent = pager.parent as? ViewGroup ?: return 0
     if (tab.height == 0 || parent.height == 0) return 0
     val xy = IntArray(2)
@@ -116,7 +116,7 @@ private fun Hooks.cnPlayingGap(pager: View, tab: View?, native: Int): Int {
     return if (homeControlInsets.any { (layer, state) ->
         state.owner.get() === pager && layer is ViewGroup &&
             direct(layer, "bottom_relate_series_container")?.let { it.isShown && it.getGlobalVisibleRect(Rect()) } == true &&
-            direct(layer, "i9e")?.let { it.isShown && it.height > 0 } == true
+            direct(layer, "i_s")?.let { it.isShown && it.height > 0 } == true
     }) gap else 0
 }
 
@@ -124,7 +124,7 @@ internal fun Hooks.syncCnHomeVisibility(v: View) {
     if (!isCnPlayerLayout() || Looper.myLooper() != Looper.getMainLooper() || homeTabReserves.isEmpty()) return
     if (isNativeMainBottomFrame(v)) updateHomeTabReserves(v)
     else homeControlInsets[v.parent as? View]?.let { state ->
-        if (viewEntryName(v) == "bottom_relate_series_container" || viewEntryName(v) == "i9e") state.owner.get()?.let { syncHomeTabReserve(it) }
+        if (viewEntryName(v) == "bottom_relate_series_container" || viewEntryName(v) == "i_s") state.owner.get()?.let { syncHomeTabReserve(it) }
     }
 }
 
@@ -166,7 +166,7 @@ internal fun Hooks.syncHomeControlLayer(layer: View) {
 
 internal fun Hooks.isCnHomePager(view: View?): Boolean = isCnPlayerLayout() && view is FrameLayout &&
     view.javaClass.name == "com.dragon.read.component.shortvideo.impl.v2.SingleViewPager2Container" &&
-    viewEntryName(view) == CnHost.PAGER && viewEntryName(view.parent as? View) == "jbt" &&
+    viewEntryName(view) == CnHost.PAGER && viewEntryName(view.parent as? View) == "jdb" &&
     view.parent?.javaClass?.name == "com.dragon.read.component.shortvideo.impl.view.ContainerTouchListenView"
 
 internal fun Hooks.inCnHomeFeed(view: View?): Boolean = isCnPlayerLayout() &&
@@ -182,7 +182,7 @@ private fun Hooks.shouldReleaseHomeTabReserve(tab: View?): Boolean {
     if (tab == null || !gMasterOn || !gBottomTabsOn || !isInsideCurrentActivityDecor(tab) ||
         currentShortVideoHolder() == null) return false
     val native = gSavedViewStates[tab]?.visibility ?: gPauseForcedStates[tab]?.nativeVisibility ?: tab.visibility
-    return native != View.GONE && (!isCnPlayerLayout() || viewEntryName(tab) == "apk")
+    return native != View.GONE && (!isCnPlayerLayout() || viewEntryName(tab) == "apm")
 }
 
 internal fun Hooks.syncHomeTabReserve(view: View, hostMargin: Int? = null) {

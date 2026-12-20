@@ -100,9 +100,9 @@ internal fun Hooks.isSeriesCornerSlot(view: View?): Boolean {
     if (!isCnPlayerLayout() || view == null) return false
     val parent = view.parent as? View ?: return false
     return when (view) {
-        is FrameLayout -> viewEntryName(view) == "c98" && viewEntryName(parent) == CnHost.CONTROLS
+        is FrameLayout -> viewEntryName(view) == "c99" && viewEntryName(parent) == CnHost.CONTROLS
         is LinearLayout -> parent.javaClass.name == "com.dragon.read.component.shortvideo.ssbiz.bottom.view.BottomOperationsView" &&
-            viewEntryName(view) == "apn"
+            viewEntryName(view) == "app"
         else -> false
     }
 }
@@ -111,13 +111,13 @@ internal fun Hooks.isFullscreenWatchControl(v: View?): Boolean {
     if (v == null) return false
     if (isCnPlayerLayout() && v is LinearLayout && v.childCount in 1..4) {
         val parent = v.parent as? ViewGroup
-        val knownParent = viewEntryName(parent) == "jtu"
+        val knownParent = viewEntryName(parent) == "jux"
         val playerRow = v.childCount == 2 && v.getChildAt(0).javaClass.name.endsWith(".scale.ShortSeriesScaleImageView") &&
             v.getChildAt(1).javaClass.name.endsWith(".scale.ShortSeriesScaleTextView") &&
             (parent?.parent as? View)?.javaClass?.name == "android.widget.RelativeLayout"
         if ((knownParent || playerRow) && (0 until v.childCount).any { index ->
                 val label = v.getChildAt(index) as? TextView
-                label != null && (playerRow || viewEntryName(label) == "cz5") && label.text.toString().trim() == "全屏观看"
+                label != null && (playerRow || viewEntryName(label) == "cys") && label.text.toString().trim() == "全屏观看"
             }) return true
     }
     val targetClass = gNames.fullscreenWatchClass

@@ -53,7 +53,7 @@ class ViewportStabilityTest {
         Hooks.reserveGapForTest=0
         pager=FrameLayout(activity)
         tab=FrameLayout(activity)
-        Hooks.topNames[tab]="apk"
+        Hooks.topNames[tab]="apm"
         content.addView(pager,FrameLayout.LayoutParams(-1,-1).apply{bottomMargin=165})
         content.addView(tab,FrameLayout.LayoutParams(-1,148))
         Hooks.frameHolder=FrameHolder(pager,CommentVideoIdentity("series","vid",""))
@@ -63,19 +63,19 @@ class ViewportStabilityTest {
         gesture=VideoGestureDetectLayout(activity)
         root.addView(video,FrameLayout.LayoutParams(-1,-1).apply{bottomMargin=120})
         root.addView(gesture,FrameLayout.LayoutParams(-1,-1).apply{bottomMargin=120})
-        named(video,"ibx",0x7f020001)
-        named(gesture,"e2p",0x7f020002)
+        named(video,"idb",0x7f020001)
+        named(gesture,"e2k",0x7f020002)
         val layer=FrameLayout(activity)
         val slot=FrameLayout(activity)
         val body=FrameLayout(activity)
         val row=LinearLayout(activity)
         val container=FrameLayout(activity)
         catalog=FrameLayout(activity)
-        named(layer,"i45",0x7f020003)
-        named(slot,"hg",0x7f020004)
-        named(row,"apl",0x7f020005)
-        named(container,"ape",0x7f020006)
-        named(catalog,"i8p",0x7f020007)
+        named(layer,"i5c",0x7f020003)
+        named(slot,"hh",0x7f020004)
+        named(row,"apn",0x7f020005)
+        named(container,"apg",0x7f020006)
+        named(catalog,"i_3",0x7f020007)
         root.addView(layer);layer.addView(slot);slot.addView(body);body.addView(row);row.addView(container);container.addView(catalog)
         catalog.visibility=View.GONE
     }
@@ -150,7 +150,7 @@ class ViewportStabilityTest {
         val previousEnabled=VideoBackgroundStore.enabled
         val previousVersion=Hooks.gTargetVersionCode
         try {
-            Hooks.gTargetVersionCode=74964L
+            Hooks.gTargetVersionCode=75117L
             Hooks.gBottomTabsOn=false
             video.background=native
             VideoBackgroundStore.setColor(null,android.graphics.Color.WHITE)

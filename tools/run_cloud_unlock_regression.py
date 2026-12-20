@@ -72,7 +72,7 @@ object ActivityThread {var current:android.content.Context?=kotlin.run { null };
     'Hooks.kt': r'''package xyz.kejiyu.hongguo.hooks
 internal object Hooks {
  var gPkg="com.phoenix.read"
- var gTargetVersionCode=74767L
+ var gTargetVersionCode=75117L
  var gMasterOn=false
  var gPrefs:android.content.SharedPreferences?=kotlin.run { null }
  var initializations=0
@@ -83,31 +83,32 @@ internal object Hooks {
 }
 ''',
     'Comment.kt': r'''package com.dragon.read.component.biz.impl.community.service
-class r0 {fun f()=false;fun r()=false}
-class p1 {fun P(id:String?,kind:seriessdk.com.dragon.read.saas.rpc.model.VideoContentType?,mode:java.lang.Integer?)=false}
+class r0 {fun f()=false;fun h()=false;fun s()=false}
+class o1 {fun P(id:String?,kind:seriessdk.com.dragon.read.saas.rpc.model.VideoContentType?,mode:java.lang.Integer?)=false}
 ''',
-    'Publish.kt': r'''package r27
-class i {fun C()=true;fun I()=true}
+    'Publish.kt': r'''package b67
+class i {fun C()=true;fun H()=true}
 ''',
     'Danmaku.kt': r'''package com.dragon.read.video.danmaku
 class i {
  companion object {
   @JvmField var b:android.content.SharedPreferences=android.content.MemoryPreferences()
-  @JvmStatic fun b(value:String?)=false
+  @JvmStatic fun a(value:String?)=false
+  @JvmStatic fun k()=false
+  @JvmStatic fun j()=false
   @JvmStatic fun i()=false
-  @JvmStatic fun h()=false
  }
 }
 ''',
     'Content.kt': r'''package seriessdk.com.dragon.read.saas.rpc.model
-enum class VideoContentType {ShortSeriesPlay,MotionComic,PUGC,TelePlay,Movie,DropMaterial,Video1ColPushBookVideo,Other}
+enum class VideoContentType {ShortSeriesPlay,ScenePlay,ExpertRecommendBook,PPTRecommendBook,Movie,TelePlay,ShortPlay,DropMaterial,PUGC,UnrealShortPlay,Album,MotionComic,FamousSceneVideo,UgcPostVideo,UnrealMotionComic,CommerceVideoSlice,AIRewriteDraft,Video1ColPushBookVideo,FamousSceneTtv,AdReplacePlay,NewYearVideo,PaidMovie}
 ''',
     'Test.kt': r'''package xyz.kejiyu.hongguo.hooks
 import android.app.ActivityThread
 import android.app.Application
 import android.content.Context
 import android.content.MemoryPreferences
-import com.dragon.read.component.biz.impl.community.service.p1
+import com.dragon.read.component.biz.impl.community.service.o1
 import com.dragon.read.component.biz.impl.community.service.r0
 import com.dragon.read.video.danmaku.i
 import io.github.libxposed.api.Registry
@@ -120,7 +121,7 @@ private fun verify(ok:Boolean,message:String){check(ok){message};checks++}
 private fun reset(){
  Registry.hooks.clear();Registry.proceeded=0
  CloudControlUnlock.javaClass.getDeclaredField("installed").apply{isAccessible=true}.get(null).let{(it as MutableSet<*>).clear()}
- Hooks.gPkg="com.phoenix.read";Hooks.gTargetVersionCode=74767L;Hooks.gMasterOn=true
+ Hooks.gPkg="com.phoenix.read";Hooks.gTargetVersionCode=75117L;Hooks.gMasterOn=true
  Hooks.gPrefs=MemoryPreferences();Hooks.initializations=0;CloudControlUnlock.enabled=false
  Application.process=Hooks.gPkg;ActivityThread.current=null;i.b=MemoryPreferences()
 }
@@ -130,12 +131,14 @@ private fun install(module:MainHook=MainHook(),loader:ClassLoader=CloudControlUn
 private fun call(method:Method,vararg args:Any?,native:()->Any?={false})=Registry.invoke(method,args.toList(),native)
 fun main(){
  val comment=r0::class.java.getDeclaredMethod("f")
- val all=r0::class.java.getDeclaredMethod("r")
- val publish=listOf("C","I").map{r27.i::class.java.getDeclaredMethod(it)}
- val ab=i::class.java.getDeclaredMethod("b",String::class.java)
- val total=i::class.java.getDeclaredMethod("i")
- val user=i::class.java.getDeclaredMethod("h")
- val series=p1::class.java.getDeclaredMethod("P",String::class.java,VideoContentType::class.java,java.lang.Integer::class.java)
+ val all=r0::class.java.getDeclaredMethod("s")
+ val userMode=r0::class.java.getDeclaredMethod("h")
+ val publish=listOf("C","H").map{b67.i::class.java.getDeclaredMethod(it)}
+ val ab=i::class.java.getDeclaredMethod("a",String::class.java)
+ val total=i::class.java.getDeclaredMethod("k")
+ val user=i::class.java.getDeclaredMethod("j")
+ val density=i::class.java.getDeclaredMethod("i")
+ val series=o1::class.java.getDeclaredMethod("P",String::class.java,VideoContentType::class.java,java.lang.Integer::class.java)
  reset();install()
  verify(Registry.hooks.size==8,"exactly eight validated gates installed")
  verify(call(comment)==false,"default off keeps comment closed")
@@ -143,9 +146,11 @@ fun main(){
  verify(call(publish[0],native={true})==true,"default off keeps publish block")
  CloudControlUnlock.enabled=true
  for(method in listOf(comment,all,total)) verify(call(method)==true,"enabled gate "+method.name)
+ verify(call(userMode)==false,"pugc comment gate stays native")
+ verify(call(density)==false,"density reduce gate stays native")
  for(method in publish) verify(call(method,native={true})==false,"negative publish flag "+method.name)
  for(value in listOf(null,"","0","1","2","invalid")) verify(call(ab,value)==true,"AB value bypass: $value")
- verify(Registry.proceeded==3,"enabled pure gates do not execute native side effects")
+ verify(Registry.proceeded==5,"enabled pure gates do not execute native side effects")
  val prefs=i.b as MemoryPreferences
  verify(call(user)==true,"no explicit preference opens server-disabled default")
  for(value in listOf(false,true)) {
@@ -157,7 +162,7 @@ fun main(){
   verify(call(series,"123",kind,1)==true,"valid video support $kind")
  }
  for(id in listOf(null,""," ")) verify(call(series,id,VideoContentType.ShortSeriesPlay,1)==false,"invalid series id not forced")
- for(kind in listOf(null,VideoContentType.Other,VideoContentType.DropMaterial,VideoContentType.Video1ColPushBookVideo)) {
+ for(kind in listOf(null,VideoContentType.ScenePlay,VideoContentType.Album,VideoContentType.DropMaterial,VideoContentType.Video1ColPushBookVideo,VideoContentType.PaidMovie)) {
   verify(call(series,"123",kind,1)==false,"unsupported type not forced $kind")
  }
  Hooks.gMasterOn=false
@@ -168,11 +173,11 @@ fun main(){
  val failure=IllegalStateException("native network failure")
  verify(runCatching{call(total,native={throw failure})}.exceptionOrNull()===failure,"native errors not forged as success")
  CloudControlUnlock.enabled=true
- for(version in listOf(-1L,74766L,74768L,74332L)) {
+ for(version in listOf(-1L,74767L,75116L,75118L,74332L)) {
   Hooks.gTargetVersionCode=version
   verify(call(total)==false,"version isolation $version")
  }
- Hooks.gTargetVersionCode=74767L;Hooks.gPkg="com.phoenix.read.oversea.gp"
+ Hooks.gTargetVersionCode=75117L;Hooks.gPkg="com.phoenix.read.oversea.gp"
  verify(call(comment)==false,"international edition not forced")
  Hooks.gPkg="com.phoenix.read";Hooks.gPrefs=null
  verify(call(comment)==false,"no context preserves native")
@@ -192,7 +197,7 @@ fun main(){
  reset()
  val denied=object:ClassLoader(CloudControlUnlock.javaClass.classLoader){
   override fun loadClass(name:String,resolve:Boolean):Class<*> {
-   if(name=="r27.i") throw ClassNotFoundException(name)
+   if(name=="b67.i") throw ClassNotFoundException(name)
    return super.loadClass(name,resolve)
   }
  }

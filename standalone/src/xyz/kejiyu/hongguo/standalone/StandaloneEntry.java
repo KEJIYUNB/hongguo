@@ -25,6 +25,7 @@ public final class StandaloneEntry {
         sAttached = true;
         try {
             initLog(base);
+            SignatureForge.prepare(base);
             log("attach | pid=" + Process.myPid() + " | pkg=" + base.getPackageName());
             log("attach | context=" + base.getClass().getName());
             ClassLoader cl = base.getClassLoader();

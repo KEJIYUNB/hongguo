@@ -10,6 +10,7 @@ import xyz.kejiyu.hongguo.hooks.AutoClose
 import xyz.kejiyu.hongguo.hooks.CloudControlUnlock
 import xyz.kejiyu.hongguo.hooks.StartupManualPlayback
 import xyz.kejiyu.hongguo.hooks.StartupHistory
+import xyz.kejiyu.hongguo.hooks.StartupNavigation
 import xyz.kejiyu.hongguo.hooks.PugcFilter
 
 class MainHook : XposedModule() {
@@ -96,6 +97,7 @@ class MainHook : XposedModule() {
             try {
                 HostCrashReporter.install(this, pkg, proc)
                 Hooks.gPkg = pkg
+                StartupNavigation.install(this, param.classLoader, pkg, proc)
                 PugcFilter.install(this, param.classLoader, pkg)
                 StartupManualPlayback.install(this, param.classLoader, pkg, proc)
                 AutoClose.install(this, pkg, proc)

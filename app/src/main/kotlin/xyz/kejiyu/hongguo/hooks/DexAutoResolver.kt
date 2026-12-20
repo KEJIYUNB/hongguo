@@ -34,6 +34,8 @@ internal object DexAutoResolver {
                 DexTargetValidation.problems(cached, classLoader) + fullscreenWatchRequired +
                 commentPromotionRequired(cached)
             if (problems.isEmpty()) {
+                val coverage = cached.coverageReport(pkg, versionCode)
+                LogUtil.info("DEX缓存字段覆盖 | 命中=${coverage.hits} | 未命中=${coverage.unresolved.sorted()} | 原生路径=${coverage.nativePaths.keys.sorted()} | 界面入口单独核验")
                 progress.finishFromCache("已命中已保存的适配表")
                 return fromCache
             }

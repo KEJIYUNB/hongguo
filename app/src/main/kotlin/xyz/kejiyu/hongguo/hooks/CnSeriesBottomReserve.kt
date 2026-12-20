@@ -21,13 +21,13 @@ internal object CnSeriesBottomReserve {
 
     private fun hiddenCatalog(root: ViewGroup): Boolean? {
         val layer = direct(root, CnHost.CONTROLS) as? ViewGroup ?: return null
-        val slot = direct(layer, "hg") as? FrameLayout ?: return null
+        val slot = direct(layer, "hh") as? FrameLayout ?: return null
         for (index in 0 until slot.childCount) {
             val content = slot.getChildAt(index) as? ViewGroup ?: continue
-            val row = direct(content, "apl") as? LinearLayout ?: continue
-            val container = direct(row, "ape") as? FrameLayout ?: continue
-            val catalog = direct(container, "i8p") as? ViewGroup ?: continue
-            val operations = direct(content, "apm")
+            val row = direct(content, "apn") as? LinearLayout ?: continue
+            val container = direct(row, "apg") as? FrameLayout ?: continue
+            val catalog = direct(container, "i_3") as? ViewGroup ?: continue
+            val operations = direct(content, "apo")
             return (row.visibility != View.VISIBLE || container.visibility != View.VISIBLE ||
                 catalog.visibility != View.VISIBLE) && operations?.isShown != true
         }
@@ -46,15 +46,15 @@ internal object CnSeriesBottomReserve {
             restore(root)
             return
         }
-        val video = direct(root, "ibx") ?: return
-        val gesture = direct(root, "e2p") ?: return
+        val video = direct(root, "idb") ?: return
+        val gesture = direct(root, "e2k") ?: return
         if (video.javaClass.name != "com.dragon.read.component.shortvideo.impl.v2.view.holder.RoundFrameLayout" ||
             gesture.javaClass.name != "com.dragon.read.component.shortvideo.impl.shortserieslayer.speed.VideoGestureDetectLayout") return
         if (roots.put(root, true) == null) {
             val owner = WeakReference(root)
             root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> owner.get()?.let(onLayout) }
         }
-        for (view in listOfNotNull(video, gesture, direct(root, "fd4"))) {
+        for (view in listOfNotNull(video, gesture, direct(root, "fcv"))) {
             val params = view.layoutParams as? FrameLayout.LayoutParams ?: continue
             if (params.height != ViewGroup.LayoutParams.MATCH_PARENT) continue
             if (params.bottomMargin > 0) {

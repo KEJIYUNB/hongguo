@@ -40,7 +40,7 @@ class StartupHistoryTest {
         controller = Robolectric.buildActivity(Activity::class.java).setup()
         activity = controller.get()
         Hooks.gPkg = "com.phoenix.read"
-        Hooks.gTargetVersionCode = 74964L
+        Hooks.gTargetVersionCode = 75117L
         Hooks.gMasterOn = true
         Hooks.gAutoPlayOff = true
         Hooks.gPrefs = activity.getSharedPreferences("startup-history", 0).apply { edit().clear().commit() }

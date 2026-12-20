@@ -46,7 +46,7 @@ class NativeStatusBarOverlayTest {
         content.setPadding(3, 5, 7, 9)
         renderer.translationY = 11f
         Hooks.gPkg = "com.phoenix.read"
-        Hooks.gTargetVersionCode = 74964L
+        Hooks.gTargetVersionCode = 75117L
         Hooks.gCurrentActivity = activity
         Hooks.gMasterOn = true
         Hooks.gStatusOn = true

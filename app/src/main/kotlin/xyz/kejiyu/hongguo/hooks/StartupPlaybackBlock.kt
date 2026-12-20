@@ -99,7 +99,7 @@ internal object StartupPlaybackBlock {
 
     private fun restoreAudio(engine: Any? = null) {
         synchronized(muted) {
-            val targets = if (engine == null) muted.keys.toList() else listOf(engine)
+            val targets = if (engine == null) muted.keys.toCollection(ArrayList()) else listOf(engine)
             for (target in targets) {
                 val state = muted[target]?.takeIf { it.temporary } ?: continue
                 runCatching { writeMute(target, state.requested); state.temporary = false }

@@ -224,7 +224,7 @@ internal fun Hooks.isHomeBottomBackdropMarker(v: View?): Boolean {
     if (gPkg !in setOf(TargetNames.CN_PACKAGE, TargetNames.OVERSEA_PACKAGE) ||
         v == null || !isInsideCurrentActivityDecor(v)) return false
     val markerName = viewEntryName(v)
-    val markerMatched = markerName == if (gPkg == TargetNames.CN_PACKAGE) "arv" else "bottom_tab_mask"
+    val markerMatched = markerName == if (gPkg == TargetNames.CN_PACKAGE) "arx" else "bottom_tab_mask"
     if (!markerMatched) return false
     val dm = try { v.resources.displayMetrics } catch (_: Throwable) { return false }
     val density = dm.density.coerceAtLeast(0.1f)

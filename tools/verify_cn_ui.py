@@ -12,21 +12,21 @@ from verify_analysis_targets import require, sha256, verify_apk
 
 ROOT = Path(__file__).resolve().parents[1]
 GROUPS = {
-    'header': {'j9i': 'j9j', 'i51': 'j9i', 'hz6': 'j9i', 'ewa': 'j9i'},
-    'feed': {'l16': 'jbt', 'kz': 'l16'},
-    'series': {'j59': 'root_view'},
-    'right': {'ckf': 'g8m', 'fs3': 'g8m', 'i77': 'g8m', 'fim': 'i91', 'hf6': 'hf7', 'gdp': 'hf7'},
-    'player': {'acs': '', 'hln': '', 'book_container': '', 'i19': '', 'i9e': '', 'c98': ''},
-    'watch': {'cz5': '', 'fqu': ''},
-    'progress': {'hsp': ''},
+    'header': {'ja1': 'ja2', 'i6a': 'ja1', 'i0d': 'ja1', 'ew1': 'ja1'},
+    'feed': {'l23': 'jdb', 'l0': 'l23'},
+    'series': {'j6p': 'root_view'},
+    'right': {'ckg': 'g8h', 'frw': 'g8h', 'i8k': 'g8h', 'fid': 'i_e', 'hga': 'hgb', 'gdl': 'hgb'},
+    'player': {'acu': '', 'hmv': '', 'book_container': '', 'i2g': '', 'i_s': '', 'c99': ''},
+    'watch': {'cys': '', 'fqm': ''},
+    'progress': {'htw': ''},
 }
 TYPES = {
-    'j9j': 'FrameLayout', 'j9i': 'ConstraintLayout', 'i51': 'SlidingTabLayout', 'hz6': 'FrameLayout',
-    'ewa': 'ScaleImageView', 'l16': 'SingleViewPager2Container', 'jbt': 'ContainerTouchListenView',
-    'kz': 'ViewPager2', 'j59': 'FrameLayout', 'ckf': 'ShortVideoCommentPreloadSlot',
-    'i77': 'ShortVideoSharePreloadSlot', 'fs3': 'ShortVideoLikePreloadSlot', 'fim': 'ShortVideoCollectPreloadSlot',
-    'hf6': 'RelateWorksEntranceView', 'gdp': 'RelateWorksEntranceView', 'hln': 'FrameLayout', 'i19': 'View',
-    'i9e': 'View', 'cz5': 'ShortSeriesScaleTextView', 'fqu': 'ShortSeriesScaleImageView', 'hsp': 'SSSeekBarFixed',
+    'ja2': 'FrameLayout', 'ja1': 'ConstraintLayout', 'i6a': 'SlidingTabLayout', 'i0d': 'FrameLayout',
+    'ew1': 'ScaleImageView', 'l23': 'SingleViewPager2Container', 'jdb': 'ContainerTouchListenView',
+    'l0': 'ViewPager2', 'j6p': 'FrameLayout', 'ckg': 'ShortVideoCommentPreloadSlot',
+    'i8k': 'ShortVideoSharePreloadSlot', 'frw': 'ShortVideoLikePreloadSlot', 'fid': 'ShortVideoCollectPreloadSlot',
+    'hga': 'RelateWorksEntranceView', 'gdl': 'RelateWorksEntranceView', 'hmv': 'FrameLayout', 'i2g': 'View',
+    'i_s': 'View', 'cys': 'ShortSeriesScaleTextView', 'fqm': 'ShortSeriesScaleImageView', 'htw': 'SSSeekBarFixed',
 }
 
 

@@ -354,6 +354,7 @@ object Hooks {
             StatusScreenPolicy.load(gPrefs!!)
 
             gMasterOn = gPrefs!!.getBoolean("master_on", false)
+            StartupDestinationStore.load(gPrefs!!)
             gStatusOn = gPrefs!!.getBoolean("status_bar", false)
             gStatusPauseShowOn = gPrefs!!.getBoolean(STATUS_PAUSE_SHOW_PREF, false)
             gStatusContrastOn = gPrefs!!.getBoolean(STATUS_CONTRAST_PREF, false)

@@ -192,13 +192,13 @@ class FeedStartupFilterTest {
     @Test fun followupPageAlsoFiltersBeforeItsOriginalDispatch() {
         install()
         val allowed = video(Kind.ShortPlay)
-        val target = VideoFeedTabFragmentImpl::class.java.getDeclaredMethod("Mi", List::class.java)
+        val target = VideoFeedTabFragmentImpl::class.java.getDeclaredMethod("Vi", List::class.java)
         var calls = 0
         invoke(target, fragment, listOf(listOf(video(Kind.MotionComic), allowed))) { args ->
             calls++
             @Suppress("UNCHECKED_CAST")
             val items = args[0] as List<Any?>
-            fragment.Mi(items)
+            fragment.Vi(items)
             null
         }
         assertEquals(1, calls)
@@ -216,7 +216,7 @@ class FeedStartupFilterTest {
     }
 
     @Test fun partialInstallFailureCanRetryWithoutReplacingSuccessfulHooks() {
-        module.rejected.add("Mi")
+        module.rejected.add("Vi")
         assertTrue(runCatching { install() }.isFailure)
         val first = module.hooks.entries.single()
         module.rejected.clear()

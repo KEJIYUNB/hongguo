@@ -78,7 +78,7 @@ internal fun Hooks.updateSeriesMallTopMargin(act: Activity, statusHidden: Boolea
         val topBarId = act.resources.getIdentifier(entry, "id", gPkg)
         if (topBarId == 0) return
         val topBar = act.findViewById<View>(topBarId) ?: return
-        if (isCnPlayerLayout() && (topBar !is ViewGroup || direct(topBar, "j9i") == null)) return
+        if (isCnPlayerLayout() && (topBar !is ViewGroup || direct(topBar, "ja1") == null)) return
         val params = topBar.layoutParams as? ViewGroup.MarginLayoutParams ?: return
         if (statusHidden) {
             synchronized(gSavedTopMargins) {

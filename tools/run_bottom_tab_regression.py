@@ -1,14 +1,18 @@
 from hook_sources import read_hooks
 import argparse
 import importlib.util
+import os
 from pathlib import Path
 import subprocess
 import tempfile
+import zipfile
 
 
 def main():
     parser = argparse.ArgumentParser(description='真实底部 Tab 动态发现、View setter、暂停隔离及入口变动的 JVM 模拟，不安装宿主')
     parser.add_argument('--gradle-cache', type=Path, required=True)
+    parser.add_argument('--controls-source', type=Path)
+    parser.add_argument('--minified', action='store_true')
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     spec = importlib.util.spec_from_file_location('home_channel_tests', root / 'tools/run_home_channel_regression.py')
@@ -84,7 +88,7 @@ internal object TargetNames {const val OVERSEA_PACKAGE="com.phoenix.read.oversea
     fun scanTreeRefreshAccessory(root:View){}
     fun scanRightControlRoots(root:View){}
     fun reapplyOpacityTargets(){}
-    var gTargetVersionCode=74964L
+    var gTargetVersionCode=75117L
     var gPlayerOn=false
     var inHome=false
     object gNames {val shortMaskField="mask"}
@@ -159,7 +163,7 @@ import com.dragon.read.rpc.model.BottomTabBarItemType
 interface TabContract {
     fun getView():View
     fun a():BottomTabBarItemType
-    fun f():TextView
+    fun f():TextView?
 }
 open class Tab(private val kind:BottomTabBarItemType, name:String, val root:View=View()):TabContract {
     private val label=TextView().apply { text=name }
@@ -172,11 +176,22 @@ open class Tab(private val kind:BottomTabBarItemType, name:String, val root:View
 class WelfareTab:Tab(BottomTabBarItemType.LuckyBenefit,"福利",android.view.ViewGroup()) {
     fun D()=TextView().apply { text="推广气泡" }
 }
+class ComposeTab(private val kind:BottomTabBarItemType, title:String):TabContract {
+    val root=ViewGroup()
+    val renderer=z08.a0(title)
+    fun B()=renderer
+    fun setText(title:String){renderer.title=title}
+    override fun getView()=root
+    override fun a()=kind
+    override fun f():TextView?=null
+}
 class BottomTabScaleLayout:ViewGroup()
 class BottomTabFrameLayout:ViewGroup() {
     fun setBottomTabBackground() {Registry.call(this,"setBottomTabBackground",emptyArray(),original={Unit})}
 }
 class BottomTabBarLayout:ViewGroup() {
+    var compose=false
+    fun getMainTabKmpUiEnabled()=compose
     val buttons=ArrayList<TabContract>()
     fun getTabButtonList():List<TabContract> = buttons
     fun addButton(tab:TabContract) {
@@ -198,6 +213,14 @@ class BottomTabBarLayout:ViewGroup() {
     }
 }
 '''
+    files['ComposeRenderer.kt'] = """package z08
+class a0(var title:String) {
+    fun f()=com.dragon.read.kmp.mainbar.z0(title,false,true,"签到")
+}
+"""
+    files['ComposeReadback.kt'] = """package com.dragon.read.kmp.mainbar
+class z0(@JvmField val a:String,@JvmField val b:Boolean,@JvmField val c:Boolean,@JvmField val d:String)
+"""
     files['Test.kt'] = '''package xyz.kejiyu.hongguo.hooks
 import android.os.Handler
 import android.view.View
@@ -428,7 +451,7 @@ fun main() {
     Hooks.gBottomTabsOn=false
     Hooks.collapseNativeVideoFeedBottomMask(mask)
     verify(mask.visibility==View.VISIBLE,"whole-bar off restores only module-owned mask")
-    for ((pkg,version,entry) in listOf(Triple(TargetNames.CN_PACKAGE,74964L,"i9c"),Triple(TargetNames.OVERSEA_PACKAGE,74332L,"short_series_player_mask"))) {
+    for ((pkg,version,entry) in listOf(Triple(TargetNames.CN_PACKAGE,75117L,"i_q"),Triple(TargetNames.OVERSEA_PACKAGE,74332L,"short_series_player_mask"))) {
         Hooks.gPkg=pkg;Hooks.gTargetVersionCode=version
         val layer=android.widget.FrameLayout()
         val gradient=android.view.ViewGroup().apply {this.entry=entry;background=android.graphics.drawable.GradientDrawable()}
@@ -508,7 +531,7 @@ fun main() {
         verify(gradient.visibility==View.VISIBLE,"never hide a layer with content")
         Hooks.maskHolder=null
     }
-    Hooks.gPkg=TargetNames.CN_PACKAGE;Hooks.gTargetVersionCode=74964L
+    Hooks.gPkg=TargetNames.CN_PACKAGE;Hooks.gTargetVersionCode=75117L
     Hooks.blindView(shell)
     verify(shell.visibility==View.VISIBLE,"generic blind cannot take over independent bottom frame")
     for(master in listOf(false,true)) for(whole in listOf(false,true))
@@ -714,6 +737,59 @@ fun main() {
         verify(active.all {it.root.visibility==View.VISIBLE}&&retained.listeners.isEmpty()&&retained.attachListeners.isEmpty(),"$pkg window exit releases rebuilt entries and listeners")
         verify(Handler.tasks.isEmpty(),"$pkg rebuild does not start polling")
     }
+    Hooks.gPkg=TargetNames.CN_PACKAGE;Hooks.gTargetVersionCode=75117L
+    Hooks.gMasterOn=true;Hooks.gBottomTabsIndividual=true
+    Hooks.gHiddenBottomTabs=setOf("type:LuckyBenefit");Hooks.gBottomTabsOn=false
+    Hooks.gRestoreControlsOnPause=true;Hooks.gVideoPaused=false
+    val composeBar=BottomTabBarLayout().apply {compose=true}
+    val composeHome=ComposeTab(Type.Home,"首页")
+    val composeWelfare=ComposeTab(Type.LuckyBenefit,"福利")
+    val composeProfile=ComposeTab(Type.MyProfile,"我的")
+    val composeTabs=listOf(composeHome,composeWelfare,composeProfile)
+    composeBar.replace(composeTabs);composeBar.onMeasure(500,50);Handler.drain()
+    verify(BottomTabControls.choices().map {it.title}==listOf("首页","福利","我的"),"75117 KMP native readback discovers titles with null TextView")
+    verify(composeWelfare.root.visibility==View.GONE&&composeHome.root.visibility==View.VISIBLE,"75117 KMP blocks wrapper without blocking home")
+    verify(composeBar.childCount==3&&composeBar.buttons.size==3,"75117 KMP keeps native buttons and pages")
+    composeWelfare.root.visibility=View.VISIBLE
+    verify(composeWelfare.root.visibility==View.GONE,"75117 KMP native visibility cannot reveal blocked entry")
+    Hooks.gVideoPaused=true;BottomTabControls.refresh()
+    verify(composeWelfare.root.visibility==View.GONE&&composeProfile.root.visibility==View.VISIBLE,"75117 KMP pause preserves individual blocks")
+    composeWelfare.setText("领福利");composeBar.onMeasure(500,50)
+    verify(BottomTabControls.choices().single {it.key=="type:LuckyBenefit"}.title=="领福利","75117 KMP rename preserves enum identity")
+    verify(BottomTabControls.choices().none {it.title=="签到"},"75117 KMP badge is not main title")
+    composeBar.rebuild(listOf(composeProfile,composeWelfare,composeHome));composeBar.onMeasure(500,50);Handler.drain()
+    verify(BottomTabControls.choices().map {it.title}==listOf("我的","领福利","首页")&&composeWelfare.root.visibility==View.GONE,"75117 KMP retained historical objects and reordered children")
+    composeWelfare.setText("");composeBar.onMeasure(500,50)
+    verify(BottomTabControls.choices().any {it.title=="领福利"}&&composeWelfare.root.visibility==View.GONE,"75117 KMP unbound title retains last confirmed menu and block")
+    composeWelfare.setText("福利");composeBar.onMeasure(500,50)
+    Hooks.gBottomTabsIndividual=false;BottomTabControls.refresh()
+    verify(composeWelfare.root.visibility==View.VISIBLE,"75117 KMP disabling individual mode restores native wrapper")
+    Hooks.gBottomTabsIndividual=true;BottomTabControls.refresh()
+    composeProfile.root.visibility=View.INVISIBLE;composeProfile.root.alpha=0.35f
+    Hooks.gMasterOn=false;BottomTabControls.refresh()
+    verify(composeWelfare.root.visibility==View.VISIBLE&&composeProfile.root.visibility==View.INVISIBLE&&composeProfile.root.alpha==0.35f,"75117 KMP master off preserves native hidden values")
+    Hooks.gMasterOn=true;Hooks.gHiddenBottomTabs=emptySet();BottomTabControls.refresh()
+    verify(composeWelfare.root.visibility==View.VISIBLE,"75117 KMP unchecking restores entry")
+    val composeFrame=BottomTabFrameLayout().apply {add(composeBar)}
+    val composeActivity=com.dragon.read.pages.main.MainFragmentActivity(composeFrame)
+    Hooks.gCurrentActivity=composeActivity;Hooks.visibleVideo=true;Hooks.inHome=true
+    Hooks.gBottomTabsOn=true;Hooks.gVideoPaused=false
+    Hooks.scanTreeBottomTabs(composeFrame)
+    verify(composeFrame.visibility==View.GONE,"75117 KMP whole bar switch hides frame")
+    Hooks.gVideoPaused=true;Hooks.scanTreeBottomTabs(composeFrame)
+    verify(composeFrame.visibility==View.VISIBLE,"75117 KMP pause restores whole bar")
+    Hooks.gVideoPaused=false;Hooks.gBottomTabsOn=false
+    composeBar.inCurrentWindow=false;BottomTabControls.refresh();Handler.drain()
+    verify(composeTabs.all {!BottomTabControls.contains(it.root)},"75117 KMP old window releases ownership")
+    for ((pkg,version,enabled) in listOf(Triple(TargetNames.OVERSEA_PACKAGE,75117L,true),Triple(TargetNames.CN_PACKAGE,75118L,true),Triple(TargetNames.CN_PACKAGE,75117L,false))) {
+        Hooks.gPkg=pkg;Hooks.gTargetVersionCode=version
+        val rejected=BottomTabBarLayout().apply {compose=enabled}
+        val tab=ComposeTab(Type.Future,"不应读取")
+        rejected.replace(listOf(tab));rejected.onMeasure(500,50);Handler.drain()
+        verify(!BottomTabControls.contains(tab.root)&&BottomTabControls.choices().none {it.title=="不应读取"},"KMP readback rejects unverified package/version/mode $pkg/$version/$enabled")
+        rejected.inCurrentWindow=false;BottomTabControls.refresh();Handler.drain()
+    }
+    verify(Handler.tasks.isEmpty(),"75117 KMP does not start polling")
     println("ALL $count PRODUCTION BOTTOM TAB DISCOVERY/VIEW/SETTER/PAUSE/IDENTITY/LIFECYCLE TESTS PASSED")
 }
 '''
@@ -766,15 +842,41 @@ fun main() {
             text = text.replace('__PRODUCTION_NATIVE_LIFECYCLE__', lifecycle).replace('__PRODUCTION_NATIVE_HEIGHT__', height)
             (work / name).write_text(text)
         sources = list(work.glob('*.kt')) + [source / name for name in
-            ['CnHost.kt', 'BottomTabControls.kt', 'BottomTabPolicy.kt', 'HomeChannelControls.kt', 'HomeChannelPolicy.kt', 'PauseRestorePolicy.kt']]
+            ['CnHost.kt', 'BottomTabPolicy.kt', 'HomeChannelControls.kt', 'HomeChannelPolicy.kt', 'PauseRestorePolicy.kt']]
+        sources.append(args.controls_source or source / 'BottomTabControls.kt')
         result = subprocess.run(['java', '-cp', compiler, 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
             '-nowarn', '-no-stdlib', '-no-reflect', '-classpath', stdlib, '-d', str(work / 'classes')]
             + list(map(str, sources)), capture_output=True, text=True)
         if result.returncode:
             print(result.stdout + result.stderr)
             raise SystemExit(result.returncode)
-        subprocess.run(['java', '-cp', str(work / 'classes') + ':' + stdlib,
-            'xyz.kejiyu.hongguo.hooks.TestKt'], check=True)
+        runtime = str(work / 'classes') + ':' + stdlib
+        if args.minified:
+            program = work / 'program.jar'
+            libraries = work / 'libraries.jar'
+            with zipfile.ZipFile(program, 'w') as app, zipfile.ZipFile(libraries, 'w') as lib:
+                for path in (work / 'classes').rglob('*.class'):
+                    name = path.relative_to(work / 'classes').as_posix()
+                    destination = app if name.startswith(('xyz/kejiyu/hongguo/hooks/BottomTabControls',
+                                                         'xyz/kejiyu/hongguo/hooks/BottomTabPolicy')) else lib
+                    destination.write(path, name)
+            rules = work / 'rules.pro'
+            rules.write_text('-dontwarn **\n-keep,allowoptimization class xyz.kejiyu.hongguo.hooks.BottomTabControls** { *; }\n'
+                             '-keep,allowoptimization class xyz.kejiyu.hongguo.hooks.BottomTabPolicy { *; }\n')
+            output = work / 'minified'
+            output.mkdir()
+            subprocess.run(['java', '-Xmx768m', '-cp', jar('com.android.tools.build', 'builder', '8.13.0'),
+                            'com.android.tools.r8.R8', '--release', '--classfile', '--output', str(output),
+                            '--lib', os.environ.get('JAVA_HOME', '/usr/lib/jvm/java-17-openjdk-arm64'),
+                            '--lib', str(libraries), '--lib', stdlib, '--pg-conf', str(rules), str(program)], check=True)
+            assert (output / 'xyz/kejiyu/hongguo/hooks/BottomTabControls.class').is_file()
+            optimized = work / 'optimized.jar'
+            with zipfile.ZipFile(optimized, 'w') as archive:
+                for path in output.rglob('*.class'):
+                    archive.write(path, path.relative_to(output).as_posix())
+            runtime = str(optimized) + ':' + str(libraries) + ':' + stdlib
+            print('R8 optimized production bottom-tab discovery and policy; original classes excluded from runtime')
+        subprocess.run(['java', '-cp', runtime, 'xyz.kejiyu.hongguo.hooks.TestKt'], check=True)
 
 
 if __name__ == '__main__':

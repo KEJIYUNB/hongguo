@@ -14,7 +14,8 @@ import xyz.kejiyu.hongguo.MainHook
 internal object CloudControlUnlock {
     const val PREF = "experimental_unlock_cloud_control"
     private const val PACKAGE = "com.phoenix.read"
-    private const val VERSION = 74767L
+    private const val VERSION = 75117L
+    private const val PUBLISH = "b67.i"
     private const val DANMAKU = "com.dragon.read.video.danmaku.i"
     private const val SERVICE = "com.dragon.read.component.biz.impl.community.service."
     private val installed = ConcurrentHashMap.newKeySet<String>()
@@ -47,17 +48,17 @@ internal object CloudControlUnlock {
         val ready = AtomicBoolean(false)
         try {
             val comment = Class.forName(SERVICE + "r0", false, loader)
-            val publish = Class.forName("r27.i", false, loader)
+            val publish = Class.forName(PUBLISH, false, loader)
             val danmaku = Class.forName(DANMAKU, false, loader)
-            val service = Class.forName(SERVICE + "p1", false, loader)
+            val service = Class.forName(SERVICE + "o1", false, loader)
             val content = Class.forName("seriessdk.com.dragon.read.saas.rpc.model.VideoContentType", false, loader)
             require(content.isEnum && requireNotNull(content.enumConstants).map { (it as Enum<*>).name }.containsAll(videoKinds))
             val preferences = danmaku.getDeclaredField("b").apply { isAccessible = true }
             require(Modifier.isStatic(preferences.modifiers) && preferences.type == SharedPreferences::class.java)
-            val allow = listOf(predicate(comment, "f", false), predicate(comment, "r", false),
-                predicate(danmaku, "b", true, String::class.java), predicate(danmaku, "i", true))
-            val block = listOf(predicate(publish, "C", false), predicate(publish, "I", false))
-            val user = predicate(danmaku, "h", true)
+            val allow = listOf(predicate(comment, "f", false), predicate(comment, "s", false),
+                predicate(danmaku, "a", true, String::class.java), predicate(danmaku, "k", true))
+            val block = listOf(predicate(publish, "C", false), predicate(publish, "H", false))
+            val user = predicate(danmaku, "j", true)
             val series = predicate(service, "P", false, String::class.java, content, java.lang.Integer::class.java)
             for (method in allow + block + listOf(user, series)) {
                 handles += module.hook(method).setId("cloudUnlock_${method.declaringClass.name}_${method.name}")

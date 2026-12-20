@@ -65,11 +65,12 @@ internal object ShareVideoEntry {
         val root = Hooks.shortVideoHolderRoot(holder) ?: return null
         if (!root.isAttachedToWindow || !root.isShown || root.rootView !== activity.window.decorView) return null
         val overseas = Hooks.isOversea74332()
+        val adapterBase = VIDEO + if (overseas) "v2.view.adapter.a" else "v2.view.adapter.AbsDataAdapter"
         for (node in generateSequence(root) { it.parent as? View }.take(18)) {
             if (generateSequence(node.javaClass as Class<*>?) { it.superclass }.none { it.name == "androidx.recyclerview.widget.RecyclerView" }) continue
             val adapter = call(node, "getAdapter") ?: continue
-            if (generateSequence(adapter.javaClass as Class<*>?) { it.superclass }.none { it.name == VIDEO + "v2.view.adapter.a" }) continue
-            if (call(adapter, if (overseas) "Q0" else "X0") !== holder) continue
+            if (generateSequence(adapter.javaClass as Class<*>?) { it.superclass }.none { it.name == adapterBase }) continue
+            if (call(adapter, if (overseas) "Q0" else "V0") !== holder) continue
             val data = call(adapter, if (overseas) "m0" else "N") ?: return null
             val actual = CommentTargetPolicy.identity(data) ?: return null
             if (!identity.matches(actual)) return null
@@ -143,7 +144,7 @@ internal object ShareVideoEntry {
             if (dialog.javaClass.name == KMP && panelOwners[dialog]?.matches(page.identity) != true) return
             val overseas = Hooks.isOversea74332()
             val names = when (dialog.javaClass.name) {
-                KMP -> listOf("cnf")
+                KMP -> listOf(if (overseas) "cnf" else "cng")
                 LEGACY -> listOf("i7a")
                 MORE + "ShortSeriesMorePanelDialogImmersive" -> listOf(if (overseas) "embedded_share_row_container" else "dcz")
                 else -> listOf(if (overseas) "tv_share_title" else "kbg", if (overseas) "rv_share_icon" else "hqd")
@@ -237,7 +238,7 @@ internal object ShareVideoEntry {
             }
         if (cn) runCatching {
             val controller = Class.forName(CONTROLLER, false, loader)
-            val show = controller.getDeclaredMethod("a")
+            val show = controller.getDeclaredMethod("b")
             check(show.returnType == Void.TYPE)
             module.hook(show).setId("seriesShareScope").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                 .intercept(XposedInterface.Hooker { chain ->

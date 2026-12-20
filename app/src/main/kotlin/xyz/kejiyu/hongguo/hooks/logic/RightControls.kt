@@ -43,23 +43,29 @@ internal fun Hooks.isRightContainer(v: View?): Boolean {
     return try { v.id > 0 && gRightContainerIdSet.contains(v.id) } catch (_: Throwable) { false }
 }
 
-private val nativeActionSlots = setOf("ckf", "fs3", "i77", "fim", "hf6", "gdp")
+private val nativeActionSlots = setOf("ckg", "frw", "i8k", "fid", "hga", "gdl")
 
 internal fun Hooks.rightKindByKnownId(v: View): RightControlKind? {
     val id = viewEntryName(v)
     if (isCnPlayerLayout() && v is ViewGroup && id in nativeActionSlots) {
         val parent = v.parent as? View
         val inStack = parent?.javaClass?.name == "com.dragon.read.component.shortvideo.impl.rightview.LimitHeightByChildrenConstraintLayout" ||
-            parent is LinearLayout && viewEntryName(parent) == "g8m"
+            parent is LinearLayout && viewEntryName(parent) == "g8h"
         when (id) {
-            "ckf" -> if (inStack) return RightControlKind.COMMENT
-            "fs3" -> if (inStack) return RightControlKind.LIKE
-            "i77" -> if (inStack) return RightControlKind.SHARE
-            "fim" -> if (viewEntryName(parent) == "i91") return RightControlKind.FAVORITE
-            "hf6", "gdp" -> if (viewEntryName(parent) == "hf7") return RightControlKind.RELATED
+            "ckg" -> if (inStack) return RightControlKind.COMMENT
+            "frw" -> if (inStack) return RightControlKind.LIKE
+            "i8k" -> if (inStack) return RightControlKind.SHARE
+            "fid" -> if (viewEntryName(parent) == "i_e") return RightControlKind.FAVORITE
+            "hga", "gdl" -> if (viewEntryName(parent) == "hgb") return RightControlKind.RELATED
         }
     }
-    return when (id) {
+    val legacyId = if (isCnPlayerLayout()) when (id) {
+        "fn4" -> "fnc"; "fls" -> "fm1"; "cgt" -> "cgs"; "cgn" -> "cgm"
+        "fdb" -> "fdk"; "fc0" -> "fc9"; "i3c" -> "i25"; "i1n" -> "i0f"
+        "hb6" -> "ha1"; "g9c" -> "g9h"; "hb7" -> "ha2"; "h_m" -> "h9l"; "g80" -> "g85"
+        else -> id
+    } else id
+    return when (legacyId) {
         "fnc", "fm1", "like_btn" -> RightControlKind.LIKE
         "cgs", "cgm", "comment_btn" -> RightControlKind.COMMENT
         "fdk", "fc9", "short_series_follow_container", "layout_follow" -> RightControlKind.FAVORITE

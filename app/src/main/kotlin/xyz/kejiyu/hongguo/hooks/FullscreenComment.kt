@@ -17,7 +17,7 @@ import xyz.kejiyu.hongguo.MainHook
 
 internal object FullscreenComment {
     const val ACTIVITY = "com.dragon.read.component.shortvideo.impl.fullscreen.ShortSeriesLandActivity"
-    const val HOLDER = "com.dragon.read.component.shortvideo.impl.fullscreen.i"
+    private const val VIDEO = "com.dragon.read.component.shortvideo.impl.fullscreen."
     private data class Contract(val base: String, val registry: String, val cn: Boolean)
     private class Access(val registry: Field, val provider: Field, val video: Method, val request: FullscreenCommentRequest, val blocked: Method)
     internal class Target(holder: Any, val identity: CommentVideoIdentity) {
@@ -36,7 +36,7 @@ internal object FullscreenComment {
     fun isFullscreenActivity(activity: Activity?): Boolean = activity?.javaClass?.name == ACTIVITY
 
     private fun contract(): Contract? = when {
-        Hooks.gPkg == "com.phoenix.read" && Hooks.gTargetVersionCode == CnHost.CODE -> Contract("oe5.a", "ax4.a", true)
+        Hooks.gPkg == "com.phoenix.read" && Hooks.gTargetVersionCode == CnHost.CODE -> Contract("com.dragon.read.component.shortvideo.impl.v2.view.holder.a", "fy4.a", true)
         Hooks.gPkg == "com.phoenix.read.oversea.gp" && Hooks.gTargetVersionCode == 74332L -> Contract("x35.a", "qm4.a", false)
         else -> null
     }
@@ -47,26 +47,26 @@ internal object FullscreenComment {
         installed = false
         val contract = contract() ?: return
         runCatching {
-            val type = Class.forName(HOLDER, false, loader)
+            val type = Class.forName(VIDEO + if (contract.cn) "s1" else "i", false, loader)
             val base = generateSequence(type) { it.superclass }.single { it.name == contract.base }
             val registry = base.getDeclaredField("i").apply {
                 require(!Modifier.isStatic(modifiers) && this.type.name == contract.registry)
                 isAccessible = true
             }
-            val registryBase = Class.forName(if (contract.cn) "ku4.a" else "lk4.a", false, loader)
+            val registryBase = Class.forName(if (contract.cn) "pv4.a" else "lk4.a", false, loader)
             require(registry.type.isAssignableFrom(registryBase))
             val provider = registryBase.getDeclaredField("g").apply { isAccessible = true }
             val video = provider.type.getMethod("getVideoData").apply { require(returnType.name == CommentTargetPolicy.DATA_CLASS) }
             val request = FullscreenCommentRequest.resolve(type, registryBase, provider.type, contract.cn)
-            val lockType = Class.forName("com.dragon.read.component.shortvideo.impl.fullscreen.h", false, loader)
-            val lockCompanion = Class.forName("com.dragon.read.component.shortvideo.impl.fullscreen.h\$a", false, loader)
+            val lockType = Class.forName(VIDEO + if (contract.cn) "u0" else "h", false, loader)
+            val lockCompanion = Class.forName(lockType.name + "\$a", false, loader)
             val lockGetter = lockCompanion.getDeclaredMethod("a").apply {
                 require(Modifier.isStatic(modifiers) && returnType == lockType)
                 isAccessible = true
             }
             lock = lockGetter.invoke(null)
             lockField = lockType.getDeclaredField("a").apply { require(this.type == Boolean::class.javaPrimitiveType); isAccessible = true }
-            val blocked = type.getMethod(if (contract.cn) "y3" else "g3").apply {
+            val blocked = type.getMethod(if (contract.cn) "F3" else "g3").apply {
                 require(returnType == Boolean::class.javaPrimitiveType)
                 isAccessible = true
             }
@@ -75,12 +75,12 @@ internal object FullscreenComment {
             val show = helperType.declaredMethods.single { it.name == "onShowCommentDialog" && it.parameterCount == 3 }
             val vm = Class.forName("com.dragon.community.kmp_video_comment.VideoCommentListViewModel", false, loader)
             val param = vm.getDeclaredField("a").apply {
-                require(this.type.name == if (contract.cn) "dv2.c" else "ro2.c")
+                require(this.type.name == if (contract.cn) "uv2.c" else "ro2.c")
                 isAccessible = true
             }
             val series = param.type.getDeclaredField("a").apply { require(this.type == String::class.java); isAccessible = true }
             val vid = param.type.getDeclaredField("b").apply { require(this.type == String::class.java); isAccessible = true }
-            val autoEditor = vm.getDeclaredMethod(if (contract.cn) "r2" else "G2").apply { require(returnType == Void.TYPE) }
+            val autoEditor = vm.getDeclaredMethod(if (contract.cn) "k2" else "G2").apply { require(returnType == Void.TYPE) }
             for (name in listOf("onBind", "onAppear", "release")) {
                 val method = type.declaredMethods.single { it.name == name &&
                     (if (name == "onBind") it.parameterTypes.contentEquals(arrayOf(Any::class.java, Integer.TYPE)) else it.parameterCount == 0) }

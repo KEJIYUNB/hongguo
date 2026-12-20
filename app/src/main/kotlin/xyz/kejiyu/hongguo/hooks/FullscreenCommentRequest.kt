@@ -134,8 +134,8 @@ internal class FullscreenCommentRequest private constructor(
             val helper = Class.forName(HELPER, false, loader)
             val implementation = Class.forName(IMPLEMENTATION, false, loader)
             val business = field(registry, "a")
-            require(business.type.name == if (cn) "fu4.b" else "hk4.b")
-            val lookup = business.type.getMethod(if (cn) "t" else "p", Class::class.java)
+            require(business.type.name == if (cn) "kv4.b" else "hk4.b")
+            val lookup = business.type.getMethod(if (cn) "w" else "p", Class::class.java)
             val helperOwner = field(implementation, "activity").apply { require(type == Activity::class.java) }
             val helperBiz = field(implementation, "bizContext").apply { require(type == business.type) }
             val showing = helper.getMethod("isCommentDialogShowing").apply { require(returnType == Boolean::class.javaPrimitiveType) }
@@ -151,14 +151,14 @@ internal class FullscreenCommentRequest private constructor(
                 require(type.name == "com.dragon.read.component.shortvideo.ssbiz.rightinteraction.comment.ui.a")
             }
             val activeView = activeButton.type.getMethod("asView").apply { require(View::class.java.isAssignableFrom(returnType)) }
-            val component = Class.forName(if (cn) "x45.e" else "com.dragon.read.component.shortvideo.impl.fullscreen.m", false, loader)
+            val component = Class.forName(if (cn) "j65.e" else "com.dragon.read.component.shortvideo.impl.fullscreen.m", false, loader)
             require(android.widget.FrameLayout::class.java.isAssignableFrom(component))
             val componentBiz = field(component, if (cn) "a" else "d").apply { require(type == business.type) }
             val componentHolder = field(component, "b").apply { require(type.isAssignableFrom(holder)) }
             val componentProvider = field(component, if (cn) "e" else "C").apply { require(type == provider) }
             val componentButton = field(component, if (cn) "d" else "B").apply { require(View::class.java.isAssignableFrom(type)) }
             val video = provider.getMethod("getVideoData").apply { require(returnType.name == CommentTargetPolicy.DATA_CLASS) }
-            val click = if (cn) component.getDeclaredMethod("a", component, View::class.java).apply {
+            val click = if (cn) component.getDeclaredMethod("b", component, View::class.java).apply {
                 require(Modifier.isStatic(modifiers) && returnType == Void.TYPE); isAccessible = true
             } else null
             val listener = if (cn) null else Class.forName("cu4.q2", false, loader).apply {

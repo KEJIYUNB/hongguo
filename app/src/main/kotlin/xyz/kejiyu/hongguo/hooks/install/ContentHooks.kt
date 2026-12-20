@@ -378,7 +378,7 @@ internal fun Hooks.installContentHooks(module: MainHook, classLoader: ClassLoade
                 if (view != null && gMasterOn && (gControlOn || gPlayerOn) &&
                     !(gControlOn && opacityEnabled(OpacityControl.BASIC)) &&
                     !(gPlayerOn && opacityEnabled(OpacityControl.PLAYER)) &&
-                    viewEntryName(view) == (if (gPkg == TargetNames.CN_PACKAGE) "arv" else "bottom_tab_mask") && view.visibility != View.GONE) {
+                    viewEntryName(view) == (if (gPkg == TargetNames.CN_PACKAGE) "arx" else "bottom_tab_mask") && view.visibility != View.GONE) {
                     rememberViewState(view)
                     setModuleVisibility(view, View.GONE)
                     view.requestLayout()

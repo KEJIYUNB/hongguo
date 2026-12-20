@@ -82,7 +82,7 @@ internal fun Hooks.installCommentCountLoading(module: MainHook, loader: ClassLoa
         }.distinct().filter { type -> type.declaredFields.any { it.type.name == api } &&
             type.declaredMethods.any { it.parameterCount == 0 && it.returnType.name == CommentTargetPolicy.DATA_CLASS } }
         val type = types.single()
-        val method = type.declaredMethods.single { it.name == (if (gPkg == TargetNames.OVERSEA_PACKAGE) "o" else "p") &&
+        val method = type.declaredMethods.single { it.name == (if (gPkg == TargetNames.OVERSEA_PACKAGE) "o" else "q") &&
             it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(java.lang.Boolean.TYPE)) }
         val field = type.declaredFields.single { it.type.name == api }.apply { isAccessible = true }
         module.hook(method).setId("commentCountNativeLoad")

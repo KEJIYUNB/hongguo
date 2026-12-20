@@ -214,8 +214,8 @@ object TargetNames {
         kmpAcctService = emptyList(),
         kmpVipModel = "",
         hideIdNames = listOf("book_container"),
-        rightContainerIdNames = listOf("hln"),
-        progressIdNames = listOf("hsp"),
+        rightContainerIdNames = listOf("hmv"),
+        progressIdNames = listOf("htw"),
         doubleTapLikeView = "",
         doubleTapHolderLikeMethod = "",
     )

@@ -187,7 +187,7 @@ internal object HomeChannelControls {
 
     fun refresh() {
         if (applying || Looper.myLooper() != Looper.getMainLooper()) return
-        for (root in roots.keys.toList()) {
+        for (root in roots.keys.toCollection(ArrayList())) {
             val header = homeRoot(root)
             if (root.isAttachedToWindow && Hooks.isInsideCurrentActivityDecor(root) && header != null) {
                 Hooks.syncHomeChannelRoot(header)

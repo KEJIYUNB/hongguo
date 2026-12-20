@@ -5,6 +5,12 @@ import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 
 internal object QueryCandidateContracts {
+    fun speedController(types: List<Class<*>>): Class<*>? = types.distinct().filter { type ->
+        type.declaredFields.any { !Modifier.isStatic(it.modifiers) && it.type.name == DexMethodContracts.SOURCE_CLASS } &&
+            type.declaredMethods.any { DexMethodContracts.matches("speedControllerScopeMethod", it) } &&
+            type.declaredMethods.any { DexMethodContracts.matches("speedControllerCommitMethod", it) }
+    }.singleOrNull()
+
     fun pairAction(type: Class<*>): Method? = type.declaredMethods.filter {
         !Modifier.isStatic(it.modifiers) && !Modifier.isAbstract(it.modifiers) &&
             it.returnType == Void.TYPE && it.parameterTypes.map { p -> p.name } == listOf("kotlin.Pair")

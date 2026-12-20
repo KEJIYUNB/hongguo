@@ -66,7 +66,7 @@ internal fun Hooks.installFeedHooks(module: MainHook, classLoader: ClassLoader, 
         try {
             val maskClassName = gNames.feedTabMaskClass
             val maskMethodName = gNames.feedTabMaskMethod
-            val maskIdName = if (pkg == TargetNames.OVERSEA_PACKAGE) "bottom_tab_mask" else "arv"
+            val maskIdName = if (pkg == TargetNames.OVERSEA_PACKAGE) "bottom_tab_mask" else "arx"
             if (maskClassName.isBlank() || maskMethodName.isBlank()) throw NoSuchMethodException("feedTabMask not resolved")
             val maskController = Class.forName(maskClassName, false, classLoader)
             val bind = maskController.getDeclaredMethod(maskMethodName, View::class.java)

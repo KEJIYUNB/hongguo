@@ -57,7 +57,7 @@ internal fun Hooks.collapseNativeVideoFeedBottomMask(v: View?) {
 
 internal fun Hooks.isWatchBottomReserveView(v: View?): Boolean {
     if (v == null || v.javaClass.name != "android.view.View") return false
-    if (viewEntryName(v) != (if (gPkg == TargetNames.CN_PACKAGE) "arv" else "bottom_tab_mask")) return false
+    if (viewEntryName(v) != (if (gPkg == TargetNames.CN_PACKAGE) "arx" else "bottom_tab_mask")) return false
     val dm = try { v.resources.displayMetrics } catch (_: Throwable) { return false }
     val density = dm.density.coerceAtLeast(0.1f)
     val width = if (v.width > 0) v.width else v.measuredWidth
@@ -100,7 +100,7 @@ internal fun Hooks.collapseWatchBottomReserve(v: View?) {
 internal fun Hooks.findNativeMainBottomFrame(act: Activity?): View? {
     if (act == null || gPkg !in setOf(TargetNames.CN_PACKAGE, TargetNames.OVERSEA_PACKAGE)) return null
     val fieldCandidates = when (gPkg) {
-        TargetNames.CN_PACKAGE -> listOf("P", "I", "H", "G")
+        TargetNames.CN_PACKAGE -> listOf("Q", "P", "I", "H", "G")
         TargetNames.OVERSEA_PACKAGE -> listOf("K", "G", "H")
         else -> emptyList()
     }
@@ -111,7 +111,7 @@ internal fun Hooks.findNativeMainBottomFrame(act: Activity?): View? {
         } catch (_: Throwable) {}
     }
     val idCandidates = when (gPkg) {
-        TargetNames.CN_PACKAGE -> if (isCnPlayerLayout()) listOf("apk") else listOf("ap5", "bottom_bar_layout")
+        TargetNames.CN_PACKAGE -> if (isCnPlayerLayout()) listOf("apm") else listOf("ap7", "bottom_bar_layout")
         TargetNames.OVERSEA_PACKAGE -> listOf("bottom_bar_layout")
         else -> emptyList()
     }
@@ -197,7 +197,7 @@ internal fun Hooks.findFeedViewport(root: View?): View? {
         val idName = viewEntryName(root)
 
         if (root is ViewGroup && (idName == "view_pager_container" || isCnPlayerLayout() &&
-                (idName == CnHost.PAGER || idName == "hd0") && root.javaClass.name.endsWith("ViewPager2Container"))) return root
+                (idName == CnHost.PAGER || idName == "he5") && root.javaClass.name.endsWith("ViewPager2Container"))) return root
     } catch (_: Throwable) {}
     if (root is ViewGroup) {
         for (i in 0 until root.childCount) {

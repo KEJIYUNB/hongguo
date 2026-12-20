@@ -36,16 +36,16 @@ internal object PugcFilter {
             }?.apply { isAccessible = true } ?: error("信息流方法缺失或不唯一: ${owner.simpleName}.${name ?: "*"}(${types.joinToString { it.simpleName }})")
             val list = List::class.java
             val first = method(fragment, null, Integer::class.java, list)
-            val more = method(fragment, if (oversea) "eh" else "Mi", list)
+            val more = method(fragment, if (oversea) "eh" else "Vi", list)
             val refresh = PugcHostContract.refreshMethod(agency)
             val refreshCallback = PugcHostContract.refreshCallback(refresh)
-            val completeRefresh = method(agency, if (oversea) "B3" else "a4", java.lang.Boolean.TYPE)
+            val completeRefresh = method(agency, if (oversea) "B3" else "M4", java.lang.Boolean.TYPE)
             val loadMore = method(fragment, null, String::class.java, String::class.java, String::class.java)
-            val syncRequest = method(agency, if (oversea) "D3" else "c4")
-            val requestInfo = (if (oversea) listOf("T2", "Z2", "V2") else listOf("s3", "y3", "u3")).map { name ->
+            val syncRequest = method(agency, if (oversea) "D3" else "O4")
+            val requestInfo = (if (oversea) listOf("T2", "Z2", "V2") else listOf("V3", "b4", "X3")).map { name ->
                 agency.getDeclaredMethod(name).apply { check(returnType == String::class.java); isAccessible = true }
             }
-            val dataSize = agency.getDeclaredMethod(if (oversea) "Q2" else "p3").apply {
+            val dataSize = agency.getDeclaredMethod(if (oversea) "Q2" else "R3").apply {
                 check(returnType == Integer.TYPE)
                 isAccessible = true
             }

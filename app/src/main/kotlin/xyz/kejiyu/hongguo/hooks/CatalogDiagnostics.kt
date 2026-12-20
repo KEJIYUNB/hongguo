@@ -48,9 +48,8 @@ internal object CatalogDiagnostics {
         runCatching {
             val owner = Class.forName("com.dragon.read.component.shortvideo.impl.bottombar.view.BottomRelateSeriesView", false, loader)
             val cn = Hooks.gPkg == "com.phoenix.read"
-            val parameter = if (cn) "s05.b" else "aq4.b"
-            val name = if (cn) "f" else "d"
-            val bind = owner.declaredMethods.single { it.name == name && !Modifier.isStatic(it.modifiers) &&
+            val parameter = if (cn) "y15.b" else "aq4.b"
+            val bind = owner.declaredMethods.single { it.name == "d" && !Modifier.isStatic(it.modifiers) &&
                 it.returnType == Void.TYPE && it.parameterTypes.map { type -> type.name } == listOf(parameter) }
             module.hook(bind).setId("catalogNativeBindDiagnostic")
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
@@ -66,14 +65,17 @@ internal object CatalogDiagnostics {
         }.onFailure { LogUtil.warn("全集入口绑定诊断未安装: ${it.javaClass.simpleName}") }
         if (Hooks.gPkg != "com.phoenix.read") return
         runCatching {
-            val owner = Class.forName("com.dragon.read.component.shortvideo.impl.inject.view.u0", false, loader)
-            val method = owner.getDeclaredMethod("J0", String::class.java)
+            val owner = Class.forName("com.dragon.read.component.shortvideo.impl.inject.view.w0", false, loader)
+            val method = owner.getDeclaredMethod("W0", String::class.java).apply {
+                require(!Modifier.isStatic(modifiers) && returnType == Void.TYPE)
+            }
             module.hook(method).setId("catalogNativeHideDiagnostic")
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                 .intercept(XposedInterface.Hooker { chain ->
-                    if (count.get() < 120) {
+                    val reason = chain.getArg(0) as? String
+                    if (reason?.startsWith("hide:") == true && count.get() < 120) {
                         count.incrementAndGet()
-                        LogUtil.info("全集入口原生未展示 | reason=${chain.getArg(0)} | ${identity(chain.thisObject)} | player=${Hooks.gPlayerOn} | paused=${Hooks.gVideoPaused}")
+                        LogUtil.info("全集入口原生未展示 | reason=$reason | ${identity(chain.thisObject)} | player=${Hooks.gPlayerOn} | paused=${Hooks.gVideoPaused}")
                     }
                     chain.proceed()
                 })

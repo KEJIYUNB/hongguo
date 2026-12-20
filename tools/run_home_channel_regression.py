@@ -118,6 +118,9 @@ class SlidingTabLayout:ViewGroup(){
     }
 }
 ''',
+    'StartupDestinationFixture.kt': '''package xyz.kejiyu.hongguo.hooks
+internal object StartupDestinationStore {fun ensureChannelVisible() {}}
+''',
     'PauseTop.kt': '''package xyz.kejiyu.hongguo.hooks
 internal object PauseTopInsets {fun nativeTranslationY(view:android.view.View)=view.translationY}
 ''',
@@ -508,12 +511,15 @@ def main():
     cached_rule = next(line.strip() for line in hooks.splitlines() if 'if (gKnownHomeTabViews.containsKey(view)) return' in line)
     with tempfile.TemporaryDirectory(prefix='hongguo-home-channel-regression-') as temp:
         work = Path(temp)
+        (work / 'HostVersion.kt').write_text('package xyz.kejiyu.hongguo.hooks\ninternal object TargetNames {const val CN_PACKAGE="com.phoenix.read"}')
         for name, text in FILES.items():
+            if name == 'Hooks.kt':
+                text = text.replace('internal object Hooks {', 'internal object Hooks {\n    var gPkg=TargetNames.CN_PACKAGE\n    var gTargetVersionCode=75117L')
             text = text.replace('__PRODUCTION_METHODS__', production)
             text = text.replace('__PRODUCTION_SETTERS__', setters).replace('__CACHED_HOME_RULE__', cached_rule)
             (work / name).write_text(text)
         sources = list(work.glob('*.kt')) + [source / name for name in
-            ['HomeChannelControls.kt', 'HomeChannelPolicy.kt', 'PauseRestorePolicy.kt', 'BottomTabControls.kt', 'BottomTabPolicy.kt']]
+            ['CnHost.kt', 'HomeChannelControls.kt', 'HomeChannelPolicy.kt', 'PauseRestorePolicy.kt', 'BottomTabControls.kt', 'BottomTabPolicy.kt']]
         result = subprocess.run(['java', '-cp', compiler, 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
             '-nowarn', '-no-stdlib', '-no-reflect', '-classpath', stdlib, '-d', str(work / 'classes')]
             + list(map(str, sources)), capture_output=True, text=True)

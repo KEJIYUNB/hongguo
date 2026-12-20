@@ -39,6 +39,22 @@ class PanelUiTest {
         return controller.get()
     }
 
+    @Test fun cnResourceAliasesNeverReplaceInternationalLegacyIds() {
+        val previous = Hooks.gPkg
+        try {
+            val view = View(activity())
+            Hooks.gPkg = "com.phoenix.read.oversea.gp"
+            Hooks.topNames[view] = "fnc"
+            assertEquals(RightControlKind.LIKE, Hooks.rightKindByKnownId(view))
+            Hooks.topNames[view] = "fn4"
+            assertNull(Hooks.rightKindByKnownId(view))
+            Hooks.gPkg = "com.phoenix.read"
+            assertEquals(RightControlKind.LIKE, Hooks.rightKindByKnownId(view))
+        } finally {
+            Hooks.gPkg = previous
+        }
+    }
+
     @Test fun sidebar74964RetainsOfflineAndFollowsNativeRefresh() {
         val original=activity()
         val res=original.resources
@@ -92,26 +108,26 @@ class PanelUiTest {
         assertEquals(1,Hooks.panelOpens)
     }
 
-    @Test fun playbackSlots74964NeedTheirOwnParentAndLabel() {
+    @Test fun playbackSlots75117NeedTheirOwnParentAndLabel() {
         val context=activity()
         val stack=LinearLayout(context)
-        Hooks.topNames[stack]="g8m"
-        for ((id,role) in mapOf("ckf" to RightControlKind.COMMENT,"fs3" to RightControlKind.LIKE,"i77" to RightControlKind.SHARE,
-            "fim" to RightControlKind.FAVORITE,"hf6" to RightControlKind.RELATED,"gdp" to RightControlKind.RELATED)) {
+        Hooks.topNames[stack]="g8h"
+        for ((id,role) in mapOf("ckg" to RightControlKind.COMMENT,"frw" to RightControlKind.LIKE,"i8k" to RightControlKind.SHARE,
+            "fid" to RightControlKind.FAVORITE,"hga" to RightControlKind.RELATED,"gdl" to RightControlKind.RELATED)) {
             val view=LinearLayout(context)
             Hooks.topNames[view]=id
             assertNull(Hooks.rightKindByKnownId(view))
-            Hooks.topNames[stack]=when(id){"fim"->"i91"; "hf6","gdp"->"hf7";else->"g8m"}
+            Hooks.topNames[stack]=when(id){"fid"->"i_e"; "hga","gdl"->"hgb";else->"g8h"}
             stack.addView(view)
             assertEquals(role,Hooks.rightKindByKnownId(view))
         }
         val row=LinearLayout(context)
         val label=TextView(context).apply { text="全屏观看" }
-        Hooks.topNames[label]="cz5"
+        Hooks.topNames[label]="cys"
         row.addView(label)
         assertFalse(Hooks.isFullscreenWatchControl(row))
         stack.addView(row)
-        Hooks.topNames[stack]="jtu"
+        Hooks.topNames[stack]="jux"
         assertTrue(Hooks.isFullscreenWatchControl(row))
         label.text="其他"
         assertFalse(Hooks.isFullscreenWatchControl(row))
@@ -782,7 +798,7 @@ class PanelUiTest {
         manager.holder=java.lang.ref.WeakReference(scene.overlay)
         com.dragon.read.component.shortvideo.api.NsShortVideoApi.IMPL.manager=manager
         Hooks.gPkg="com.phoenix.read"
-        Hooks.gTargetVersionCode=74964L
+        Hooks.gTargetVersionCode=75117L
         Hooks.gMasterOn=true
         Hooks.gUiActive=true
         Hooks.gCommentDialogShowing=false
@@ -839,7 +855,7 @@ class PanelUiTest {
         manager.holder=java.lang.ref.WeakReference(scene.overlay)
         com.dragon.read.component.shortvideo.api.NsShortVideoApi.IMPL.manager=manager
         Hooks.gPkg=if(overseas) "com.phoenix.read.oversea.gp" else "com.phoenix.read"
-        Hooks.gTargetVersionCode=if(overseas) 74332L else 74964L
+        Hooks.gTargetVersionCode=if(overseas) 74332L else 75117L
         if(overseas) Hooks.topNames[scene.overlay]="fl_pre_play_container"
         Hooks.gMasterOn=true
         Hooks.gUiActive=true

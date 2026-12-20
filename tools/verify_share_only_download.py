@@ -35,6 +35,10 @@ def verify_source():
     assert 'ShareVideoEntry.install(module, classLoader)' in setup
     assert 'ShareDownloadFlow.open(' in entry and 'ShareDownloadFlow.onActivityResult(' in entry
     assert 'ShareDownloadPlan.episodes(' in flow and flow.count('ShareDownloadPlan.safeTitle(') == 2
+    for token in ('v2.view.adapter.AbsDataAdapter', '"V0"', '"cng"', 'getDeclaredMethod("b")'):
+        assert token in entry, ('missing 75117 share entry mapping', token)
+    for token in ('"n95.f0"', '"cz4.f\\$a"', '"b85.v"'):
+        assert token in flow, ('missing share download data mapping', token)
     for token in ('保存到相册', '保存位置', '当前集', '全集', 'CencVideo.decrypt(',
                   'MediaStore.Video.Media.getContentUri(', 'ACTION_OPEN_DOCUMENT_TREE', 'saveIntoTree('):
         assert token in flow, token

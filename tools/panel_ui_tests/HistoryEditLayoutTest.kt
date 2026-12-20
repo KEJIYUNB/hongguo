@@ -46,7 +46,7 @@ class HistoryEditLayoutTest {
         activity=Robolectric.buildActivity(Activity::class.java).setup().get()
         activity.actionBar?.hide()
         Hooks.gPkg="com.phoenix.read"
-        Hooks.gTargetVersionCode=74964L
+        Hooks.gTargetVersionCode=75117L
         Hooks.gMasterOn=true
         Hooks.gCurrentActivity=activity
         content=FrameLayout(activity)

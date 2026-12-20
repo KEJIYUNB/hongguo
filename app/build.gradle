@@ -11,8 +11,8 @@ android {
         applicationId 'xyz.kejiyu.hongguo'
         minSdk 29
         targetSdk 34
-        versionCode 20261217
-        versionName "1.1.1"
+        versionCode 20261220
+        versionName "1.1.2"
 
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
 
@@ -77,7 +77,7 @@ android {
             excludes += ['**']
         }
         jniLibs {
-            excludes += ['lib/armeabi-v7a/**', 'lib/x86/**', 'lib/x86_64/**']
+            excludes += ['lib/armeabi-v7a/**', 'lib/x86/**']
         }
     }
 }

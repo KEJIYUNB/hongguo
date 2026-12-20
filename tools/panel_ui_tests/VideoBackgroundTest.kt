@@ -34,7 +34,7 @@ class VideoBackgroundTest {
     @Before fun setup() {
         activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         Hooks.gPkg = "com.phoenix.read"
-        Hooks.gTargetVersionCode = 74964L
+        Hooks.gTargetVersionCode = 75117L
         Hooks.gMasterOn = true
         Hooks.gCurrentActivity = activity
         Hooks.gPrefs = activity.getSharedPreferences("solid-test", 0).apply { edit().clear().commit() }

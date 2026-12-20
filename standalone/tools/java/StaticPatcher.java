@@ -16,6 +16,9 @@ import java.util.*;
 public final class StaticPatcher {
     static final String BRIDGE = "Lxyz/kejiyu/hongguo/standalone/StaticBridge;";
     static final String GEN = "Lxyz/kejiyu/hongguo/standalone/generated/Calls;";
+    static final String SIGFORGE = "Lxyz/kejiyu/hongguo/standalone/SignatureForge;";
+    static final String OWN_PREFIX = "Lxyz/kejiyu/hongguo/standalone/";
+    static int sigWrites;
     static final Opcodes OPS = Opcodes.forApi(35);
     static final Set<String> SYSTEM = new HashSet<>(Arrays.asList(
         "Landroid/view/View;->setVisibility(I)V",
@@ -255,6 +258,7 @@ public final class StaticPatcher {
         for (Method method : cls.getMethods()) {
             MethodImplementation body = method.getImplementation();
             if (body == null) { out.add(method); continue; }
+            body = signatureCalls(body);
             body = callsites(body);
             if (method.getName().equals("<init>")) {
                 out.add(method(method, method.getName(), method.getAccessFlags(), constructor(method, body)));
@@ -345,6 +349,81 @@ public final class StaticPatcher {
         System.out.println("module callsite/reflection redirects=" + changes + " generatedHelpers=" + HELPERS.size());
     }
 
+    static ImmutableMethodReference sigRef(String name, String returns) {
+        return ref(SIGFORGE, name, Collections.singletonList(name.equals("signatures") ? "Landroid/content/pm/PackageInfo;" : "Landroid/content/pm/SigningInfo;"), returns);
+    }
+    static boolean sigTarget(Instruction instruction) {
+        if (!(instruction instanceof ReferenceInstruction)) return false;
+        Reference reference = ((ReferenceInstruction) instruction).getReference();
+        Opcode opcode = instruction.getOpcode();
+        if (opcode == Opcode.IGET_OBJECT && reference instanceof FieldReference) {
+            FieldReference field = (FieldReference) reference;
+            return field.getDefiningClass().equals("Landroid/content/pm/PackageInfo;") && field.getName().equals("signatures");
+        }
+        if (!(opcode == Opcode.INVOKE_VIRTUAL || opcode == Opcode.INVOKE_VIRTUAL_RANGE) || !(reference instanceof MethodReference)) return false;
+        MethodReference method = (MethodReference) reference;
+        if (!method.getDefiningClass().equals("Landroid/content/pm/SigningInfo;")) return false;
+        String name = method.getName();
+        return name.equals("getApkContentsSigners") || name.equals("getSigningCertificateHistory") || name.equals("hasMultipleSigners");
+    }
+    static boolean hasSignatureTarget(ClassDef cls) {
+        for (Method method : cls.getMethods()) {
+            MethodImplementation body = method.getImplementation();
+            if (body == null) continue;
+            for (Instruction instruction : body.getInstructions()) if (sigTarget(instruction)) return true;
+        }
+        return false;
+    }
+    static MethodImplementation signatureCalls(MethodImplementation body) {
+        MutableMethodImplementation copy = null;
+        List<Instruction> instructions = new ArrayList<>();
+        for (Instruction instruction : body.getInstructions()) instructions.add(instruction);
+        for (int index = instructions.size() - 1; index >= 0; index--) {
+            Instruction instruction = instructions.get(index);
+            if (!sigTarget(instruction)) continue;
+            Opcode opcode = instruction.getOpcode();
+            Reference reference = ((ReferenceInstruction) instruction).getReference();
+            if (copy == null) copy = new MutableMethodImplementation(body);
+            if (opcode == Opcode.IGET_OBJECT) {
+                TwoRegisterInstruction registers = (TwoRegisterInstruction) instruction;
+                int source = registers.getRegisterB();
+                ImmutableMethodReference call = sigRef("signatures", "[Landroid/content/pm/Signature;");
+                copy.replaceInstruction(index, source < 16
+                        ? new BuilderInstruction35c(Opcode.INVOKE_STATIC, 1, source, 0, 0, 0, 0, call)
+                        : new BuilderInstruction3rc(Opcode.INVOKE_STATIC_RANGE, source, 1, call));
+                copy.addInstruction(index + 1, new BuilderInstruction11x(Opcode.MOVE_RESULT_OBJECT, registers.getRegisterA()));
+                sigWrites++;
+                continue;
+            }
+            MethodReference method = (MethodReference) reference;
+            String name = method.getName();
+            String action = name.equals("getApkContentsSigners") ? "signers"
+                    : name.equals("getSigningCertificateHistory") ? "history" : "multiple";
+            ImmutableMethodReference call = sigRef(action, method.getReturnType());
+            if (opcode == Opcode.INVOKE_VIRTUAL) {
+                FiveRegisterInstruction registers = (FiveRegisterInstruction) instruction;
+                if (registers.getRegisterCount() != 1) continue;
+                int receiver = registers.getRegisterC();
+                copy.replaceInstruction(index, receiver < 16
+                        ? new BuilderInstruction35c(Opcode.INVOKE_STATIC, 1, receiver, 0, 0, 0, 0, call)
+                        : new BuilderInstruction3rc(Opcode.INVOKE_STATIC_RANGE, receiver, 1, call));
+            } else {
+                RegisterRangeInstruction registers = (RegisterRangeInstruction) instruction;
+                copy.replaceInstruction(index, new BuilderInstruction3rc(Opcode.INVOKE_STATIC_RANGE, registers.getStartRegister(), 1, call));
+            }
+            sigWrites++;
+        }
+        return copy == null ? body : copy;
+    }
+    static ClassDef signatureClass(ClassDef cls) {
+        List<Method> methods = new ArrayList<>();
+        for (Method method : cls.getMethods()) {
+            MethodImplementation body = method.getImplementation();
+            methods.add(body == null ? method : method(method, method.getName(), method.getAccessFlags(), signatureCalls(body)));
+        }
+        return new ImmutableClassDef(cls.getType(), cls.getAccessFlags(), cls.getSuperclass(), cls.getInterfaces(), cls.getSourceFile(), cls.getAnnotations(), cls.getFields(), methods);
+    }
+
     public static void main(String[] args) throws Exception {
         if (args[0].equals("--module")) { module(Paths.get(args[1]), Paths.get(args[2])); return; }
         Path apk = Paths.get(args[0]);
@@ -377,6 +456,7 @@ public final class StaticPatcher {
             List<ClassDef> unchanged = new ArrayList<>();
             for (ClassDef cls : container.getEntry(name).getDexFile().getClasses()) {
                 if (descendants.contains(cls.getType())) changed.add(transform(cls));
+                else if (!cls.getType().startsWith(OWN_PREFIX) && hasSignatureTarget(cls)) changed.add(signatureClass(cls));
                 else unchanged.add(cls);
             }
             if (!changed.isEmpty()) {
@@ -389,7 +469,7 @@ public final class StaticPatcher {
         PATCHED.add(new ImmutableClassDef(GEN, AccessFlags.PUBLIC.getValue() | AccessFlags.FINAL.getValue(), "Ljava/lang/Object;", Collections.emptyList(), null, Collections.emptySet(), Collections.emptyList(), HELPERS.values()));
         writeShards(output, PATCHED, names.size() + 2);
         Files.write(output.resolve("hooks.txt"), SUPPORTED, StandardCharsets.UTF_8);
-        System.out.println("wrapped=" + wrapped + " constructors=" + constructors + " systemCalls=" + redirects + " classes=" + descendants.size() + " helpers=" + HELPERS.size());
+        System.out.println("wrapped=" + wrapped + " constructors=" + constructors + " systemCalls=" + redirects + " classes=" + descendants.size() + " helpers=" + HELPERS.size() + " signatures=" + sigWrites);
     }
     static final List<ClassDef> PATCHED = new ArrayList<>();
 }

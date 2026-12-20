@@ -10,7 +10,7 @@ internal fun Hooks.isInsideHomeHeader(view: View?): Boolean {
     var depth = 0
     while (node != null && depth++ < 10) {
         val entryName = viewEntryName(node)
-        if (entryName in setOf("j0t", "j0u")) return true
+        if (entryName in setOf("j2_", "j2a")) return true
         if (gPkg == TargetNames.OVERSEA_PACKAGE && entryName == "top_header_container") return true
         node = node.parent as? View
     }
@@ -75,55 +75,73 @@ internal fun Hooks.isCnProfile(): Boolean = gPkg == TargetNames.CN_PACKAGE
 internal fun Hooks.isCnPlayerLayout(): Boolean = isCnProfile()
 
 internal fun Hooks.isCnHomeHeightRequest(): Boolean = isCnPlayerLayout() && Thread.currentThread().stackTrace.any {
-    it.className == "com.dragon.read.component.biz.impl.bookmall.fc" && it.methodName == "sb"
+    it.className == "com.dragon.read.component.biz.impl.bookmall.zc" && it.methodName == "Bb"
 }
 
 private fun Hooks.isCnFeedHeaderChild(view: View?, id: String): Boolean {
     if (!isCnPlayerLayout() || view == null) return false
     val parent = view.parent as? ViewGroup ?: return false
-    val known = viewEntryName(view) == id && viewEntryName(parent) == "j9i" && viewEntryName(parent.parent as? View) == CnHost.HEADER
-    if (known) return true
     if (parent.childCount !in 2..8 || parent.javaClass.name != "androidx.constraintlayout.widget.ConstraintLayout" ||
         parent.parent !is FrameLayout) return false
     val expected = when (id) {
-        "i51" -> "com.dragon.read.widget.tab.SlidingTabLayout"
-        "ewa" -> view.javaClass.name.takeIf { it.endsWith(".ScaleImageView") } ?: return false
-        "hz6" -> if (view is FrameLayout) FrameLayout::class.java.name else return false
+        "i6a" -> "com.dragon.read.widget.tab.SlidingTabLayout"
+        "ew1" -> "com.dragon.read.base.basescale.ScaleImageView"
+        "i0d" -> FrameLayout::class.java.name
         else -> return false
     }
     if (view.javaClass.name != expected) return false
-    var tabs = 0
-    var matching = 0
-    for (index in 0 until parent.childCount) {
-        val type = parent.getChildAt(index).javaClass.name
-        if (type == "com.dragon.read.widget.tab.SlidingTabLayout") tabs++
-        if (type == expected) matching++
+    val tabs = (0 until parent.childCount).map { parent.getChildAt(it) }
+        .count { it.javaClass.name == "com.dragon.read.widget.tab.SlidingTabLayout" }
+    if (tabs != 1) return false
+    val header = parent.parent as View
+    val outer = header.parent as? ViewGroup ?: return false
+    if ((0 until outer.childCount).none { outer.getChildAt(it).javaClass.name.endsWith(".CustomScrollViewPager") }) return false
+    if (viewEntryName(view) == id && viewEntryName(parent) == "ja1" && viewEntryName(header) == CnHost.HEADER) return true
+    fun candidate(node: View): Boolean {
+        if (node.javaClass.name != expected) return false
+        if (id != "i0d") return true
+        val frame = node as? FrameLayout ?: return false
+        return (0 until frame.childCount).any {
+            frame.getChildAt(it).javaClass.name == "com.dragon.read.base.basescale.ScaleLayout"
+        } && (0 until frame.childCount).any { index ->
+            val icon = frame.getChildAt(index) as? FrameLayout ?: return@any false
+            (0 until icon.childCount).any { icon.getChildAt(it).javaClass.name == "com.facebook.drawee.view.SimpleDraweeView" }
+        }
     }
-    return tabs == 1 && matching == 1 && (parent.parent as View).parent.let { outer ->
-        outer is ViewGroup && (0 until outer.childCount).any { outer.getChildAt(it).javaClass.name.endsWith(".CustomScrollViewPager") }
-    }
+    return candidate(view) && (0 until parent.childCount).count { candidate(parent.getChildAt(it)) } == 1
+}
+
+private fun Hooks.isCnHomeSearchBar(view: View?): Boolean {
+    if (!isCnPlayerLayout() || view !is ViewGroup || view.javaClass.name != "androidx.appcompat.widget.StretchLeftLayout") return false
+    val header = view.parent as? FrameLayout ?: return false
+    val outer = header.parent as? ViewGroup ?: return false
+    return containsViewClass(view, "com.dragon.read.component.biz.impl.bookmall.search.SearchWordDisplayView", 2) &&
+        (0 until header.childCount).any { child ->
+            val actions = header.getChildAt(child) as? ViewGroup ?: return@any false
+            (0 until actions.childCount).any { actions.getChildAt(it).javaClass.name == "com.dragon.read.widget.tab.SlidingTabLayout" }
+        } && (0 until outer.childCount).any { outer.getChildAt(it).javaClass.name.endsWith(".CustomScrollViewPager") }
 }
 
 internal fun Hooks.isHomeTopTab(view: View?): Boolean {
     if (view == null) return false
     if (isCnProfile()) {
-        return (viewEntryName(view) == "hyd" && isInsideHomeHeader(view)) ||
-            (isCnFeedHeaderChild(view, "i51") && view.javaClass.name.endsWith(".SlidingTabLayout"))
+        return (viewEntryName(view) == "hzl" && isInsideHomeHeader(view)) ||
+            (isCnFeedHeaderChild(view, "i6a") && view.javaClass.name.endsWith(".SlidingTabLayout"))
     }
     return isOverseaHomeTopTab(view)
 }
 
 internal fun Hooks.isHomeMenuButton(view: View?): Boolean {
     if (isOversea74332()) return isOverseaHeaderAction(view, "iv_drawer")
-    return (isCnProfile() && viewEntryName(view) == "eqp" && isInsideHomeHeader(view)) ||
-        isCnFeedHeaderChild(view, "ewa")
+    return (isCnProfile() && viewEntryName(view) == "eqi" && isInsideHomeHeader(view)) ||
+        isCnFeedHeaderChild(view, "ew1")
 }
 
 internal fun Hooks.isHomeSearchButton(view: View?): Boolean {
     if (isCnProfile()) {
         val idName = viewEntryName(view)
-        return ((idName == "hs9" || idName == "ho5") && isInsideHomeHeader(view)) ||
-            isCnFeedHeaderChild(view, "hz6")
+        return ((idName == "htf" || idName == "hpb") && isInsideHomeHeader(view)) ||
+            isCnFeedHeaderChild(view, "i0d") || isCnHomeSearchBar(view)
     }
     return isOverseaHomeSearchButton(view)
 }
@@ -141,7 +159,7 @@ internal fun Hooks.isVideoInfoBlock(view: View?): Boolean {
         }
     }
     if (!isCnProfile() || view == null) return false
-    if (view is FrameLayout && viewEntryName(view) == "acs" && viewEntryName(view.parent as? View) == CnHost.CONTROLS &&
+    if (view is FrameLayout && viewEntryName(view) == "acu" && viewEntryName(view.parent as? View) == CnHost.CONTROLS &&
         !containsViewClass(view, gNames.danmakuEntranceClass, 6)) return true
     val parent = view.parent as? ViewGroup ?: return false
     if (isCnInfoRow(parent)) return !containsViewClass(view, gNames.danmakuEntranceClass, 2)
@@ -230,6 +248,7 @@ internal fun Hooks.initializeHomeChannelSelection(channels: List<HomeChannel>) {
     } else HomeChannelPolicy.decode(prefs.getString(HOME_CHANNEL_KEYS_PREF, "").orEmpty())
     prefs.edit().putString(HOME_CHANNEL_BLOCKED_PREF, HomeChannelPolicy.encode(gHiddenHomeChannels)).apply()
     gHomeChannelSelectionReady = true
+    if (gMasterOn) StartupDestinationStore.ensureChannelVisible()
 }
 
 internal fun Hooks.syncHomeChannelRoot(view: View) {

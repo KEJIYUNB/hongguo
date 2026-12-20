@@ -8,7 +8,7 @@ import android.widget.FrameLayout
 import android.widget.Switch
 import com.dragon.read.component.shortvideo.data.saas.video.SaasVideoData
 import com.dragon.read.component.shortvideo.impl.fullscreen.ShortSeriesLandActivity
-import com.dragon.read.component.shortvideo.impl.fullscreen.i
+import com.dragon.read.component.shortvideo.impl.fullscreen.s1 as i
 import io.github.libxposed.api.XposedInterface
 import java.time.Duration
 import org.junit.After
@@ -32,15 +32,15 @@ class FullscreenCommentTest {
     private lateinit var module: MainHook
     private lateinit var page: FrameLayout
     private lateinit var holder: i
-    private lateinit var nativeButton: x45.e
+    private lateinit var nativeButton: j65.e
     private lateinit var pager: androidx.recyclerview.widget.RecyclerView
 
     @Before fun setup() {
         controller = Robolectric.buildActivity(ShortSeriesLandActivity::class.java).setup().visible()
         activity = controller.get()
         Hooks.gPkg = "com.phoenix.read"
-        Hooks.gTargetVersionCode = 74964L
-        com.dragon.read.component.shortvideo.impl.fullscreen.h.state.a = false
+        Hooks.gTargetVersionCode = 75117L
+        com.dragon.read.component.shortvideo.impl.fullscreen.u0.state.a = false
         Hooks.gMasterOn = true
         Hooks.gDoubleTapCommentOn = true
         Hooks.gDoubleTapFullscreenOn = true
@@ -64,8 +64,8 @@ class FullscreenCommentTest {
         holder = i(page)
         holder.renderer.layout(0, 0, 1000, 600)
         holder.k = SaasVideoData("series", "current", "")
-        (holder.i as ku4.a).g = object : jz4.d { override fun getVideoData() = holder.k }
-        nativeButton = x45.e(activity, (holder.i as ku4.a).a, holder, (holder.i as ku4.a).g)
+        (holder.i as pv4.a).g = object : o05.d { override fun getVideoData() = holder.k }
+        nativeButton = j65.e(activity, (holder.i as pv4.a).a, holder, (holder.i as pv4.a).g)
         page.addView(nativeButton, FrameLayout.LayoutParams(60, 60))
         nativeButton.layout(0, 0, 60, 60)
         nativeButton.d.layout(0, 0, 60, 60)
@@ -106,7 +106,7 @@ class FullscreenCommentTest {
     }
 
     private fun helper(): com.dragon.read.component.shortvideo.impl.rightview.comment.CommentDialogHelper =
-        (holder.i as ku4.a).a.helper as com.dragon.read.component.shortvideo.impl.rightview.comment.CommentDialogHelper
+        (holder.i as pv4.a).a.helper as com.dragon.read.component.shortvideo.impl.rightview.comment.CommentDialogHelper
 
     @Test fun oldBroadcastOnlyRouteReturnsNormallyButDoesNotShowComments() {
         holder.G(android.os.Bundle(), "show_comment_dialog")
@@ -132,7 +132,7 @@ class FullscreenCommentTest {
         assertFalse(FullscreenComment.open())
         assertEquals(0, holder.calls)
         other.finish()
-        (holder.i as ku4.a).a.helper = null
+        (holder.i as pv4.a).a.helper = null
         assertFalse(FullscreenComment.open())
     }
 
@@ -176,7 +176,7 @@ class FullscreenCommentTest {
     }
 
     @Test fun staleProviderAndMissingRegistryAreRejected() {
-        (holder.i as ku4.a).g = object : jz4.d { override fun getVideoData() = SaasVideoData("series", "old", "") }
+        (holder.i as pv4.a).g = object : o05.d { override fun getVideoData() = SaasVideoData("series", "old", "") }
         assertFalse(FullscreenComment.open())
         holder.i = null
         assertFalse(FullscreenComment.open())
@@ -305,11 +305,11 @@ class FullscreenCommentTest {
     }
 
     @Test fun screenLockAndNativeBlockingLayerPreserveOriginalGesture() {
-        com.dragon.read.component.shortvideo.impl.fullscreen.h.state.a = true
+        com.dragon.read.component.shortvideo.impl.fullscreen.u0.state.a = true
         assertTrue(FullscreenComment.nativeGestureBlocked())
         assertNull(FullscreenComment.snapshot())
         assertFalse(FullscreenComment.open())
-        com.dragon.read.component.shortvideo.impl.fullscreen.h.state.a = false
+        com.dragon.read.component.shortvideo.impl.fullscreen.u0.state.a = false
         holder.blocked = true
         assertTrue(FullscreenComment.nativeGestureBlocked())
         assertNull(FullscreenComment.snapshot())
@@ -326,7 +326,7 @@ class FullscreenCommentTest {
         assertFalse(FullscreenComment.open())
         pager.addView(page, FrameLayout.LayoutParams(-1, -1))
         page.layout(0, 0, 1000, 600)
-        holder.i = object : ax4.a {}
+        holder.i = object : fy4.a {}
         assertFalse(FullscreenComment.open())
         assertEquals(0, holder.calls)
     }
@@ -351,7 +351,7 @@ class FullscreenCommentTest {
         touch(gesture, 0, now + 1100, now + 1100)
         touch(gesture, 1, now + 1100, now + 1120)
         assertEquals(0, holder.calls)
-        com.dragon.read.component.shortvideo.impl.fullscreen.h.state.a = true
+        com.dragon.read.component.shortvideo.impl.fullscreen.u0.state.a = true
         touch(gesture, 0, now + 2000, now + 2000)
         touch(gesture, 1, now + 2000, now + 2020)
         touch(gesture, 0, now + 2100, now + 2100)
@@ -360,7 +360,7 @@ class FullscreenCommentTest {
     }
 
     @Test fun helperBoundToAnotherBusinessContextIsRejected() {
-        helper().bizContext = fu4.b(activity)
+        helper().bizContext = kv4.b(activity)
         assertFalse(FullscreenComment.open())
         assertEquals(0, holder.calls)
     }
@@ -376,7 +376,7 @@ class FullscreenCommentTest {
     }
 
     @Test fun unrelatedHelperImplementationCannotUseConcreteNativeFields() {
-        (holder.i as ku4.a).a.helper = object : com.dragon.read.component.shortvideo.impl.rightview.comment.ICommentDialogHelperApi {
+        (holder.i as pv4.a).a.helper = object : com.dragon.read.component.shortvideo.impl.rightview.comment.ICommentDialogHelperApi {
             override fun isCommentDialogShowing() = false
         }
         assertFalse(FullscreenComment.open())
@@ -425,7 +425,7 @@ class FullscreenCommentTest {
         page.removeView(nativeButton)
         assertFalse(FullscreenComment.open())
         page.addView(nativeButton)
-        val other = x45.e(activity, (holder.i as ku4.a).a, holder, (holder.i as ku4.a).g)
+        val other = j65.e(activity, (holder.i as pv4.a).a, holder, (holder.i as pv4.a).g)
         page.addView(other)
         assertTrue(FullscreenComment.open())
         assertEquals(1, holder.calls)
@@ -434,9 +434,9 @@ class FullscreenCommentTest {
     }
 
     @Test fun staleNativeButtonOwnerProviderOrDisabledButtonCannotOpenComments() {
-        nativeButton.e = object:jz4.d {override fun getVideoData()=holder.k}
+        nativeButton.e = object:o05.d {override fun getVideoData()=holder.k}
         assertFalse(FullscreenComment.open())
-        nativeButton.e = (holder.i as ku4.a).g
+        nativeButton.e = (holder.i as pv4.a).g
         nativeButton.d.isEnabled = false
         assertFalse(FullscreenComment.open())
         assertEquals(0, holder.calls)
@@ -497,11 +497,11 @@ class FullscreenCommentTest {
         page.addView(controls, FrameLayout.LayoutParams(120, 80))
         controls.layout(0, 0, 120, 80)
         val active = com.dragon.read.component.shortvideo.impl.rightview.ShortSeriesRightView(
-            controls, holder, (holder.i as ku4.a).a, (holder.i as ku4.a).g, holder.k)
+            controls, holder, (holder.i as pv4.a).a, (holder.i as pv4.a).g, holder.k)
         val button = (active.n as com.dragon.read.component.shortvideo.impl.rightview.ShortSeriesRightView.CommentHandle).view
         controls.addView(button, FrameLayout.LayoutParams(60, 60))
         button.layout(0, 0, 60, 60)
-        button.action = { x45.e.a(nativeButton, nativeButton.d) }
+        button.action = { j65.e.b(nativeButton, nativeButton.d) }
         helper().curRightView = active
         return active
     }
@@ -529,10 +529,10 @@ class FullscreenCommentTest {
         active.r = SaasVideoData("series", "stale-control", "")
         assertFalse(FullscreenComment.open())
         active.r = holder.k
-        active.w = object : jz4.d { override fun getVideoData() = holder.k }
+        active.w = object : o05.d { override fun getVideoData() = holder.k }
         assertFalse(FullscreenComment.open())
-        active.w = (holder.i as ku4.a).g
-        active.f = fu4.b(activity)
+        active.w = (holder.i as pv4.a).g
+        active.f = kv4.b(activity)
         assertFalse(FullscreenComment.open())
         assertEquals(0, helper().calls)
     }
@@ -551,7 +551,7 @@ class FullscreenCommentTest {
         assertTrue(FullscreenComment.open())
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
         val unrelated = com.dragon.community.kmp_video_comment.VideoCommentListViewModel(
-            dv2.c(holder.k.seriesId, holder.k.vid), helper().nativeDispatcher)
+            uv2.c(holder.k.seriesId, holder.k.vid), helper().nativeDispatcher)
         unrelated.autoEmpty()
         assertEquals(1, unrelated.editorCalls)
         assertEquals(0, helper().viewModel!!.editorCalls)
@@ -564,7 +564,7 @@ class FullscreenCommentTest {
         helper().commentDialog!!.dismiss()
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
         Hooks.gCommentDialogShowing = false
-        x45.e.a(nativeButton, nativeButton.d)
+        j65.e.b(nativeButton, nativeButton.d)
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
         assertEquals(1, helper().viewModel!!.editorCalls)
     }
@@ -573,7 +573,7 @@ class FullscreenCommentTest {
         val active = selectModern()
         for (enabled in listOf(false, true)) {
             Hooks.gDoubleTapFullscreenOn = enabled
-            x45.e.a(nativeButton, nativeButton.d)
+            j65.e.b(nativeButton, nativeButton.d)
             Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
             assertSame(active, helper().curRightView)
             assertEquals(listOf("native-comment-1", "native-comment-2"), helper().listedComments)

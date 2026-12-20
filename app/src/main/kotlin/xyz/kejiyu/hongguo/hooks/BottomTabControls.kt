@@ -44,6 +44,26 @@ internal object BottomTabControls {
         owner.javaClass.getMethod(name).apply { isAccessible = true }.invoke(owner)
     }.getOrNull()
 
+    private fun composeTitle(bar: ViewGroup, button: Any): String? {
+        if (Hooks.gPkg != TargetNames.CN_PACKAGE || Hooks.gTargetVersionCode != CnHost.CODE ||
+            value(bar, "getMainTabKmpUiEnabled") != true) return null
+        val renderer = value(button, "B")?.takeIf { it.javaClass.name == "z08.a0" } ?: return null
+        val state = value(renderer, "f")?.takeIf {
+            it.javaClass.name == "com.dragon.read.kmp.mainbar.z0"
+        } ?: return null
+        return runCatching {
+            state.javaClass.getField("a").apply { isAccessible = true }.get(state) as? String
+        }.getOrNull()
+    }
+
+    internal fun buttonTitle(bar: ViewGroup, button: Any, methods: List<java.lang.reflect.Method>): String {
+        val getter = methods.singleOrNull { TextView::class.java.isAssignableFrom(it.returnType) }
+        val text = getter?.let {
+            runCatching { it.isAccessible = true; (it.invoke(button) as? TextView)?.text?.toString() }.getOrNull()
+        }
+        return text?.trim()?.takeIf(String::isNotEmpty) ?: composeTitle(bar, button)?.trim().orEmpty()
+    }
+
     private fun unavailable(bar: ViewGroup, reason: String): Snapshot? {
         roots[bar]?.let { root ->
             if (root.issue != reason) {
@@ -82,10 +102,7 @@ internal object BottomTabControls {
             val type = methods.singleOrNull { it.returnType.name == TYPE_CLASS && it.returnType.isEnum }?.let {
                 runCatching { it.isAccessible = true; it.invoke(button) as? Enum<*> }.getOrNull()
             }
-            val text = methods.singleOrNull { TextView::class.java.isAssignableFrom(it.returnType) }?.let {
-                runCatching { it.isAccessible = true; (it.invoke(button) as? TextView)?.text?.toString() }.getOrNull()
-            }
-            val title = text?.trim().orEmpty()
+            val title = buttonTitle(bar, button, methods)
             if (title.isEmpty()) return unavailable(bar, "title_unbound")
             views.add(view)
             names.add(title)
@@ -180,7 +197,7 @@ internal object BottomTabControls {
 
     fun refresh() {
         if (applying || Looper.myLooper() != Looper.getMainLooper()) return
-        for (bar in roots.keys.toList()) {
+        for (bar in roots.keys.toCollection(ArrayList())) {
             if (bar.isAttachedToWindow && Hooks.isInsideCurrentActivityDecor(bar)) apply(bar) else release(bar)
         }
     }

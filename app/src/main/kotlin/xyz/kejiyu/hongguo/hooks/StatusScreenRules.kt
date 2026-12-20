@@ -102,7 +102,10 @@ internal object StatusScreenRules {
             val children = value(manager, "getFragments") as? List<*> ?: return
             for (child in children.filterNotNull()) visit(child, depth + 1)
         }
-        val selected = if (name == MAIN) value(activity, if (Hooks.gPkg == "com.phoenix.read") "J1" else "G1") else null
+        val selected = if (name == MAIN) runCatching {
+            activity.javaClass.methods.single { it.name == (if (Hooks.gPkg == "com.phoenix.read") "S1" else "G1") &&
+                it.parameterCount == 0 && it.returnType.name == "com.dragon.read.base.AbsFragment" }.invoke(activity)
+        }.getOrNull() else null
         if (selected != null) visit(selected, 0) else {
             val manager = value(activity, "getSupportFragmentManager")
             val fragments = manager?.let { value(it, "getFragments") as? List<*> }.orEmpty()
