@@ -42,6 +42,8 @@ object Hooks {
     internal var gFullscreenWatchHideOn = false
     internal var gAutoFullscreenOn = false
     @Volatile internal var gAutoPlayOff = false
+    @Volatile internal var gRelatedSearchHideOn = false
+    internal const val RELATED_SEARCH_HIDE_PREF = "hide_related_search"
     internal var gPlayerOn = false
     internal var gAdOn = true
     internal var gCommentPromotionOn = false
@@ -321,6 +323,7 @@ object Hooks {
     internal var gCurrentActivity: Activity? = null
 
     internal val gTargetIdSet = mutableSetOf<Int>()
+    internal val gAlwaysHideIdSet = mutableSetOf<Int>()
     internal val gRightContainerIdSet = mutableSetOf<Int>()
     internal val gProgressIdSet = mutableSetOf<Int>()
     internal val gPauseRestoreIdSet = mutableSetOf<Int>()
@@ -398,6 +401,7 @@ object Hooks {
             gFullscreenWatchHideOn = gPrefs!!.getBoolean(FULLSCREEN_WATCH_PREF, false)
             gAutoFullscreenOn = gPrefs!!.getBoolean(AUTO_FULLSCREEN_PREF, false)
             gAutoPlayOff = gPrefs!!.getBoolean(AUTO_PLAY_OFF_PREF, false)
+            gRelatedSearchHideOn = gPrefs!!.getBoolean(RELATED_SEARCH_HIDE_PREF, false)
             StartupHistory.enabled = gPrefs!!.getBoolean(StartupHistory.PREF, false)
             CloudControlUnlock.enabled = gPrefs!!.getBoolean(CloudControlUnlock.PREF, false)
             LogUtil.info("prefs dump | master=$gMasterOn control=$gControlOn tabs=$gHomeTabsOn menu=$gHomeMenuOn search=$gHomeSearchOn videoInfo=$gVideoInfoOn status=$gStatusOn player=$gPlayerOn ad=$gAdOn refresh=$gRefreshOff topZone=$gTopZoneOn blockPugc=$gBlockPugcOn autoPlayOff=$gAutoPlayOff blockAppUpdate=$gBlockAppUpdate")

@@ -101,6 +101,7 @@ internal fun Hooks.installBusinessSetup(module: MainHook, classLoader: ClassLoad
     LogUtil.info("── installBusinessHooks ── pkg=$pkg")
     gUiResourcesReady = false
     gTargetIdSet.clear()
+    gAlwaysHideIdSet.clear()
     gRightContainerIdSet.clear()
     gProgressIdSet.clear()
     gPauseRestoreIdSet.clear()
@@ -136,6 +137,6 @@ internal fun Hooks.installBusinessSetup(module: MainHook, classLoader: ClassLoad
     gNames.pauseRestoreIds.forEach { gPauseRestoreIdSet.add(it) }
     gNames.staticPlayerToolbarIds.forEach { gPlayerToolbarIdSet.add(it) }
     LogUtil.info("目标兼容配置=${gNames.profileId} | detectedVersion=${gTargetVersionName}(${gTargetVersionCode}) | shortHolder=${gNames.shortHolder} | holderBaseS1=${gNames.holderBaseS1} | toolbarBase=${gNames.toolbarBase} | kmpVipModel=${gNames.kmpVipModel}")
-    LogUtil.info("资源兼容：hideIds=${gTargetIdSet.joinToString { "0x%08X".format(it) }} | rightIds=${gRightContainerIdSet.joinToString { "0x%08X".format(it) }} | progressIds=${gProgressIdSet.joinToString { "0x%08X".format(it) }} | pauseIds=${gPauseRestoreIdSet.joinToString { "0x%08X".format(it) }}")
+    LogUtil.info("资源兼容：hideIds=${gTargetIdSet.joinToString { "0x%08X".format(it) }} | alwaysIds=${gAlwaysHideIdSet.joinToString { "0x%08X".format(it) }} | rightIds=${gRightContainerIdSet.joinToString { "0x%08X".format(it) }} | progressIds=${gProgressIdSet.joinToString { "0x%08X".format(it) }} | pauseIds=${gPauseRestoreIdSet.joinToString { "0x%08X".format(it) }}")
 
 }

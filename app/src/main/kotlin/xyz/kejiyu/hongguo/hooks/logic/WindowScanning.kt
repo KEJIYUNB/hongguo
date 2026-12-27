@@ -170,6 +170,7 @@ internal fun Hooks.performFullUiRefresh() {
         for (root in allRoots) {
             if (gMasterOn && gControlOn && !(pauseRestoreActive())) scanTreeQuick(root)
             else scanTreeRestore(root)
+            if (gMasterOn) scanTreeAlwaysHide(root)
 
             if (gMasterOn && (gHomeTabsOn || gHomeChannelsIndividual || gHomeMenuOn || gHomeSearchOn || gVideoInfoOn || gDanmakuOn || gFullscreenWatchHideOn) &&
                 !(pauseRestoreActive())) {

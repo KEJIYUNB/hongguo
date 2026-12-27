@@ -14,6 +14,7 @@ internal object PanelSearchIndex {
         "隐藏画质切换提示" to "清晰度提示 画质弹窗 画质提醒 切换中 toast huazhi hz quality",
         "视频留白纯色背景" to "黑边 白边 填充 上下黑条 背景色 背景颜色 调色 取色器 黑色背景 边框 beijing bj background",
         "隐藏基础控件" to "净屏 清屏 纯净模式 沉浸式 去控件 遮挡 qingping clean",
+        "隐藏相关搜索" to "相关搜索 播放页相关搜索 相关推荐 搜索行 相关搜索行 推荐搜索 book_container related search",
         "隐藏作品介绍" to "视频信息 作品信息 视频标题 文案 剧名 简介 描述 热评 标签 标题 介绍 wenan jianjie caption",
         "隐藏全屏观看入口" to "全屏按钮 横屏按钮 全屏图标 全屏入口 quanping qp fullscreen",
         "选集相关功能" to "选集栏 剧集列表 看全集 全集 集数 换集 下一集 操作栏 追剧栏 xuanji xj episodes",
