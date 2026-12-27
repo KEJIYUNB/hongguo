@@ -31,6 +31,7 @@ internal object PanelSearchIndex {
         "隐藏底部 Tab 栏" to "底栏 底部栏 底部导航 导航栏 底部菜单 底部按钮 单独隐藏 底部标签 底部入口 逐项屏蔽 dibu tab bottom",
         "隐藏首页左侧菜单" to "左侧边栏 左边栏 左侧栏 侧边栏 左抽屉 三横 三条杠 汉堡菜单 常用功能 caidan menu drawer",
         "隐藏首页搜索" to "搜索框 放大镜 搜索按钮 搜索栏 sousuo ss search",
+        "隐藏「大家都在搜」" to "大家都在搜 搜索推荐 评论搜索 评论区搜索 推荐搜索 相关搜索 搜索行 dajiadouzai comment search",
         "双击打开评论区" to "双击手势 双击评论 双击看评论 双击屏幕 点两下 连点两下 全屏双击 横屏评论 全屏评论 横屏双击 全屏时也可双击打开评论区 shuangji sj pinglun pl doubletap comment",
         "隐藏弹幕按钮" to "弹屏 飘屏 发弹幕 弹幕入口 danmu dm danmaku",
         "解除弹幕输入字数限制" to "弹幕字数 输入长度 发长弹幕 30字 danmu dm danmaku",
@@ -68,7 +69,7 @@ internal object PanelSearchIndex {
         "重新查询适配" to "自动查询 重新适配 重新扫描 适配表 重新检测 重查 重新匹配 缓存失效 功能失效 重启红果 dex dexkit chaxun shipei rescan"
     )
     private val related = listOf(
-        setOf("隐藏评论", "双击打开评论区", "屏蔽评论区活动广告"),
+        setOf("隐藏评论", "双击打开评论区", "隐藏「大家都在搜」", "屏蔽评论区活动广告"),
         setOf("默认最高画质", "隐藏画质切换提示"),
         setOf("定时关闭软件", "无触控自动关闭软件"),
         setOf("横屏自动全屏", "隐藏全屏观看入口", "双击打开评论区"),
