@@ -36,6 +36,7 @@ internal fun Hooks.installBusinessHooksInternal(module: MainHook, classLoader: C
     installPugcFilterHook(module, classLoader)
     installAutoFullscreenHooks(module, classLoader)
     installPlaybackHooks(module, classLoader, pkg)
+    installWatchTimeHooks(module, classLoader)
     PreplayOverlayRecovery.install(module, classLoader, gNames.shortPlayerClass)
     installContentHooks(module, classLoader, pkg)
     installCnSeriesBottomReserveHooks(module)
