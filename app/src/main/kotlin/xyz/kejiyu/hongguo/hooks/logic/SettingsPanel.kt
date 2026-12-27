@@ -136,6 +136,7 @@ internal fun Hooks.showPanel(ctx: Context?) {
             StartupPlaybackBlock.arm()
         }, AUTO_PLAY_OFF_PREF, onRowAction = { StartupPlaybackEditor.show(act, p) })
         addSwitch("横屏自动全屏", "独立于系统自动旋转：横放进入原生全屏，竖起退出；仅支持可横屏视频", { gAutoFullscreenOn }, { gAutoFullscreenOn = it }, AUTO_FULLSCREEN_PREF)
+        addSwitch("横屏记时", "把横屏播放的真实时长补进宿主观看计时；竖屏由客户端自行计时，不重复计算", { gLandscapeWatchOn }, { gLandscapeWatchOn = it }, LANDSCAPE_WATCH_PREF)
         lateinit var defaultSpeedRow: LinearLayout
         lateinit var defaultSpeedSwitch: Switch
         val defaultSpeedPair = addSwitch(
