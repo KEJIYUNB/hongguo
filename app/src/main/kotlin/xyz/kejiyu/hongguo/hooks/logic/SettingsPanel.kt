@@ -136,6 +136,32 @@ internal fun Hooks.showPanel(ctx: Context?) {
             StartupPlaybackBlock.arm()
         }, AUTO_PLAY_OFF_PREF, onRowAction = { StartupPlaybackEditor.show(act, p) })
         addSwitch("横屏自动全屏", "独立于系统自动旋转：横放进入原生全屏，竖起退出；仅支持可横屏视频", { gAutoFullscreenOn }, { gAutoFullscreenOn = it }, AUTO_FULLSCREEN_PREF)
+        lateinit var watchFactorRow: LinearLayout
+        lateinit var watchFactorSwitch: Switch
+        fun refreshWatchFactorRow() {
+            try {
+                val labels = watchFactorRow.getChildAt(0) as? ViewGroup
+                (labels?.getChildAt(1) as? TextView)?.text = watchFactorSummary()
+                val active = currentWatchStatFactor() > WatchStatBoost.MIN_FACTOR
+                if (watchFactorSwitch.isChecked != active) watchFactorSwitch.isChecked = active
+            } catch (_: Throwable) {}
+        }
+        val watchFactorPair = addSwitch(
+            "观看时长倍率",
+            watchFactorSummary(),
+            { currentWatchStatFactor() > WatchStatBoost.MIN_FACTOR },
+            { enabled ->
+                if (!enabled) saveWatchFactor(WatchStatBoost.MIN_FACTOR)
+                else if (currentWatchStatFactor() <= WatchStatBoost.MIN_FACTOR) saveWatchFactor(2f)
+                refreshWatchFactorRow()
+            },
+            "",
+            onRowAction = {
+                showWatchFactorEditor(act, p) { _ -> refreshWatchFactorRow() }
+            },
+        )
+        watchFactorRow = watchFactorPair.first
+        watchFactorSwitch = watchFactorPair.second
         lateinit var defaultSpeedRow: LinearLayout
         lateinit var defaultSpeedSwitch: Switch
         val defaultSpeedPair = addSwitch(
