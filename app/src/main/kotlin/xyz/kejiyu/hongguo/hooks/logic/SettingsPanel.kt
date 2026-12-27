@@ -266,6 +266,10 @@ internal fun Hooks.showPanel(ctx: Context?) {
         addHideSwitch("隐藏首页搜索", "隐藏首页右上角搜索入口和搜索栏", { gHomeSearchOn }, { gHomeSearchOn = it }, HOME_SEARCH_PREF, OpacityControl.HOME_SEARCH, onDisabled = { restoreOptionalViews(gKnownHomeSearchViews) })
 
         addSection("评论与弹幕")
+        addSwitch("隐藏「大家都在搜」", "隐藏评论区顶部的搜索推荐行；关闭后恢复显示", { gCommentSearchHideOn }, {
+            gCommentSearchHideOn = it
+            mainHandler.post { gCurrentActivity?.window?.decorView?.requestLayout() }
+        }, COMMENT_SEARCH_HIDE_PREF)
         addSwitch("双击打开评论区", "替换双击点赞；点此展开全屏播放扩展", { gDoubleTapCommentOn },
             { gDoubleTapCommentOn = it }, "double_tap_comment", onRowAction = { DoubleTapCommentEditor.show(act, p) })
         addHideSwitch("隐藏弹幕按钮", "单独隐藏作品介绍旁的发弹幕入口", { gDanmakuOn }, { gDanmakuOn = it }, DANMAKU_PREF, OpacityControl.DANMAKU, onDisabled = { restoreOptionalViews(gKnownDanmakuViews) })

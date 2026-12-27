@@ -42,6 +42,8 @@ object Hooks {
     internal var gFullscreenWatchHideOn = false
     internal var gAutoFullscreenOn = false
     @Volatile internal var gAutoPlayOff = false
+    @Volatile internal var gCommentSearchHideOn = true
+    internal const val COMMENT_SEARCH_HIDE_PREF = "hide_comment_search"
     internal var gPlayerOn = false
     internal var gAdOn = true
     internal var gCommentPromotionOn = false
@@ -398,6 +400,7 @@ object Hooks {
             gFullscreenWatchHideOn = gPrefs!!.getBoolean(FULLSCREEN_WATCH_PREF, false)
             gAutoFullscreenOn = gPrefs!!.getBoolean(AUTO_FULLSCREEN_PREF, false)
             gAutoPlayOff = gPrefs!!.getBoolean(AUTO_PLAY_OFF_PREF, false)
+            gCommentSearchHideOn = gPrefs!!.getBoolean(COMMENT_SEARCH_HIDE_PREF, true)
             StartupHistory.enabled = gPrefs!!.getBoolean(StartupHistory.PREF, false)
             CloudControlUnlock.enabled = gPrefs!!.getBoolean(CloudControlUnlock.PREF, false)
             LogUtil.info("prefs dump | master=$gMasterOn control=$gControlOn tabs=$gHomeTabsOn menu=$gHomeMenuOn search=$gHomeSearchOn videoInfo=$gVideoInfoOn status=$gStatusOn player=$gPlayerOn ad=$gAdOn refresh=$gRefreshOff topZone=$gTopZoneOn blockPugc=$gBlockPugcOn autoPlayOff=$gAutoPlayOff blockAppUpdate=$gBlockAppUpdate")
