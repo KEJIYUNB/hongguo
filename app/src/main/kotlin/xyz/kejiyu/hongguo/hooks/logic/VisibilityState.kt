@@ -7,6 +7,10 @@ import xyz.kejiyu.hongguo.LogUtil
 
 internal fun Hooks.cachedUiVisibility(view: View): Int? {
     if (!gMasterOn || isVideoRenderNode(view)) return null
+    try {
+        if (gRelatedSearchHideOn && view.id > 0 && gAlwaysHideIdSet.contains(view.id)) return View.GONE
+    } catch (_: Exception) {
+    }
     if (isMainBottomNavContainer(view) || isNativeVideoFeedBottomMask(view)) return if (bottomTabsHidden()) View.GONE else null
     if (qualityNoticeBlockingEnabled() && isKnownQualityNoticeView(view)) return View.GONE
     if (pauseRestoreActive()) return null

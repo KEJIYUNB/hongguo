@@ -45,6 +45,14 @@ object Hooks {
     internal var gLandscapeFlipOn = false
     @Volatile internal var gLandscapeFlipDirection = LANDSCAPE_FLIP_FOLLOW_GRAVITY
     @Volatile internal var gAutoPlayOff = false
+    internal var gLandscapeWatchOn = false
+    internal const val LANDSCAPE_WATCH_PREF = "guoplus_landscape_watch"
+    @Volatile internal var gFilingWatermarkHideOn = false
+    internal const val FILING_WATERMARK_HIDE_PREF = "hide_filing_watermark_v2"
+    @Volatile internal var gCommentSearchHideOn = false
+    internal const val COMMENT_SEARCH_HIDE_PREF = "hide_comment_search"
+    @Volatile internal var gRelatedSearchHideOn = false
+    internal const val RELATED_SEARCH_HIDE_PREF = "hide_related_search"
     internal var gPlayerOn = false
     internal var gAdOn = true
     internal var gCommentPromotionOn = false
@@ -334,6 +342,7 @@ object Hooks {
     internal var gCurrentActivity: Activity? = null
 
     internal val gTargetIdSet = mutableSetOf<Int>()
+    internal val gAlwaysHideIdSet = mutableSetOf<Int>()
     internal val gRightContainerIdSet = mutableSetOf<Int>()
     internal val gProgressIdSet = mutableSetOf<Int>()
     internal val gPauseRestoreIdSet = mutableSetOf<Int>()
@@ -419,6 +428,10 @@ object Hooks {
             gLandscapeFlipOn = gPrefs!!.getBoolean(LANDSCAPE_FLIP_PREF, false)
             gLandscapeFlipDirection = gPrefs!!.getInt(LANDSCAPE_FLIP_DIRECTION_PREF, LANDSCAPE_FLIP_FOLLOW_GRAVITY)
             gAutoPlayOff = gPrefs!!.getBoolean(AUTO_PLAY_OFF_PREF, false)
+            gLandscapeWatchOn = gPrefs!!.getBoolean(LANDSCAPE_WATCH_PREF, false)
+            gFilingWatermarkHideOn = gPrefs!!.getBoolean(FILING_WATERMARK_HIDE_PREF, false)
+            gCommentSearchHideOn = gPrefs!!.getBoolean(COMMENT_SEARCH_HIDE_PREF, false)
+            gRelatedSearchHideOn = gPrefs!!.getBoolean(RELATED_SEARCH_HIDE_PREF, false)
             StartupHistory.enabled = gPrefs!!.getBoolean(StartupHistory.PREF, false)
             CloudControlUnlock.enabled = gPrefs!!.getBoolean(CloudControlUnlock.PREF, false)
             ListenModeUnlock.enabled = gPrefs!!.getBoolean(ListenModeUnlock.PREF, false)

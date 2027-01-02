@@ -167,6 +167,7 @@ internal fun Hooks.showPanel(ctx: Context?) {
         )
         landscapeFlipRow = landscapeFlipPair.first
         landscapeFlipSwitch = landscapeFlipPair.second
+        addSwitch("横屏记时", "把横屏播放的真实时长补进宿主观看计时；竖屏由客户端自行计时，不重复计算", { gLandscapeWatchOn }, { gLandscapeWatchOn = it }, LANDSCAPE_WATCH_PREF)
         lateinit var defaultSpeedRow: LinearLayout
         lateinit var defaultSpeedSwitch: Switch
         val defaultSpeedPair = addSwitch(
@@ -228,6 +229,11 @@ internal fun Hooks.showPanel(ctx: Context?) {
             mainHandler.postDelayed({ forceRestoreBottomChrome("control-off-late") }, 200L)
         })
         addHideSwitch("隐藏作品介绍", "隐藏标题、标签、简介、热评和作者声明，弹幕按钮单独控制", { gVideoInfoOn }, { gVideoInfoOn = it }, VIDEO_INFO_PREF, OpacityControl.VIDEO_INFO, onDisabled = { restoreOptionalViews(gKnownVideoInfoViews) })
+        addSwitch("隐藏备案号水印", "移除播放页上的备案号、许可证与编号水印，默认关闭", { gFilingWatermarkHideOn }, { gFilingWatermarkHideOn = it }, FILING_WATERMARK_HIDE_PREF)
+        addSwitch("隐藏相关搜索", "隐藏播放页相关搜索整行", { gRelatedSearchHideOn }, {
+            gRelatedSearchHideOn = it
+            if (!it) restoreAlwaysHiddenViews()
+        }, RELATED_SEARCH_HIDE_PREF)
         addHideSwitch("隐藏全屏观看入口", "单独隐藏视频页的全屏观看按钮，不受基础控件和选集开关影响", { gFullscreenWatchHideOn }, { gFullscreenWatchHideOn = it }, FULLSCREEN_WATCH_PREF, OpacityControl.FULLSCREEN_WATCH, onDisabled = { restoreOptionalViews(gKnownFullscreenWatchViews) })
         addHideSwitch("选集相关功能", if (isOversea74332()) "隐藏首页观看完整短剧入口，以及连续播放页底部选集和操作栏" else "隐藏选集栏及国版视频右下角的清屏入口", { gPlayerOn }, { gPlayerOn = it }, "player_bar", OpacityControl.PLAYER,
             onDisabled = { setVideoToolbarsVisible(true); restoreFeedSeriesEntryBars(gControlOn) },
@@ -314,6 +320,10 @@ internal fun Hooks.showPanel(ctx: Context?) {
         }
 
         addSection("评论与弹幕")
+        addSwitch("隐藏「大家都在搜」", "隐藏评论区顶部的搜索推荐行；关闭后恢复显示", { gCommentSearchHideOn }, {
+            gCommentSearchHideOn = it
+            mainHandler.post { gCurrentActivity?.window?.decorView?.requestLayout() }
+        }, COMMENT_SEARCH_HIDE_PREF)
         addSwitch("双击打开评论区", "替换双击点赞；点此展开全屏播放扩展", { gDoubleTapCommentOn },
             { gDoubleTapCommentOn = it }, "double_tap_comment", onRowAction = { DoubleTapCommentEditor.show(act, p) })
         addHideSwitch("隐藏弹幕按钮", "单独隐藏作品介绍旁的发弹幕入口", { gDanmakuOn }, { gDanmakuOn = it }, DANMAKU_PREF, OpacityControl.DANMAKU, onDisabled = { restoreOptionalViews(gKnownDanmakuViews) })

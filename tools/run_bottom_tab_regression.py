@@ -884,7 +884,7 @@ fun main() {
              'applyOpacity', 'clearOpacity', 'applyOptionalHide', 'restoreView', 'forceOnePauseRestoreView',
              'initializeHomeChannelSelection', 'syncHomeChannelRoot', 'collapseNativeMainBottomFrame',
              'collapseNativeVideoFeedBottomMask', 'enforceNativeMainBottomHidden', 'scanTreeBottomTabs',
-             'setModuleVisibility', 'blindView', 'scanTreeQuick', 'bottomTabsHidden', 'restorePauseForcedViews', 'isDescendantOf', 'isVideoEventView', 'applyUiSubtree']
+             'setModuleVisibility', 'blindView', 'scanTreeQuick', 'scanTreeAlwaysHide', 'bottomTabsHidden', 'restorePauseForcedViews', 'isDescendantOf', 'isVideoEventView', 'applyUiSubtree']
     production = '\n'.join(base.method(hooks, name) for name in names)
     production += hooks[hooks.index('    internal fun isNativeConditionalView('):hooks.index('    internal fun recordConditionalNativeVisibility(')]
     production += next(line for line in hooks.splitlines() if 'internal fun pauseRestoreActive()' in line) + '\n'

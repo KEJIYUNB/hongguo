@@ -9,16 +9,18 @@ import xyz.kejiyu.hongguo.LogUtil
 internal fun Hooks.resolveUiResources(root: View) {
     if (gUiResourcesReady) return
     gNames.hideIdNames.forEach { resolveEntryId(it, root) }
+    gNames.alwaysHideIdNames.forEach { resolveEntryId(it, root, gAlwaysHideIdSet, "始终隐藏资源") }
     gNames.rightContainerIdNames.forEach { resolveEntryId(it, root, gRightContainerIdSet, "右侧互动资源") }
     gNames.progressIdNames.forEach { resolveEntryId(it, root, gProgressIdSet, "进度条资源") }
     resolvePauseRestoreIds(root)
     gUiResourcesReady = true
-    LogUtil.info("界面资源查询 | profile=${gNames.profileId} | 基础=${gTargetIdSet.size}/${gNames.hideIdNames.size} | 互动=${gRightContainerIdSet.size}/${gNames.rightContainerIdNames.size} | 进度=${gProgressIdSet.size}/${gNames.progressIdNames.size} | 暂停=${gPauseRestoreIdSet.size}")
+    LogUtil.info("界面资源查询 | profile=${gNames.profileId} | 基础=${gTargetIdSet.size}/${gNames.hideIdNames.size} | 始终=${gAlwaysHideIdSet.size}/${gNames.alwaysHideIdNames.size} | 互动=${gRightContainerIdSet.size}/${gNames.rightContainerIdNames.size} | 进度=${gProgressIdSet.size}/${gNames.progressIdNames.size} | 暂停=${gPauseRestoreIdSet.size}")
 }
 
 internal fun Hooks.uiFeaturesEnabled(): Boolean = gMasterOn && (
     VideoBackgroundStore.enabled || gControlOn || gPlayerOn || gProgressOff || gHomeTabsOn || gHomeChannelsIndividual || gBottomTabsOn ||
         gBottomTabsIndividual || PlayerLayoutEditor.hasSaved() || LiquidGlassBar.enabled || LiquidGlassButtons.enabled || gHomeMenuOn ||
+        (gRelatedSearchHideOn && gNames.alwaysHideIdNames.isNotEmpty()) ||
         gHomeSearchOn || gVideoInfoOn || gDanmakuOn || gFullscreenWatchHideOn || gRefreshOff || anyRightControlEnabled() ||
         qualityNoticeBlockingEnabled() || OpacityControl.entries.any(::opacityEnabled)
     )
@@ -136,6 +138,7 @@ internal fun Hooks.applyUiSubtree(root: View) {
             if (gProgressOff) scanTreeProgress(root)
             if (gRefreshOff) scanTreeRefreshAccessory(root)
         }
+        scanTreeAlwaysHide(root)
         syncShortVideoMasks(root)
         scanRightControlRoots(root)
         reapplyOpacityTargets()

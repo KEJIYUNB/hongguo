@@ -123,6 +123,7 @@ object TargetNames {
         val kmpVipModel: String,
 
         val hideIdNames: List<String>,
+        val alwaysHideIdNames: List<String> = emptyList(),
         val rightContainerIdNames: List<String> = emptyList(),
         val progressIdNames: List<String>,
 
@@ -238,7 +239,8 @@ object TargetNames {
         downloadConfigClass = "",
         kmpAcctService = emptyList(),
         kmpVipModel = "",
-        hideIdNames = listOf("book_container"),
+        hideIdNames = emptyList(),
+        alwaysHideIdNames = listOf("book_container"),
         rightContainerIdNames = listOf("hmv"),
         progressIdNames = listOf("htw"),
         doubleTapLikeView = "",
@@ -321,6 +323,7 @@ object TargetNames {
         kmpAcctService = emptyList(),
         kmpVipModel = "",
         hideIdNames = emptyList(),
+        alwaysHideIdNames = emptyList(),
         rightContainerIdNames = emptyList(),
         progressIdNames = emptyList(),
         doubleTapLikeView = "",
@@ -339,6 +342,7 @@ object TargetNames {
             hostUiFamily = o.hostUiFamily.orEmpty(),
             seriesToolbarProfile = if (o.hostUiFamily == "native_views") "none" else base.seriesToolbarProfile,
             hideIdNames = if (o.hostUiFamily == "native_views") emptyList() else base.hideIdNames,
+            alwaysHideIdNames = if (o.hostUiFamily == "native_views") emptyList() else base.alwaysHideIdNames,
             rightContainerIdNames = if (o.hostUiFamily == "native_views") emptyList() else base.rightContainerIdNames,
             progressIdNames = if (o.hostUiFamily == "native_views") emptyList() else base.progressIdNames,
             fullscreenWatchField = o.fullscreenWatchField.orEmpty(),

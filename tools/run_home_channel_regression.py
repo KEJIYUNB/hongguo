@@ -72,7 +72,7 @@ class Resources { val displayMetrics=DisplayMetrics() }
     'View.kt': '''package android.view
 import io.github.libxposed.api.Registry
 open class View{
- var parent:View?=kotlin.run { null };var isAttachedToWindow=true;var inCurrentWindow=true;var nativeVisibility=0;var nativeAlpha=1f;var translationX=0f;var translationY=0f;val resources=android.content.res.Resources();var layouts=0
+ var id:Int=0;var parent:View?=kotlin.run { null };var isAttachedToWindow=true;var inCurrentWindow=true;var nativeVisibility=0;var nativeAlpha=1f;var translationX=0f;var translationY=0f;val resources=android.content.res.Resources();var layouts=0
  var visibility:Int
   get()=nativeVisibility
   set(value){Registry.call(this,"setVisibility",arrayOf(Integer.TYPE),value){args ->nativeVisibility=args[0] as Int;}}
@@ -179,6 +179,8 @@ internal object Hooks {
     val gKnownSeriesToolbars=HashMap<View,Int>()
     val gKnownFeedSeriesEntryViews=HashMap<View,Boolean>()
     val gUiHiddenTargets=HashMap<View,Int>()
+    val gAlwaysHideIdSet=HashSet<Int>()
+    var gRelatedSearchHideOn=false
     val homeHeaders=HashSet<View>()
     val OVERSEA_EPISODE_STRIP=1
     fun isHomeTopTab(view:View)=view in homeHeaders
