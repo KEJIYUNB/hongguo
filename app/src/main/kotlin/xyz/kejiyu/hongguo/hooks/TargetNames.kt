@@ -245,6 +245,10 @@ object TargetNames {
         progressIdNames = listOf("htw"),
         doubleTapLikeView = "",
         doubleTapHolderLikeMethod = "",
+        listenModeConfigHost = "com.dragon.read.component.shortvideo.config.VideoListenModeConfig\$a",
+        listenModeConfigGetter = "a",
+        listenModeEntryClass = "com.dragon.read.component.shortvideo.impl.listenmode.p",
+        listenModeEntryMethod = "e",
     )
 
     internal val OVERSEA = Names(

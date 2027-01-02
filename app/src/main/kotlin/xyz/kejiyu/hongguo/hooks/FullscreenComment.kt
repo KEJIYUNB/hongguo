@@ -36,7 +36,7 @@ internal object FullscreenComment {
     fun isFullscreenActivity(activity: Activity?): Boolean = activity?.javaClass?.name == ACTIVITY
 
     private fun contract(): Contract? = when {
-        Hooks.gPkg == "com.phoenix.read" && Hooks.gTargetVersionCode == CnHost.CODE -> Contract("com.dragon.read.component.shortvideo.impl.v2.view.holder.a", "fy4.a", true)
+        Hooks.gPkg == "com.phoenix.read" && Hooks.gTargetVersionCode == CnHost.CODE -> Contract("com.dragon.read.component.shortvideo.impl.v2.view.holder.a", "ay4.a", true)
         Hooks.gPkg == "com.phoenix.read.oversea.gp" && Hooks.gTargetVersionCode == 74332L -> Contract("x35.a", "qm4.a", false)
         else -> null
     }
@@ -53,7 +53,7 @@ internal object FullscreenComment {
                 require(!Modifier.isStatic(modifiers) && this.type.name == contract.registry)
                 isAccessible = true
             }
-            val registryBase = Class.forName(if (contract.cn) "pv4.a" else "lk4.a", false, loader)
+            val registryBase = Class.forName(if (contract.cn) "kv4.a" else "lk4.a", false, loader)
             require(registry.type.isAssignableFrom(registryBase))
             val provider = registryBase.getDeclaredField("g").apply { isAccessible = true }
             val video = provider.type.getMethod("getVideoData").apply { require(returnType.name == CommentTargetPolicy.DATA_CLASS) }
@@ -75,7 +75,7 @@ internal object FullscreenComment {
             val show = helperType.declaredMethods.single { it.name == "onShowCommentDialog" && it.parameterCount == 3 }
             val vm = Class.forName("com.dragon.community.kmp_video_comment.VideoCommentListViewModel", false, loader)
             val param = vm.getDeclaredField("a").apply {
-                require(this.type.name == if (contract.cn) "uv2.c" else "ro2.c")
+                require(this.type.name == if (contract.cn) "pv2.c" else "ro2.c")
                 isAccessible = true
             }
             val series = param.type.getDeclaredField("a").apply { require(this.type == String::class.java); isAccessible = true }

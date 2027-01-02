@@ -55,11 +55,11 @@ internal object CloudControlUnlock {
             require(content.isEnum && requireNotNull(content.enumConstants).map { (it as Enum<*>).name }.containsAll(videoKinds))
             val preferences = danmaku.getDeclaredField("b").apply { isAccessible = true }
             require(Modifier.isStatic(preferences.modifiers) && preferences.type == SharedPreferences::class.java)
-            val allow = listOf(predicate(comment, "d", false), predicate(comment, "t", false),
+            val allow = listOf(predicate(comment, "g", false), predicate(comment, "s", false),
                 predicate(danmaku, "a", true, String::class.java), predicate(danmaku, "k", true))
             val block = listOf(predicate(publish, "c0", false), predicate(publish, "h0", false))
             val user = predicate(danmaku, "j", true)
-            val series = predicate(service, "P", false, String::class.java, content, java.lang.Integer::class.java)
+            val series = predicate(service, "O", false, String::class.java, content, java.lang.Integer::class.java)
             for (method in allow + block + listOf(user, series)) {
                 handles += module.hook(method).setId("cloudUnlock_${method.declaringClass.name}_${method.name}")
                     .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
