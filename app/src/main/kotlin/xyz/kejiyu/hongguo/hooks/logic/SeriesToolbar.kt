@@ -158,7 +158,7 @@ internal fun Hooks.knownSeriesToolbarSnapshot(): List<Pair<View, Int>> = synchro
 }
 
 internal fun Hooks.hideSeriesToolbarView(v: View?) {
-    if (v == null || !gMasterOn || !gPlayerOn || (pauseRestoreActive())) return
+    if (v == null || !gMasterOn || !gPlayerOn || pauseRestoreActive()) return
     var kind = seriesToolbarKind(v)
     if (kind == 0) {
 
@@ -177,6 +177,9 @@ internal fun Hooks.hideSeriesToolbarView(v: View?) {
 
             setModuleVisibility(target, if (kind == 1) View.INVISIBLE else View.GONE)
             LogUtil.incr(if (kind == 1) "seriesTopHide" else "seriesBottomHide")
+            if (synchronized(gSeriesHideLoggedViews) { gSeriesHideLoggedViews.add(target) }) {
+                LogUtil.info("国版选集${if (kind == 1) "顶栏" else "底栏"}已隐藏 | class=${target.javaClass.name} | kind=$kind | children=${(target as? ViewGroup)?.childCount ?: 0}")
+            }
         }
     } catch (_: Throwable) {}
 }
@@ -199,7 +202,15 @@ internal fun Hooks.syncCnSeriesBottomReserve(view: View?) {
 }
 
 internal fun Hooks.scanTreePlayer(v: View?) {
-    if (v == null || !gMasterOn || !gPlayerOn || (pauseRestoreActive())) return
+    if (v == null || !gMasterOn || !gPlayerOn || pauseRestoreActive()) {
+        CnSeriesBottomFill.restoreAll()
+        return
+    }
+    if (v is ViewGroup && v.javaClass.name == "androidx.constraintlayout.widget.ConstraintLayout" &&
+        v.childCount in 8..40 && isCnPlayerLayout() && CnHost.supportsFeedViewport(gTargetVersionCode)) {
+        CnSeriesBottomFill.sync(v)
+    }
+    if (isHomeFullSeriesEntry(v)) { collapseFeedSeriesEntryBar(v); return }
     if (isWatchBottomReserveView(v)) { collapseWatchBottomReserve(v); return }
     if (isWatchPlayerNode(v) && !inOverseaHomeFeed(v) && !inCnHomeFeed(v) && isImmersivePlayerHost(v) && !isCommentLayoutFrozen()) {
         reclaimWatchPlayerBottomMargin(v)
@@ -227,4 +238,81 @@ internal fun Hooks.scanTreePlayerRestore(v: View?) {
     }
     if (v is ViewGroup) for (i in 0 until v.childCount) scanTreePlayerRestore(v.getChildAt(i))
     syncCnSeriesBottomReserve(v)
+}
+
+internal object CnSeriesBottomFill {
+    private val blocks = arrayOf(
+        "bottom_interact_container",
+        "single_entrance_container",
+        "watch_complete_container",
+        "book_container",
+        "bottom_relate_series_container",
+    )
+    private val natives = java.util.WeakHashMap<View, Int>()
+    private val applied = java.util.WeakHashMap<View, Int>()
+    private val reported = java.util.WeakHashMap<View, Boolean>()
+
+    private fun write(guide: View, wanted: Int): Int? {
+        val lp = guide.layoutParams ?: return null
+        val end = with(Hooks) { reflectIntField(lp, "guideEnd") } ?: return null
+        if (end == wanted) return end
+        if (!with(Hooks) { setReflectIntField(lp, "guideEnd", wanted) }) return end
+        guide.layoutParams = lp
+        guide.requestLayout()
+        applied[guide] = wanted
+        return end
+    }
+
+    fun sync(layer: ViewGroup) {
+        val guide = with(Hooks) { direct(layer, "bottom_guide_line") } ?: return
+        if (guide.javaClass.name != "androidx.constraintlayout.widget.Guideline") return
+        val slot = with(Hooks) { direct(layer, "i2g") } ?: return
+        if (slot.javaClass != View::class.java) return
+        val lp = guide.layoutParams ?: return
+        val end = with(Hooks) { reflectIntField(lp, "guideEnd") } ?: return
+        var anyBlock = false
+        var blockShown = false
+        for (name in blocks) {
+            val block = with(Hooks) { direct(layer, name) } ?: continue
+            anyBlock = true
+            if (block.isShown && block.height > 0) {
+                blockShown = true
+                break
+            }
+        }
+        if (!anyBlock) return
+        if (layer.width <= 0 || layer.height <= 0) return
+        var native = natives[guide]
+        if (native == null) {
+            if (end <= 0) return
+            native = end
+            natives[guide] = end
+        }
+        val belowVisible = CnSeriesBottomReserve.belowGuideVisible(layer)
+        val fill = SeriesBottomFillStore.enabled && !blockShown && !belowVisible && Hooks.gMasterOn && Hooks.gPlayerOn &&
+            !with(Hooks) { pauseRestoreActive() } && !with(Hooks) { isCommentLayoutFrozen() }
+        val wanted = if (fill) 0 else native
+        val before = write(guide, wanted)
+        if (before != null && before != wanted) {
+            LogUtil.info("剧集页底部预留${if (wanted == 0) "已回收" else "已还原"} | guideEnd=$before -> $wanted | native=$native")
+            LogUtil.incr("cnSeriesBottomFill")
+        }
+        if (reported.put(guide, true) == null) {
+            val video = with(Hooks) { direct(layer, "enel") }
+            LogUtil.info("剧集页底部预留判定 | guideEnd=$end | native=$native | wanted=$wanted | blockShown=$blockShown | belowVisible=$belowVisible | video=${video?.let { "${it.javaClass.simpleName}(${it.width}x${it.height})" } ?: "null"}")
+        }
+    }
+
+    fun restoreAll() {
+        if (applied.isEmpty()) return
+        for (guide in applied.keys.toList()) {
+            val native = natives[guide] ?: continue
+            val before = write(guide, native)
+            if (before != null && before != native) {
+                LogUtil.info("剧集页底部预留已还原 | guideEnd=$before -> $native | native=$native")
+                LogUtil.incr("cnSeriesBottomFill")
+            }
+        }
+        applied.clear()
+    }
 }

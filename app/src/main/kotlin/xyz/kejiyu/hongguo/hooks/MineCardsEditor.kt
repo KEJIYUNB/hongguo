@@ -90,7 +90,7 @@ internal object MineCardsEditor {
                 setOnClickListener { populate() }
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             body.addView(PanelUi.text(act,
-                "按钮名单来自“我的”页面。新按钮默认显示，暂时消失的按钮保留原设置。整排隐藏时仍能读取名单。\n\n这些设置不删除消息、订单或观看历史。关闭模块总开关可恢复原生显示。",
+                "按钮名单来自“我的”页面。新按钮默认显示，暂时消失的按钮保留原设置。整排隐藏时仍能读取名单。\n\n这些设置不删除消息、订单或观看历史。关闭对应开关可恢复原生显示。",
                 12f, p.textSecondary).apply {
                 setPadding(Hooks.dp(act, 4f), Hooks.dp(act, 14f), Hooks.dp(act, 4f), Hooks.dp(act, 4f))
             })

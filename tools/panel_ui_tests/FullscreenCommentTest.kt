@@ -39,7 +39,7 @@ class FullscreenCommentTest {
         controller = Robolectric.buildActivity(ShortSeriesLandActivity::class.java).setup().visible()
         activity = controller.get()
         Hooks.gPkg = "com.phoenix.read"
-        Hooks.gTargetVersionCode = 75117L
+        Hooks.gTargetVersionCode = 75232L
         com.dragon.read.component.shortvideo.impl.fullscreen.u0.state.a = false
         Hooks.gMasterOn = true
         Hooks.gDoubleTapCommentOn = true
@@ -694,5 +694,28 @@ class FullscreenCommentTest {
         assertTrue(Hooks.gDoubleTapFullscreenOn)
         assertTrue(Hooks.gPrefs!!.getBoolean(Hooks.DOUBLE_TAP_FULLSCREEN_PREF, false))
         assertTrue(Hooks.gDoubleTapCommentOn)
+    }
+
+    @Test fun rapidEditorTapsBypassCommentRecognitionButStillReachEditor() {
+        val gesture = MainHook()
+        installTestGesture(gesture, i::class.java.classLoader)
+        PlayerLayoutEditor.open(activity)
+        try {
+            assertTrue(PlayerLayoutEditor.isOpen)
+            val now = SystemClock.uptimeMillis().coerceAtLeast(1000L)
+            var delivered = 0
+            repeat(15) { index ->
+                val down = now + index * 60L
+                touch(gesture, 0, down, down, 450f) { delivered++ }
+                touch(gesture, 1, down, down + 20, 450f) { delivered++ }
+            }
+            assertEquals(30, delivered)
+            assertNull(helper().commentDialog)
+            assertEquals(0, holder.calls)
+            assertFalse(Hooks.doubleTapCommentEnabledForCurrentPage())
+            assertFalse(FullscreenComment.open())
+        } finally {
+            PlayerLayoutEditor.close(false)
+        }
     }
 }

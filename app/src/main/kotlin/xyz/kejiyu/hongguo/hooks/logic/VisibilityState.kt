@@ -15,6 +15,11 @@ internal fun Hooks.cachedUiVisibility(view: View): Int? {
     if (gKnownHomeTabViews.containsKey(view)) return if (gHomeTabsOn) View.INVISIBLE else null
     if (gKnownHomeMenuViews.containsKey(view)) return if (gHomeMenuOn) View.GONE else null
     if (gKnownHomeSearchViews.containsKey(view)) return if (gHomeSearchOn) View.GONE else null
+    if (gNames.hostUiFamily == "native_views" && view.javaClass.name == gNames.videoInfoHeaderClass &&
+        (gVideoInfoOn || gControlOn)) {
+        synchronized(gKnownVideoInfoViews) { gKnownVideoInfoViews[view] = true }
+        return View.GONE
+    }
     if (gKnownVideoInfoViews.containsKey(view)) return if (gVideoInfoOn) View.GONE else null
     if (gKnownDanmakuViews.containsKey(view)) return if (gDanmakuOn) View.GONE else null
     if (gKnownFullscreenWatchViews.containsKey(view)) return if (gFullscreenWatchHideOn) View.GONE else null

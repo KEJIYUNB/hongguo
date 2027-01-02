@@ -14,8 +14,8 @@ import xyz.kejiyu.hongguo.MainHook
 internal object CloudControlUnlock {
     const val PREF = "experimental_unlock_cloud_control"
     private const val PACKAGE = "com.phoenix.read"
-    private const val VERSION = 75117L
-    private const val PUBLISH = "b67.i"
+    private const val VERSION = CnHost.CODE
+    private const val PUBLISH = "u57.i"
     private const val DANMAKU = "com.dragon.read.video.danmaku.i"
     private const val SERVICE = "com.dragon.read.component.biz.impl.community.service."
     private val installed = ConcurrentHashMap.newKeySet<String>()
@@ -55,9 +55,9 @@ internal object CloudControlUnlock {
             require(content.isEnum && requireNotNull(content.enumConstants).map { (it as Enum<*>).name }.containsAll(videoKinds))
             val preferences = danmaku.getDeclaredField("b").apply { isAccessible = true }
             require(Modifier.isStatic(preferences.modifiers) && preferences.type == SharedPreferences::class.java)
-            val allow = listOf(predicate(comment, "f", false), predicate(comment, "s", false),
+            val allow = listOf(predicate(comment, "d", false), predicate(comment, "t", false),
                 predicate(danmaku, "a", true, String::class.java), predicate(danmaku, "k", true))
-            val block = listOf(predicate(publish, "C", false), predicate(publish, "H", false))
+            val block = listOf(predicate(publish, "c0", false), predicate(publish, "h0", false))
             val user = predicate(danmaku, "j", true)
             val series = predicate(service, "P", false, String::class.java, content, java.lang.Integer::class.java)
             for (method in allow + block + listOf(user, series)) {
@@ -81,7 +81,7 @@ internal object CloudControlUnlock {
                     })
             }
             ready.set(true)
-            LogUtil.info("解除云控已安装 | package=$pkg | target=$VERSION | gates=${handles.size} | 默认关闭，受模块总开关控制")
+            LogUtil.info("解除云控已安装 | package=$pkg | target=$VERSION | gates=${handles.size} | 默认关闭，本开关单独控制")
         } catch (error: Throwable) {
             ready.set(false)
             handles.forEach { runCatching { it.unhook() } }

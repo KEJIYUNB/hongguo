@@ -36,16 +36,18 @@ internal object DanmakuLimit {
     }
 
     private fun installKmp(module: MainHook, loader: ClassLoader) {
-        val settings = Class.forName("gx2.d1", false, loader)
+        val factoryName = Hooks.gNames.danmakuFactoryClass.ifBlank { "mp2.a" }
+        val factoryMethod = Hooks.gNames.danmakuFactoryMethod.ifBlank { "a" }
+        val settings = Class.forName("bx2.d1", false, loader)
         val model = Class.forName("com.dragon.community.kmp_video_danmaku.publish.a", false, loader)
-        val factory = Class.forName("rp2.a", false, loader)
+        val factory = Class.forName(factoryName, false, loader)
         val maximum = settings.getDeclaredMethod("k").apply {
             require(returnType == Integer.TYPE && java.lang.reflect.Modifier.isStatic(modifiers))
         }
         require(model.superclass.name == "com.dragon.community.kmp.publish.ui.l3")
         require(model.getDeclaredField("N").type == Integer.TYPE && model.superclass.getDeclaredField("b").type == Integer.TYPE)
         val constructor = model.declaredConstructors.single()
-        val messages = factory.getDeclaredMethod("a").apply {
+        val messages = factory.getDeclaredMethod(factoryMethod).apply {
             require(returnType.name == "com.dragon.community.kmp_video_danmaku.publish.k" &&
                 java.lang.reflect.Modifier.isStatic(modifiers))
         }

@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
@@ -42,12 +43,15 @@ internal object VideoBackground {
     const val ROUND = "com.dragon.read.component.shortvideo.impl.v2.view.holder.RoundFrameLayout"
     private class State(var native: Drawable?, val applied: ColorDrawable)
     private val saved = WeakHashMap<View, State>()
+    private val shades = WeakHashMap<ViewGroup, GradientDrawable>()
+    private val loggedViews = WeakHashMap<View, Boolean>()
     private val internal = ThreadLocal<Boolean>()
     private var preview: Int? = null
 
     private fun active(): Boolean = Hooks.gMasterOn && VideoBackgroundStore.enabled
     private fun color(): Int = preview ?: VideoBackgroundStore.color
-    private fun supported(): Boolean = Hooks.gPkg == "com.phoenix.read" && Hooks.gTargetVersionCode == CnHost.CODE ||
+    private fun supported(): Boolean = Hooks.gPkg == "com.phoenix.read" &&
+        (CnHost.supportsFeedViewport(Hooks.gTargetVersionCode) || Hooks.gTargetVersionCode == 63599L) ||
         Hooks.gPkg == "com.phoenix.read.oversea.gp" && Hooks.gTargetVersionCode == 74332L
 
     private fun write(view: View, drawable: Drawable?) {
@@ -73,6 +77,38 @@ internal object VideoBackground {
         if (view.background !== state.applied) state.native = view.background
         if (state.applied.color != color()) state.applied.color = color()
         if (view.background !== state.applied) write(view, state.applied)
+        if (loggedViews.put(view, true) == null) {
+            val parent = view.parent as? View
+            LogUtil.info("视频留白纯色背景已应用 | view=${view.javaClass.name} | ${view.width}x${view.height} | color=${String.format(java.util.Locale.US, "#%06X", color() and 0xffffff)} | parent=${parent?.javaClass?.name ?: "null"} | native=${state.native?.javaClass?.name ?: "null"}")
+        }
+    }
+
+    private fun isPlayerShade(view: ViewGroup): Boolean {
+        if (view.childCount != 0 || view.javaClass.name != "androidx.constraintlayout.widget.ConstraintLayout") return false
+        val wrapper = view.parent as? FrameLayout ?: return false
+        val controls = wrapper.parent as? ViewGroup ?: return false
+        if (!Hooks.isInsideCurrentActivityDecor(view)) return false
+        return when {
+            Hooks.isOversea74332() -> Hooks.viewEntryName(view) == "short_series_player_mask" &&
+                Hooks.viewEntryName(controls) == "series_controller_content"
+            Hooks.isCnPlayerLayout() && CnHost.supportsFeedViewport(Hooks.gTargetVersionCode) ->
+                Hooks.viewEntryName(view) == CnHost.GRADIENT && Hooks.viewEntryName(controls) == "i5b"
+            else -> false
+        }
+    }
+
+    private fun syncShade(view: ViewGroup) {
+        val drawable = view.background
+        if (!isPlayerShade(view)) {
+            val original = shades.remove(view) ?: return
+            if (drawable == null) write(view, original)
+        } else if (drawable is GradientDrawable) {
+            shades[view] = drawable
+            write(view, null)
+            if (loggedViews.put(view, true) == null) {
+                LogUtil.info("视频留白纯色背景移除原生渐变 | id=${Hooks.viewEntryName(view)} | ${view.width}x${view.height}")
+            }
+        } else if (drawable != null) shades.remove(view)
     }
 
     internal fun applyRound(round: View) {
@@ -89,7 +125,10 @@ internal object VideoBackground {
             return
         }
         if (renderer(root)) return
-        if (root is ViewGroup) for (index in 0 until root.childCount) scan(root.getChildAt(index))
+        if (root is ViewGroup) {
+            if (root.background is GradientDrawable || shades.containsKey(root)) syncShade(root)
+            for (index in 0 until root.childCount) scan(root.getChildAt(index))
+        }
     }
 
     fun refresh(root: View? = null) {
@@ -119,7 +158,10 @@ internal object VideoBackground {
 
     fun restore() {
         if (Looper.myLooper() != Looper.getMainLooper()) return
+        for ((shade, original) in shades.entries.toList()) if (shade.background == null) write(shade, original)
+        shades.clear()
         if (saved.isEmpty()) return
+        LogUtil.info("视频留白纯色背景已还原 | views=${saved.size}")
         for ((view, state) in saved.entries.toList()) if (view.background === state.applied) write(view, state.native)
         saved.clear()
     }
@@ -130,10 +172,16 @@ internal object VideoBackground {
             val round = Class.forName(ROUND, false, loader)
             require(FrameLayout::class.java.isAssignableFrom(round))
             val holder = Class.forName(Hooks.gNames.holderBaseS1, false, loader)
-            val bind = holder.declaredMethods.single {
+            val legacy = Hooks.isCnLegacy63599()
+            val binds = holder.declaredMethods.filter {
                 !Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE &&
-                    it.parameterTypes.map { type -> type.name } == listOf(CommentTargetPolicy.DATA_CLASS)
+                    if (legacy) it.parameterTypes.map { type -> type.name } == listOf(
+                        CommentTargetPolicy.LEGACY_DATA_CLASS,
+                        "com.dragon.read.component.shortvideo.api.model.m",
+                        "com.dragon.read.pages.video.a.a"
+                    ) else it.parameterTypes.firstOrNull()?.name == CommentTargetPolicy.DATA_CLASS
             }
+            val bind = binds.singleOrNull { it.parameterTypes.size == 1 } ?: binds.singleOrNull() ?: error("holder bind missing")
             val itemView = generateSequence(holder) { it.superclass }.mapNotNull { type ->
                 runCatching { type.getDeclaredField("itemView") }.getOrNull()
             }.first().apply { isAccessible = true }
@@ -143,8 +191,10 @@ internal object VideoBackground {
                     if (active()) (itemView.get(chain.thisObject) as? View)?.let { refresh(it) }
                     result
                 })
-            for (name in listOf("onAttachedToWindow", "onLayout")) {
-                val method = round.declaredMethods.single { it.name == name }
+            val callbacks = if (legacy) listOf("onMeasure") else listOf("onAttachedToWindow", "onLayout")
+            for (name in callbacks) {
+                val method = round.declaredMethods.single { it.name == name && (!legacy ||
+                    it.parameterTypes.contentEquals(arrayOf(Integer.TYPE, Integer.TYPE)) && it.returnType == Void.TYPE) }
                 module.hook(method).setId("solidVideo_$name").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                     .intercept(XposedInterface.Hooker { chain ->
                         val result = chain.proceed()
@@ -157,10 +207,18 @@ internal object VideoBackground {
                 val method = View::class.java.getDeclaredMethod(name, parameter)
                 module.hook(method).setId("solidVideo_$name").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                     .intercept(XposedInterface.Hooker { chain ->
-                        if (internal.get() == true || Looper.myLooper() != Looper.getMainLooper() || saved.isEmpty())
+                        if (internal.get() == true || Looper.myLooper() != Looper.getMainLooper() || !active())
                             return@Hooker chain.proceed()
+                        val shade = chain.thisObject as? ViewGroup
+                        if (shade != null && shades.containsKey(shade)) {
+                            val request = chain.getArg(0)
+                            if (name == "setBackgroundDrawable" && request is GradientDrawable && isPlayerShade(shade)) {
+                                shades[shade] = request
+                                return@Hooker null
+                            }
+                            shades.remove(shade)
+                        }
                         val state = saved[chain.thisObject] ?: return@Hooker chain.proceed()
-                        if (!active()) return@Hooker chain.proceed()
                         val request = chain.getArg(0)
                         if (name == "setBackgroundColor") {
                             state.native = ColorDrawable(request as Int)

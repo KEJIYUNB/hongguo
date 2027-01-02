@@ -20,7 +20,7 @@ internal fun Hooks.allowRightNativeBind(view: View): Boolean {
 }
 
 internal fun Hooks.installRightBindingFix(module: MainHook, loader: ClassLoader) {
-    if (!isCnProfile()) return
+    if (!isCnProfile() && !isOversea74332()) return
     for (encoded in gNames.rightBindingMethods) runCatching {
         val parts = encoded.split('|')
         require(parts.size == 4)
@@ -34,7 +34,7 @@ internal fun Hooks.installRightBindingFix(module: MainHook, loader: ClassLoader)
             .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
             .intercept(XposedInterface.Hooker { chain ->
                 val view = chain.thisObject as? View ?: return@Hooker chain.proceed()
-                if (!isCnPlayerLayout() || rightBindingRecovery.bindingRoot() === view ||
+                if ((!isCnPlayerLayout() && !isOversea74332()) || rightBindingRecovery.bindingRoot() === view ||
                     Looper.myLooper() != Looper.getMainLooper()) return@Hooker chain.proceed()
                 val value = chain.getArg(0) ?: return@Hooker chain.proceed()
                 synchronized(gKnownRightControlViews) { gKnownRightControlViews[view] = kind }
@@ -62,6 +62,7 @@ internal fun Hooks.installRightBindingFix(module: MainHook, loader: ClassLoader)
                     }
                 }
             })
+        if (isOversea74332()) LogUtil.info("国际版互动文字绑定已安装 | $encoded")
         type.declaredMethods.singleOrNull { it.name == "release" && it.parameterCount == 0 }?.let { release ->
             module.hook(release).setId("rightCaptionRelease_${kind.name}_${name.hashCode()}")
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
@@ -127,7 +128,7 @@ private fun Hooks.restorePausedControlAncestors(view: View) {
 }
 
 internal fun Hooks.restorePausedRightBindings(repair: Boolean = false) {
-    if (!gUiActive || !gMasterOn || !pauseRestoreActive() || !isCnPlayerLayout()) return
+    if (!gUiActive || !gMasterOn || !pauseRestoreActive() || (!isCnPlayerLayout() && !isOversea74332())) return
     val views = rightBindingRecovery.views().filterIsInstance<View>()
     var rebound = 0
     for (view in views) {

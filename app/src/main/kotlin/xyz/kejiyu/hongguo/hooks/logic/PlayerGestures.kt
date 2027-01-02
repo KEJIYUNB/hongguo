@@ -14,7 +14,7 @@ internal fun Hooks.isRightControlTouch(event: MotionEvent): Boolean {
     val offset = IntArray(2)
     activity.window.decorView.rootView.getLocationOnScreen(offset)
     fun hit(view: View): Boolean {
-        if (!isInsideCurrentActivityDecor(view) || !view.isShown || view.width <= 0 || view.height <= 0) return false
+        if (view.width <= 0 || view.height <= 0 || !view.isShown || !isInsideCurrentActivityDecor(view)) return false
         if (!view.getGlobalVisibleRect(rect)) return false
         rect.offset(offset[0], offset[1])
         return rect.contains(event.rawX.toInt(), event.rawY.toInt())
@@ -74,7 +74,8 @@ internal fun Hooks.isCommentDialogCloseGraceActive(): Boolean {
     return closedAt > 0L && android.os.SystemClock.uptimeMillis() - closedAt in 0L..1200L
 }
 
-internal fun Hooks.doubleTapCommentEnabledForCurrentPage(): Boolean = gMasterOn && gDoubleTapCommentOn &&
+internal fun Hooks.doubleTapCommentEnabledForCurrentPage(): Boolean =
+    !PlayerLayoutEditor.blocksPlaybackGestures() && gMasterOn && gDoubleTapCommentOn &&
     (!FullscreenComment.isFullscreenActivity(gCurrentActivity) || gDoubleTapFullscreenOn && FullscreenComment.available())
 
 internal fun Hooks.suppressConfirmedDoubleTapLike(): Boolean =
@@ -100,7 +101,8 @@ internal fun Hooks.openCurrentCommentFromDoubleTap(): Boolean {
     val holderRoot = shortVideoHolderRoot(holder) ?: return false
     val identity = commentVideoIdentity(holder) ?: return false
     if (gVideoScrolling.keys.any { it.isAttachedToWindow }) return false
-    fun current(): Boolean = activity === gCurrentActivity && gMasterOn && gDoubleTapCommentOn &&
+    fun current(): Boolean = !PlayerLayoutEditor.blocksPlaybackGestures() &&
+        activity === gCurrentActivity && gMasterOn && gDoubleTapCommentOn &&
         currentCommentHolder() === holder && commentVideoIdentity(holder)?.let { identity.matches(it) } == true &&
         !gVideoScrolling.keys.any { it.isAttachedToWindow }
     val now = android.os.SystemClock.uptimeMillis()
@@ -125,6 +127,11 @@ internal fun Hooks.openCurrentCommentFromDoubleTap(): Boolean {
     try {
         findAgencyInObjectGraph(holder, gNames.rightViewAgency)?.let { rememberRightViewAgency(it) }
         val agencies = rightViewAgencySnapshot().filter { commentAgencyMatches(it, holderRoot, identity) }
+        if ((agencies.size != 1 || !current()) && agencies.isEmpty() && current()) {
+            if (performNativeCommentControlClick(holderRoot, ::current)) {
+                return accepted("current-page-control|vid=${identity.vid}")
+            }
+        }
         if (agencies.size != 1 || !current()) {
             LogUtil.warn("双击评论目标未就绪，拒绝使用其他视频入口 | holder=${holder.javaClass.name} | vid=${identity.vid} | matches=${agencies.size}")
             return false

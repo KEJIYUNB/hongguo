@@ -35,13 +35,13 @@ internal object HostCrashReporter {
     private var fallbackInstalled = false
     private val main by lazy { Handler(Looper.getMainLooper()) }
     private val lifecycle = object : Application.ActivityLifecycleCallbacks {
-        override fun onActivityCreated(activity: Activity, state: android.os.Bundle?) {}
+        override fun onActivityCreated(activity: Activity, state: android.os.Bundle?) { HostCrashDiagnostics.activity(activity, "created") }
         override fun onActivityStarted(activity: Activity) {}
         override fun onActivityResumed(activity: Activity) { resumed(activity) }
-        override fun onActivityPaused(activity: Activity) { if (current.get() === activity) current.clear() }
+        override fun onActivityPaused(activity: Activity) { HostCrashDiagnostics.activity(activity, "paused"); if (current.get() === activity) current.clear() }
         override fun onActivityStopped(activity: Activity) {}
         override fun onActivitySaveInstanceState(activity: Activity, state: android.os.Bundle) {}
-        override fun onActivityDestroyed(activity: Activity) { if (current.get() === activity) current.clear() }
+        override fun onActivityDestroyed(activity: Activity) { HostCrashDiagnostics.activity(activity, "destroyed"); if (current.get() === activity) current.clear() }
     }
 
     private fun directories(): List<File> {
@@ -51,11 +51,20 @@ internal object HostCrashReporter {
             ?: File("/storage/emulated/0/Android/media/$pkg/K_红果logs/crash"), privateDirectory)
     }
 
+    private fun sameHost(file: File): Boolean {
+        val version = runCatching {
+            val info = context?.packageManager?.getPackageInfo(pkg, 0) ?: return@runCatching null
+            "${info.versionName}(${info.longVersionCode})"
+        }.getOrNull() ?: return true
+        val head = runCatching { file.bufferedReader(Charsets.UTF_8).use { reader -> (1..8).mapNotNull { reader.readLine() } } }
+            .getOrNull() ?: return true
+        return head.any { it.contains("版本=$version") }
+    }
+
     internal fun capture(thread: Thread, error: Throwable) {
         if (pkg.isEmpty() || lastError === error || !capturing.compareAndSet(false, true)) return
         try {
             if (lastError === error) return
-            lastError = error
             val app = context ?: runCatching {
                 Class.forName("android.app.ActivityThread").getDeclaredMethod("currentApplication").invoke(null) as? Context
             }.getOrNull()?.takeIf { it.packageName == pkg }
@@ -69,8 +78,12 @@ internal object HostCrashReporter {
 系统=Android ${Build.VERSION.RELEASE} | SDK=${Build.VERSION.SDK_INT}
 设备=${Build.MANUFACTURER} ${Build.MODEL} | ABI=${Build.SUPPORTED_ABIS.joinToString()}
 捕获范围=Java/Kotlin 未捕获异常；不代表模块必然是崩溃原因
+${HostCrashDiagnostics.snapshot(app)}
 """
-            HostCrashStore.save(directories(), header, thread, error)?.let { captured.add(it.file.absolutePath) }
+            HostCrashStore.save(directories(), header, thread, error)?.let {
+                lastError = error
+                captured.add(it.file.absolutePath)
+            }
         } catch (_: Throwable) {
         } finally {
             capturing.set(false)
@@ -103,9 +116,16 @@ internal object HostCrashReporter {
         if (activity.packageName != pkg || process != pkg) return
         bind(activity)
         current = WeakReference(activity)
+        HostCrashDiagnostics.activity(activity, "resumed")
         if (shown || !reading.compareAndSet(false, true)) return
         worker.execute {
-            val reports = runCatching { HostCrashStore.pending(directories()).filter { it.file.absolutePath !in captured } }.getOrDefault(emptyList())
+            runCatching { HostCrashDiagnostics.collectExits(activity.applicationContext, pkg, process, directories()) }
+            val reports = runCatching {
+                val pending = HostCrashStore.pending(directories())
+                val reclaimed = pending.filter { it.summary == "java.lang.IllegalStateException: 系统记录内存不足退出，非必然崩溃" }
+                HostCrashStore.acknowledge(reclaimed)
+                pending.filter { it !in reclaimed && it.file.absolutePath !in captured && sameHost(it.file) }
+            }.getOrDefault(emptyList())
             main.post {
                 reading.set(false)
                 val owner = current.get()
@@ -154,6 +174,7 @@ internal object HostCrashReporter {
         if (targetPackage !in setOf("com.phoenix.read", "com.phoenix.read.oversea.gp")) return
         pkg = targetPackage
         process = processName
+        HostCrashDiagnostics.event("crash-monitor-install")
         fun hook(type: Class<*>, name: String, vararg params: Class<*>, action: (XposedInterface.Chain) -> Any?): Boolean {
             val id = "crash_${type.name}_${name}_${params.size}"
             if (id in hooked) return true

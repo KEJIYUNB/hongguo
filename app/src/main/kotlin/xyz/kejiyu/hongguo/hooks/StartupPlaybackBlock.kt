@@ -99,6 +99,7 @@ internal object StartupPlaybackBlock {
 
     private fun restoreAudio(engine: Any? = null) {
         synchronized(muted) {
+            if (muted.isEmpty() || engine != null && muted[engine]?.temporary != true) return
             val targets = if (engine == null) muted.keys.toCollection(ArrayList()) else listOf(engine)
             for (target in targets) {
                 val state = muted[target]?.takeIf { it.temporary } ?: continue
@@ -462,7 +463,8 @@ internal object StartupPlaybackBlock {
                         if (target != null && owner != null && engineField.get(owner) === target) {
                             val previous = players[target]
                             val entry = if (previous?.owner?.get() === owner) previous else Player(WeakReference(owner), pauseMethod, engineField)
-                            players[target] = entry
+                            if (previous !== entry) players[target] = entry
+                            if (name == "onCurrentPlaybackTimeUpdate" && !holding()) return@Hooker result
                             if (name == "onPrepare" || name == "onPrepared") {
                                 if (name == "onPrepare" || heldEntry(target) == null) {
                                     entry.frameKey = null

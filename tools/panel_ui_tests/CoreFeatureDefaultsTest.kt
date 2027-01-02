@@ -20,7 +20,6 @@ class CoreFeatureDefaultsTest {
     @Test fun runtimeInitialStateEnablesOnlyTheThreeRequestedFeatures() {
         val state = CoreFeatureDefaultsFixture()
         assertEquals(listOf(true, true, true), values(state))
-        assertFalse(state.gMasterOn)
     }
 
     @Test fun missingPreferencesEnableTheThreeWithoutWritingOrEnablingMaster() {
@@ -29,7 +28,6 @@ class CoreFeatureDefaultsTest {
         val state = CoreFeatureDefaultsFixture()
         state.load(preferences)
         assertEquals(listOf(true, true, true), values(state))
-        assertFalse(state.gMasterOn)
         assertTrue(preferences.all.isEmpty())
     }
 
@@ -45,7 +43,6 @@ class CoreFeatureDefaultsTest {
                 val state = CoreFeatureDefaultsFixture()
                 state.load(preferences)
                 assertEquals(expected, values(state))
-                assertTrue(state.gMasterOn)
                 assertEquals(original, preferences.all)
             }
         }
@@ -60,8 +57,7 @@ class CoreFeatureDefaultsTest {
             val state = CoreFeatureDefaultsFixture()
             state.load(preferences)
             assertEquals(keys.indices.map { it == missing }, values(state))
-            assertFalse(state.gMasterOn)
-            assertEquals(2, preferences.all.size)
+                assertEquals(2, preferences.all.size)
         }
     }
 
@@ -75,6 +71,5 @@ class CoreFeatureDefaultsTest {
         editor.commit()
         state.load(preferences)
         assertEquals(listOf(false, false, false), values(state))
-        assertFalse(state.gMasterOn)
     }
 }

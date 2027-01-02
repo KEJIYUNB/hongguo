@@ -36,7 +36,7 @@ class PauseTopInsetsTest {
         activity.actionBar?.hide()
         activity.resources.configuration.orientation = Configuration.ORIENTATION_PORTRAIT
         Hooks.gPkg = "com.phoenix.read"
-        Hooks.gTargetVersionCode = 75117L
+        Hooks.gTargetVersionCode = 75232L
         Hooks.gCurrentActivity = activity
         Hooks.gMasterOn = true
         Hooks.gUiActive = true
@@ -202,6 +202,38 @@ class PauseTopInsetsTest {
         Hooks.topNames[header] = "top_header_container"
         PauseTopInsets.refresh()
         assertEquals(140f, header.translationY, 0.1f)
+    }
+
+    @Test fun taskSnapshotKeepsThePausedHeaderUntilResumeOrWindowHandoff() {
+        val before=Hooks.gAppForeground
+        try {
+            Hooks.gAppForeground=true
+            Hooks.gPkg=TargetNames.OVERSEA_PACKAGE
+            Hooks.gTargetVersionCode=74332L
+            Hooks.topNames[header]="top_header_container"
+            PauseTopInsets.refresh()
+            assertEquals(140f,header.translationY,0.1f)
+            Hooks.gAppForeground=false
+            PauseTopInsets.stop(activity)
+            Hooks.gUiActive=false
+            inset(0,false)
+            activity.window.decorView.viewTreeObserver.dispatchOnGlobalLayout()
+            PauseTopInsets.refresh()
+            assertEquals(140f,header.translationY,0.1f)
+            Hooks.gAppForeground=true
+            Hooks.gUiActive=true
+            activity.window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            inset(96)
+            PauseTopInsets.refresh()
+            assertEquals(96f,header.translationY,0.1f)
+            Hooks.gAppForeground=false
+            Hooks.gCurrentActivity=null
+            PauseTopInsets.refresh()
+            assertEquals(0f,header.translationY,0.1f)
+        } finally {
+            Hooks.gAppForeground=before
+            Hooks.gUiActive=true
+        }
     }
 
     @Test fun continuousPlaybackTitleMovesWrapperOnly() {

@@ -32,8 +32,8 @@ internal object DexCacheStore {
         }
     }
 
-    private const val SCHEMA = "s14"
-    private const val CN_SCHEMA = "s17"
+    private const val SCHEMA = "s17"
+    private const val CN_SCHEMA = "s23"
 
     fun tag(pkg: String, versionCode: Long): String =
         "hongguo:$pkg:$versionCode:${if (pkg == TargetNames.CN_PACKAGE) CN_SCHEMA else SCHEMA}"
@@ -72,17 +72,32 @@ internal object DexCacheStore {
 }
 
 internal object DexTargetStore {
-    private const val PREFS = "kejiyu_dex_target_v18"
-    private fun prefs(pkg: String) = if (pkg == TargetNames.CN_PACKAGE) "kejiyu_dex_target_cn_v22" else PREFS
+    private const val PREFS = "kejiyu_dex_target_v20"
+    private fun prefs(pkg: String) = if (pkg == TargetNames.CN_PACKAGE) "kejiyu_dex_target_cn_v27" else PREFS
     private const val SEP = "\u001F"
 
     fun load(context: Context, pkg: String, versionCode: Long): TargetOverride? {
         val p = context.getSharedPreferences(prefs(pkg), Context.MODE_PRIVATE)
         if (p.getLong("version=$pkg", -1L) != versionCode) return null
         if (!p.getBoolean("complete", false)) return null
+        if (p.getString("newFeatureQuerySchema", "") != "3") return null
         if (p.getString("sourceIdentity", null) != DexSourceIdentity.key(context.applicationInfo)) return null
         fun s(k: String): String? = p.getString(k, null)?.takeIf { it.isNotBlank() }
         fun l(k: String): List<String>? = p.getString(k, null)?.takeIf { it.isNotBlank() }?.split(SEP)
+        if (pkg == TargetNames.CN_PACKAGE && versionCode == CnHost.CODE ||
+            pkg == TargetNames.OVERSEA_PACKAGE && versionCode == 74332L) {
+            val required = listOf("glassFrameClass", "glassBarClass", "glassTabListMethod", "glassItemClass",
+                "glassTypeMethod", "glassTextMethod", "glassActivityClass", "glassSelectedField", "glassNavigateMethod")
+            val missing = required.filter { s(it) == null }
+            if (missing.isNotEmpty()) {
+                LogUtil.warn("DEX适配表缺少玻璃导航契约，重新查询 | missing=$missing")
+                return null
+            }
+        }
+        if (pkg == TargetNames.OVERSEA_PACKAGE && versionCode == 74332L && l("rightBindingMethods").isNullOrEmpty()) {
+            LogUtil.warn("DEX适配表缺少国际版互动文字绑定，重新查询")
+            return null
+        }
         return runCatching {
             TargetOverride(
             shortHolder = s("shortHolder"),
@@ -151,6 +166,7 @@ internal object DexTargetStore {
             speedControllerSourceField = s("speedControllerSourceField"),
             speedControllerScopeMethod = s("speedControllerScopeMethod"),
             speedControllerCommitMethod = s("speedControllerCommitMethod"),
+            speedLayoutClass = s("speedLayoutClass"),
             speedLayoutTextMethod = s("speedLayoutTextMethod"),
             downloadConfigClass = s("downloadConfigClass"),
             danmakuEntranceClass = s("danmakuEntranceClass"),
@@ -172,9 +188,40 @@ internal object DexTargetStore {
             shortCleanManagerMethod = s("shortCleanManagerMethod"),
             autoplayPlayer = s("autoplayPlayer"),
             rightBindingMethods = l("rightBindingMethods"),
+            playerSpeedMethod = s("playerSpeedMethod"),
+            playerMediaKeyMethod = s("playerMediaKeyMethod"),
+            resolutionPreferenceMode = s("resolutionPreferenceMode"),
+            adVideoEndClass = s("adVideoEndClass"),
+            hostUiFamily = s("hostUiFamily"),
+            glassFrameClass = s("glassFrameClass"),
+            glassBarClass = s("glassBarClass"),
+            glassTabListMethod = s("glassTabListMethod"),
+            glassItemClass = s("glassItemClass"),
+            glassTypeMethod = s("glassTypeMethod"),
+            glassTextMethod = s("glassTextMethod"),
+            glassActivityClass = s("glassActivityClass"),
+            glassSelectedField = s("glassSelectedField"),
+            glassNavigateMethod = s("glassNavigateMethod"),
+            watchStatRecordModel = s("watchStatRecordModel"),
+            listenModeConfigHost = s("listenModeConfigHost"),
+            listenModeConfigGetter = s("listenModeConfigGetter"),
+            listenModeEntryClass = s("listenModeEntryClass"),
+            listenModeEntryMethod = s("listenModeEntryMethod"),
+            danmakuFactoryClass = s("danmakuFactoryClass"),
+            danmakuFactoryMethod = s("danmakuFactoryMethod"),
+
+            fullscreenWatchField = s("fullscreenWatchField"),
             missed = l("missed").orEmpty().toSet(),
             )
         }.getOrNull()
+    }
+
+    fun partialProblems(context: Context, pkg: String, versionCode: Long): List<String> {
+        val p = context.getSharedPreferences(prefs(pkg), Context.MODE_PRIVATE)
+        if (p.getLong("version=$pkg", -1L) != versionCode) return emptyList()
+        if (!p.getBoolean("complete", false)) return emptyList()
+        if (p.getString("sourceIdentity", null) != DexSourceIdentity.key(context.applicationInfo)) return emptyList()
+        return p.getString("partialProblems", null)?.takeIf { it.isNotBlank() }?.split(SEP).orEmpty()
     }
 
     fun clear(context: Context, pkg: String) {
@@ -184,9 +231,10 @@ internal object DexTargetStore {
         LogUtil.info("适配表已清空 | pkg=$pkg")
     }
 
-    fun save(context: Context, pkg: String, versionCode: Long, o: TargetOverride) {
+    fun save(context: Context, pkg: String, versionCode: Long, o: TargetOverride, partialProblems: List<String> = emptyList()) {
         val e = context.getSharedPreferences(prefs(pkg), Context.MODE_PRIVATE).edit().clear()
         e.putLong("version=$pkg", versionCode)
+        e.putString("newFeatureQuerySchema", "3")
         e.putString("sourceIdentity", DexSourceIdentity.key(context.applicationInfo))
         fun put(k: String, v: String?) { if (!v.isNullOrBlank()) e.putString(k, v) }
         fun putList(k: String, v: List<String>?) {
@@ -259,6 +307,7 @@ internal object DexTargetStore {
         put("speedControllerSourceField", o.speedControllerSourceField)
         put("speedControllerScopeMethod", o.speedControllerScopeMethod)
         put("speedControllerCommitMethod", o.speedControllerCommitMethod)
+        put("speedLayoutClass", o.speedLayoutClass)
         put("speedLayoutTextMethod", o.speedLayoutTextMethod)
         put("downloadConfigClass", o.downloadConfigClass)
         put("danmakuEntranceClass", o.danmakuEntranceClass)
@@ -280,7 +329,31 @@ internal object DexTargetStore {
         put("shortCleanManagerMethod", o.shortCleanManagerMethod)
         put("autoplayPlayer", o.autoplayPlayer)
         putList("rightBindingMethods", o.rightBindingMethods)
+        put("playerSpeedMethod", o.playerSpeedMethod)
+        put("playerMediaKeyMethod", o.playerMediaKeyMethod)
+        put("resolutionPreferenceMode", o.resolutionPreferenceMode)
+        put("adVideoEndClass", o.adVideoEndClass)
+        put("hostUiFamily", o.hostUiFamily)
+        put("glassFrameClass", o.glassFrameClass)
+        put("glassBarClass", o.glassBarClass)
+        put("glassTabListMethod", o.glassTabListMethod)
+        put("glassItemClass", o.glassItemClass)
+        put("glassTypeMethod", o.glassTypeMethod)
+        put("glassTextMethod", o.glassTextMethod)
+        put("glassActivityClass", o.glassActivityClass)
+        put("glassSelectedField", o.glassSelectedField)
+        put("glassNavigateMethod", o.glassNavigateMethod)
+        put("watchStatRecordModel", o.watchStatRecordModel)
+        put("listenModeConfigHost", o.listenModeConfigHost)
+        put("listenModeConfigGetter", o.listenModeConfigGetter)
+        put("listenModeEntryClass", o.listenModeEntryClass)
+        put("listenModeEntryMethod", o.listenModeEntryMethod)
+        put("danmakuFactoryClass", o.danmakuFactoryClass)
+        put("danmakuFactoryMethod", o.danmakuFactoryMethod)
+
+        put("fullscreenWatchField", o.fullscreenWatchField)
         putList("missed", o.missed.toList())
+        putList("partialProblems", partialProblems)
         e.putBoolean("complete", true)
         check(e.commit()) { "DEX适配表提交失败" }
         val ok = true

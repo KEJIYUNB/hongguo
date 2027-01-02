@@ -30,6 +30,14 @@ internal object AutoCloseStore {
     const val IDLE_ACTION = "experimental_idle_close_action"
     const val TIMED_REMINDER_SECONDS = "experimental_timed_close_reminder_seconds"
     const val IDLE_REMINDER_SECONDS = "experimental_idle_close_reminder_seconds"
+    const val TIMED_DISPLAY_SECONDS = "experimental_timed_close_reminder_display_seconds"
+    const val IDLE_DISPLAY_SECONDS = "experimental_idle_close_reminder_display_seconds"
+    const val TIMED_END_DIALOG = "experimental_timed_close_end_dialog"
+    const val IDLE_END_DIALOG = "experimental_idle_close_end_dialog"
+    const val TIMED_END_STYLE = "experimental_timed_close_end_style"
+    const val IDLE_END_STYLE = "experimental_idle_close_end_style"
+    const val TIMED_PAUSE_MODE = "experimental_timed_close_pause_mode"
+    const val IDLE_PAUSE_MODE = "experimental_idle_close_pause_mode"
     var timedEnabled = false
         private set
     var idleEnabled = false
@@ -41,12 +49,50 @@ internal object AutoCloseStore {
     private var timedReminderSeconds = 0
     private var idleReminderSeconds = 0
 
+    private var timedDisplaySeconds = AutoClosePolicy.DEFAULT_DISPLAY_SECONDS
+    private var idleDisplaySeconds = AutoClosePolicy.DEFAULT_DISPLAY_SECONDS
+    private var timedEndDialog = false
+    private var idleEndDialog = false
+    private var timedEndStyle = AutoCloseEndStyle.TOAST
+    private var idleEndStyle = AutoCloseEndStyle.TOAST
+    private var timedPauseMode = AutoClosePauseMode.NONE
+    private var idlePauseMode = AutoClosePauseMode.NONE
+
+    fun reminderDisplaySeconds(timed: Boolean): Int = if (timed) timedDisplaySeconds else idleDisplaySeconds
+    fun endDialog(timed: Boolean): Boolean = if (timed) timedEndDialog else idleEndDialog
+    fun endStyle(timed: Boolean): AutoCloseEndStyle = if (timed) timedEndStyle else idleEndStyle
+    fun pauseMode(timed: Boolean): AutoClosePauseMode = if (timed) timedPauseMode else idlePauseMode
+
+    fun setEndStyle(prefs: SharedPreferences?, timed: Boolean, style: AutoCloseEndStyle) {
+        if (timed) timedEndStyle = style else idleEndStyle = style
+        prefs?.edit()?.putString(if (timed) TIMED_END_STYLE else IDLE_END_STYLE, style.value)?.apply()
+    }
+
+    fun setEndDialog(prefs: SharedPreferences?, timed: Boolean, enabled: Boolean) {
+        if (timed) timedEndDialog = enabled else idleEndDialog = enabled
+        prefs?.edit()?.putBoolean(if (timed) TIMED_END_DIALOG else IDLE_END_DIALOG, enabled)?.apply()
+    }
+
+    fun setPauseMode(prefs: SharedPreferences?, timed: Boolean, mode: AutoClosePauseMode) {
+        if (timed) timedPauseMode = mode else idlePauseMode = mode
+        prefs?.edit()?.putString(if (timed) TIMED_PAUSE_MODE else IDLE_PAUSE_MODE, mode.value)?.apply()
+    }
+
     fun reminderSeconds(timed: Boolean): Int = if (timed) timedReminderSeconds else idleReminderSeconds
 
-    fun setReminderSeconds(prefs: SharedPreferences?, timed: Boolean, seconds: Int) {
+    fun setReminderSeconds(prefs: SharedPreferences?, timed: Boolean, seconds: Int,
+        displaySeconds: Int = reminderDisplaySeconds(timed)) {
         require(seconds in 0..AutoClosePolicy.MAX_REMINDER_SECONDS)
-        if (timed) timedReminderSeconds = seconds else idleReminderSeconds = seconds
-        prefs?.edit()?.putInt(if (timed) TIMED_REMINDER_SECONDS else IDLE_REMINDER_SECONDS, seconds)?.apply()
+        require(displaySeconds in 1..AutoClosePolicy.MAX_DISPLAY_SECONDS)
+        if (timed) {
+            timedReminderSeconds = seconds
+            timedDisplaySeconds = displaySeconds
+        } else {
+            idleReminderSeconds = seconds
+            idleDisplaySeconds = displaySeconds
+        }
+        prefs?.edit()?.putInt(if (timed) TIMED_REMINDER_SECONDS else IDLE_REMINDER_SECONDS, seconds)
+            ?.putInt(if (timed) TIMED_DISPLAY_SECONDS else IDLE_DISPLAY_SECONDS, displaySeconds)?.apply()
         AutoClose.refresh(reminder = timed)
     }
 
@@ -63,6 +109,18 @@ internal object AutoCloseStore {
         idleAction = AutoCloseAction.parse(prefs.getString(IDLE_ACTION, null))
         timedReminderSeconds = prefs.getInt(TIMED_REMINDER_SECONDS, 0).takeIf { it in 0..AutoClosePolicy.MAX_REMINDER_SECONDS } ?: 0
         idleReminderSeconds = prefs.getInt(IDLE_REMINDER_SECONDS, 0).takeIf { it in 0..AutoClosePolicy.MAX_REMINDER_SECONDS } ?: 0
+        timedDisplaySeconds = prefs.getInt(TIMED_DISPLAY_SECONDS, AutoClosePolicy.DEFAULT_DISPLAY_SECONDS)
+            .takeIf { it in 1..AutoClosePolicy.MAX_DISPLAY_SECONDS } ?: AutoClosePolicy.DEFAULT_DISPLAY_SECONDS
+        idleDisplaySeconds = prefs.getInt(IDLE_DISPLAY_SECONDS, AutoClosePolicy.DEFAULT_DISPLAY_SECONDS)
+            .takeIf { it in 1..AutoClosePolicy.MAX_DISPLAY_SECONDS } ?: AutoClosePolicy.DEFAULT_DISPLAY_SECONDS
+        timedEndDialog = prefs.getBoolean(TIMED_END_DIALOG, false)
+        idleEndDialog = prefs.getBoolean(IDLE_END_DIALOG, false)
+        timedPauseMode = AutoClosePauseMode.parse(prefs.getString(TIMED_PAUSE_MODE, null))
+        idlePauseMode = AutoClosePauseMode.parse(prefs.getString(IDLE_PAUSE_MODE, null))
+        timedEndStyle = if (prefs.contains(TIMED_END_STYLE)) AutoCloseEndStyle.parse(prefs.getString(TIMED_END_STYLE, null))
+            else if (prefs.getBoolean(TIMED_END_DIALOG, false)) AutoCloseEndStyle.DIALOG else AutoCloseEndStyle.TOAST
+        idleEndStyle = if (prefs.contains(IDLE_END_STYLE)) AutoCloseEndStyle.parse(prefs.getString(IDLE_END_STYLE, null))
+            else if (prefs.getBoolean(IDLE_END_DIALOG, false)) AutoCloseEndStyle.DIALOG else AutoCloseEndStyle.TOAST
     }
 
     fun setEnabled(prefs: SharedPreferences?, timed: Boolean, enabled: Boolean) {
@@ -100,6 +158,7 @@ internal object AutoClose {
     private var application: Application? = null
     private var closing = false
     private var completed = false
+    private var pendingReminder: AutoCloseReason? = null
     private var lastConfig = ""
     private var lastBlocked = ""
     private val check = Runnable { evaluate() }
@@ -127,6 +186,7 @@ internal object AutoClose {
         if (activity.packageName != expectedPackage() || !mainProcess()) return
         activeTouchDownTime = null
         activities[activity] = false
+        AutoCloseReminderDialog.dismiss()
         updateForeground(SystemClock.elapsedRealtime())
         evaluate()
     }
@@ -213,6 +273,7 @@ internal object AutoClose {
             }
         }
         hook(View::class.java, "dispatchPointerEvent", MotionEvent::class.java) { chain ->
+            if (!AutoCloseStore.idleEnabled || !Hooks.gMasterOn || closing) return@hook chain.proceed()
             val root = chain.thisObject as? View
             val event = chain.getArg(0) as? MotionEvent
             if (root?.context?.packageName == expectedPackage() && event != null) recordTouch(root, event)
@@ -220,6 +281,7 @@ internal object AutoClose {
         }
         for (type in listOf(Activity::class.java, Dialog::class.java)) {
             hook(type, "dispatchTouchEvent", MotionEvent::class.java) { chain ->
+                if (!AutoCloseStore.idleEnabled || !Hooks.gMasterOn || closing) return@hook chain.proceed()
                 val owner = chain.thisObject
                 val root = when (owner) {
                     is Activity -> owner.window?.decorView
@@ -243,6 +305,17 @@ internal object AutoClose {
             return
         }
         if (closing) return
+        if (restart != null) {
+            pendingReminder = null
+            AutoCloseReminderDialog.dismiss()
+            AutoCloseBar.dismiss()
+        }
+        if (pendingReminder != null && (!Hooks.gMasterOn ||
+                pendingReminder == AutoCloseReason.TIMED && !AutoCloseStore.timedEnabled ||
+                pendingReminder == AutoCloseReason.IDLE && !AutoCloseStore.idleEnabled)) {
+            pendingReminder = null
+            AutoCloseReminderDialog.dismiss()
+        }
         if (activity != null && !activity.isFinishing && !activity.isDestroyed) accept(activity)
         if (context == null || !mainProcess()) {
             val blocked = "process=${Application.getProcessName()} | context=${context != null}"
@@ -259,6 +332,8 @@ internal object AutoClose {
         val config = "master=${Hooks.gMasterOn} | timed=${AutoCloseStore.timedEnabled}/${AutoCloseStore.minutes(true)}" +
             " | idle=${AutoCloseStore.idleEnabled}/${AutoCloseStore.minutes(false)}" +
             " | action=${AutoCloseStore.action(true)}/${AutoCloseStore.action(false)}" +
+            " | endStyle=${AutoCloseStore.endStyle(true).value}/${AutoCloseStore.endStyle(false).value}" +
+            " | pauseMode=${AutoCloseStore.pauseMode(true).value}/${AutoCloseStore.pauseMode(false).value}" +
             " | reminderSeconds=${AutoCloseStore.reminderSeconds(true)}/${AutoCloseStore.reminderSeconds(false)}"
         state.configure(Hooks.gMasterOn, AutoCloseStore.timedEnabled, AutoCloseStore.minutes(true),
             AutoCloseStore.idleEnabled, AutoCloseStore.minutes(false), now)
@@ -279,9 +354,16 @@ internal object AutoClose {
         if (context == null || !mainProcess()) return "未启动：等待红果主进程初始化"
         if (closing) return "正在关闭红果"
         if (completed) return "本轮已完成，返回红果后重新计时"
-        val remaining = state.remaining(timed, SystemClock.elapsedRealtime()) ?: return "未启动：等待计时配置"
+        val pending = pendingReminder
+        if (pending != null && (pending == AutoCloseReason.TIMED) == timed) return "提前提醒：等待播放视频页面弹窗"
+        val now = SystemClock.elapsedRealtime()
+        val remaining = state.remaining(timed, now) ?: return "未启动：等待计时配置"
         val seconds = (remaining + 999L) / 1000L
-        val status = if (state.isForeground) "计时中" else "已暂停，返回红果继续"
+        val status = when {
+            state.isHeld -> "已停止计时"
+            state.isForeground -> "计时中"
+            else -> "已暂停，返回红果继续"
+        }
         return "$status，剩余 ${seconds / 60} 分 ${seconds % 60} 秒"
     }
 
@@ -308,6 +390,8 @@ internal object AutoClose {
         updateForeground(now)
         val reason = state.due(now)
         if (reason != null) {
+            pendingReminder = null
+            LogUtil.info("自动关闭到点执行 | reason=$reason | endStyle=${AutoCloseStore.endStyle(reason == AutoCloseReason.TIMED).value}")
             close(reason)
             return
         }
@@ -315,22 +399,103 @@ internal object AutoClose {
         val seconds = AutoCloseStore.reminderSeconds(next == AutoCloseReason.TIMED)
         if (next != null) {
             state.takeReminder(next, seconds, now)?.let { remaining ->
-                val timed = next == AutoCloseReason.TIMED
-                val title = if (timed) "定时关闭" else "无触控自动关闭"
-                val action = if (AutoCloseStore.action(timed) == AutoCloseAction.HOME) "退出到桌面" else "结束红果进程"
-                Toast.makeText(context, "$title：剩余 $remaining 秒，即将$action", Toast.LENGTH_LONG).show()
+                if (!remind(next == AutoCloseReason.TIMED, remaining, true)) pendingReminder = next
+            }
+        }
+        val pending = pendingReminder
+        if (pending != null) {
+            val remaining = state.remaining(pending == AutoCloseReason.TIMED, now)
+            if (remaining == null || remaining <= 0L) {
+                pendingReminder = null
+            } else if (remind(pending == AutoCloseReason.TIMED, (remaining + 999L) / 1000L, false)) {
+                pendingReminder = null
+            } else {
+                main.postDelayed(check, AutoClosePolicy.DIALOG_RETRY_MS)
+                return
             }
         }
         listOfNotNull(state.delay(now), next?.let { state.reminderDelay(it, seconds, now) })
             .minOrNull()?.let { main.postDelayed(check, it.coerceAtLeast(1L)) }
     }
 
+    private fun remind(timed: Boolean, remainingSeconds: Long, first: Boolean): Boolean {
+        if (first) applyReminderPause(timed)
+        val text = AutoClosePolicy.reminderText(timed, remainingSeconds, AutoCloseStore.action(timed))
+        if (AutoCloseStore.endStyle(timed) == AutoCloseEndStyle.DIALOG) {
+            val activity = playbackActivity() ?: return false
+            val title = if (timed) "定时关闭" else "无触控自动关闭"
+            val countdown = "还有 ${AutoClosePolicy.countdown(remainingSeconds)}"
+            val detail = "到点将${if (AutoCloseStore.action(timed) == AutoCloseAction.HOME) "退出到桌面" else "直接结束红果进程"}"
+            return AutoCloseReminderDialog.show(activity, title, countdown, detail,
+                AutoCloseStore.reminderDisplaySeconds(timed)) { resetFromBar(timed) }
+        }
+        if (AutoCloseBar.show(Hooks.gCurrentActivity, text, "重置时长", "不再提示",
+                AutoCloseStore.reminderDisplaySeconds(timed)) { resetFromBar(timed) }) return true
+        Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+        return true
+    }
+
+    private fun pauseCurrentVideo(): Boolean {
+        val holder = Hooks.currentShortVideoHolder()?.first ?: return false
+        val player = Hooks.holderPlayers[holder]?.get() ?: return false
+        val method = runCatching { player.javaClass.getMethod("pause") }.getOrNull() ?: return false
+        return runCatching {
+            method.invoke(player)
+            LogUtil.info("自动关闭：已请求暂停视频 | class=${player.javaClass.name}")
+            true
+        }.getOrElse {
+            LogUtil.warn("自动关闭：暂停视频失败 | ${it.javaClass.simpleName}")
+            false
+        }
+    }
+
+    private fun applyReminderPause(timed: Boolean) {
+        val mode = AutoCloseStore.pauseMode(timed)
+        if (mode == AutoClosePauseMode.NONE) return
+        val paused = pauseCurrentVideo()
+        if (mode == AutoClosePauseMode.STOP_TIMER) {
+            state.hold(SystemClock.elapsedRealtime())
+            LogUtil.info("自动关闭提醒：暂停视频并停止计时 | timed=$timed | videoPaused=$paused")
+        } else {
+            LogUtil.info("自动关闭提醒：暂停视频不停止计时 | timed=$timed | videoPaused=$paused")
+        }
+    }
+
+    private fun playbackActivity(): Activity? {
+        val current = Hooks.gCurrentActivity ?: return null
+        if (current.isFinishing || current.isDestroyed) return null
+        if (activities[current] == false) return null
+        if (AutoClosePolicy.isPlaybackActivity(current.javaClass.name)) return current
+        if (Hooks.currentShortVideoHolder() != null) return current
+        return null
+    }
+
+    fun onVideoPlayback(paused: Boolean) {
+        if (paused || !state.isHeld) return
+        state.releaseHold(SystemClock.elapsedRealtime())
+        LogUtil.info("自动关闭：视频恢复播放，继续计时")
+        refresh()
+    }
+
+    private fun resetFromBar(timed: Boolean) {
+        val title = if (timed) "定时关闭" else "无触控自动关闭"
+        val minutes = AutoCloseStore.minutes(timed)
+        refresh(restart = timed)
+        if (AutoCloseStore.endStyle(timed) != AutoCloseEndStyle.DIALOG) {
+            Toast.makeText(context, "${title}已重置为 $minutes 分钟", Toast.LENGTH_SHORT).show()
+        }
+        LogUtil.info("自动关闭已重置 | ${if (timed) "timed" else "idle"} | minutes=$minutes")
+    }
+
     private fun close(reason: AutoCloseReason) {
         val app = context ?: return
         if (!Hooks.gMasterOn || !mainProcess() || app.packageName != expectedPackage()) return
         closing = true
+        AutoCloseReminderDialog.dismiss()
+        pendingReminder = null
         state.clear()
         activeTouchDownTime = null
+        AutoCloseBar.dismiss()
         val action = AutoCloseStore.action(reason == AutoCloseReason.TIMED)
         LogUtil.info("实验性自动关闭 | 原因=$reason | package=${Hooks.gPkg} | action=${action.value}")
         if (action == AutoCloseAction.HOME) {
@@ -362,6 +527,9 @@ internal object AutoClose {
 
     internal fun stop() {
         main.removeCallbacks(check)
+        AutoCloseBar.clear()
+        AutoCloseReminderDialog.clear()
+        pendingReminder = null
         application?.unregisterActivityLifecycleCallbacks(lifecycle)
         application = null
         state.clear()

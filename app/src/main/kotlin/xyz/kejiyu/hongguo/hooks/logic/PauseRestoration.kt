@@ -59,6 +59,11 @@ internal fun Hooks.restoreAllSavedViews() {
 }
 
 internal fun Hooks.forceRestoreBottomChrome(reason: String = "toggle") {
+    if (isCnLegacy63599() && bottomTabsHidden()) {
+        forceRestoreBottomNavTree()
+        LogUtil.info("底部布局保持隐藏，跳过恢复重排 | reason=$reason")
+        return
+    }
     forceRestoreBottomNavTree()
     updateHomeTabReserves(findNativeMainBottomFrame(gCurrentActivity))
     val masks = synchronized(gKnownBottomBackdropViews) { gKnownBottomBackdropViews.keys.toList() }
@@ -80,7 +85,8 @@ internal fun Hooks.forceRestoreBottomNavTree() {
     }
     findNativeMainBottomFrame(gCurrentActivity)?.let { targets.add(it) }
     for (view in targets) {
-        if (gMasterOn && pauseRestoreActive()) forceOnePauseRestoreView(view)
+        if (gMasterOn && bottomTabsHidden()) collapseNativeMainBottomFrame(view)
+        else if (gMasterOn && pauseRestoreActive()) forceOnePauseRestoreView(view)
         else restoreView(view)
     }
 }
@@ -88,6 +94,7 @@ internal fun Hooks.forceRestoreBottomNavTree() {
 internal fun Hooks.forceOnePauseRestoreView(v: View?) {
     if (v == null || v is android.view.ViewStub || HomeChannelControls.contains(v) || BottomTabControls.contains(v) || isVideoRenderNode(v)) return
     if (qualityNoticeBlockingEnabled() && isKnownQualityNoticeView(v)) return
+    if (bottomTabsHidden() && (isMainBottomNavContainer(v) || isNativeVideoFeedBottomMask(v))) return
     val saved = synchronized(gSavedViewStates) { gSavedViewStates[v] }
     val maskVisibility = synchronized(gForcedShortMaskVisibility) { gForcedShortMaskVisibility[v] }
     val paused = synchronized(gPauseForcedStates) { gPauseForcedStates[v] }

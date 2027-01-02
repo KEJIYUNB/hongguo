@@ -42,10 +42,11 @@ internal object StatusScreenRules {
     private val refresh = Runnable {
         queued = false
         val activity = Hooks.gCurrentActivity ?: return@Runnable
-        if (StatusScreenPolicy.enabled && !activity.isFinishing && !activity.isDestroyed) Hooks.applyStatusBarPolicy(activity)
+        if (!activity.isFinishing && !activity.isDestroyed) Hooks.applyStatusBarPolicy(activity)
     }
 
-    private fun supported(): Boolean = Hooks.gPkg == "com.phoenix.read" && Hooks.gTargetVersionCode == CnHost.CODE ||
+    private fun supported(): Boolean = Hooks.gPkg == "com.phoenix.read" &&
+        (Hooks.gTargetVersionCode == CnHost.CODE || Hooks.gTargetVersionCode == 63599L) ||
         Hooks.gPkg == "com.phoenix.read.oversea.gp" && Hooks.gTargetVersionCode == 74332L
 
     private fun value(target: Any, name: String): Any? = runCatching {
@@ -54,7 +55,11 @@ internal object StatusScreenRules {
 
     private fun currentTab(activity: Activity): String {
         if (activity.javaClass.name != MAIN || !supported()) return ""
-        val field = if (Hooks.gPkg == "com.phoenix.read") "d" else "c"
+        val field = when {
+            Hooks.gPkg != "com.phoenix.read" -> "c"
+            Hooks.gTargetVersionCode == 63599L -> "b"
+            else -> "d"
+        }
         return runCatching {
             val target = activity.javaClass.getDeclaredField(field).apply { isAccessible = true }
             if (target.type.name != TAB) "" else (target.get(activity) as? Enum<*>)?.name.orEmpty()
@@ -67,7 +72,7 @@ internal object StatusScreenRules {
 
     fun changed() {
         dirty = true
-        if (!StatusScreenPolicy.enabled || queued) return
+        if (!Hooks.gMasterOn || !Hooks.gStatusOn || queued) return
         queued = true
         main.post(refresh)
     }
@@ -103,8 +108,11 @@ internal object StatusScreenRules {
             for (child in children.filterNotNull()) visit(child, depth + 1)
         }
         val selected = if (name == MAIN) runCatching {
-            activity.javaClass.methods.single { it.name == (if (Hooks.gPkg == "com.phoenix.read") "S1" else "G1") &&
-                it.parameterCount == 0 && it.returnType.name == "com.dragon.read.base.AbsFragment" }.invoke(activity)
+            activity.javaClass.methods.single { it.name == when {
+                Hooks.gPkg != "com.phoenix.read" -> "G1"
+                Hooks.gTargetVersionCode == 63599L -> "K"
+                else -> "S1"
+            } && it.parameterCount == 0 && it.returnType.name == "com.dragon.read.base.AbsFragment" }.invoke(activity)
         }.getOrNull() else null
         if (selected != null) visit(selected, 0) else {
             val manager = value(activity, "getSupportFragmentManager")
@@ -152,7 +160,11 @@ internal object StatusScreenRules {
         }.onFailure { LogUtil.warn("状态栏界面事件未安装 | $name: $it") }
         runCatching {
             val type = Class.forName(MAIN, false, loader)
-            for (method in type.declaredMethods.filter { it.parameterTypes.map { type -> type.name } == listOf(TAB, TAB, "java.lang.String") }) {
+            val shapes = setOf(
+                listOf(TAB, TAB, "java.lang.String"),
+                listOf(TAB, "boolean", "boolean", "java.lang.String", "boolean", "boolean"),
+            )
+            for (method in type.declaredMethods.filter { it.parameterTypes.map { p -> p.name } in shapes }) {
                 module.hook(method).setId("statusScreenMain_${method.name}")
                     .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                     .intercept(XposedInterface.Hooker { chain -> val result = chain.proceed(); changed(); result })

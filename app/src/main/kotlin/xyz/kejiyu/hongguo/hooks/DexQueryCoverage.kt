@@ -7,6 +7,22 @@ import java.security.MessageDigest
 internal val UNUSED_TARGET_FIELDS = setOf("shortNativeClearField", "shortMultiSpeedFlagField")
 
 internal fun TargetOverride.values(): Map<String, Any?> = linkedMapOf(
+    "glassFrameClass" to glassFrameClass?.takeIf { it.isNotBlank() },
+    "glassBarClass" to glassBarClass?.takeIf { it.isNotBlank() },
+    "glassTabListMethod" to glassTabListMethod?.takeIf { it.isNotBlank() },
+    "glassItemClass" to glassItemClass?.takeIf { it.isNotBlank() },
+    "glassTypeMethod" to glassTypeMethod?.takeIf { it.isNotBlank() },
+    "glassTextMethod" to glassTextMethod?.takeIf { it.isNotBlank() },
+    "glassActivityClass" to glassActivityClass?.takeIf { it.isNotBlank() },
+    "glassSelectedField" to glassSelectedField?.takeIf { it.isNotBlank() },
+    "glassNavigateMethod" to glassNavigateMethod?.takeIf { it.isNotBlank() },
+
+    "fullscreenWatchField" to fullscreenWatchField?.takeIf { it.isNotBlank() },
+    "hostUiFamily" to hostUiFamily?.takeIf { it.isNotBlank() },
+    "adVideoEndClass" to adVideoEndClass?.takeIf { it.isNotBlank() },
+    "resolutionPreferenceMode" to resolutionPreferenceMode?.takeIf { it.isNotBlank() },
+    "playerMediaKeyMethod" to playerMediaKeyMethod?.takeIf { it.isNotBlank() },
+    "playerSpeedMethod" to playerSpeedMethod?.takeIf { it.isNotBlank() },
     "shortHolder" to shortHolder?.takeIf { it.isNotBlank() },
     "holderBaseS1" to holderBaseS1?.takeIf { it.isNotBlank() },
     "shortControlsMethod" to shortControlsMethod?.takeIf { it.isNotBlank() },
@@ -73,6 +89,7 @@ internal fun TargetOverride.values(): Map<String, Any?> = linkedMapOf(
     "speedControllerSourceField" to speedControllerSourceField?.takeIf { it.isNotBlank() },
     "speedControllerScopeMethod" to speedControllerScopeMethod?.takeIf { it.isNotBlank() },
     "speedControllerCommitMethod" to speedControllerCommitMethod?.takeIf { it.isNotBlank() },
+    "speedLayoutClass" to speedLayoutClass?.takeIf { it.isNotBlank() },
     "speedLayoutTextMethod" to speedLayoutTextMethod?.takeIf { it.isNotBlank() },
     "downloadConfigClass" to downloadConfigClass?.takeIf { it.isNotBlank() },
     "danmakuEntranceClass" to danmakuEntranceClass?.takeIf { it.isNotBlank() },
@@ -94,6 +111,13 @@ internal fun TargetOverride.values(): Map<String, Any?> = linkedMapOf(
     "shortCleanManagerMethod" to shortCleanManagerMethod?.takeIf { it.isNotBlank() },
     "autoplayPlayer" to autoplayPlayer?.takeIf { it.isNotBlank() },
     "rightBindingMethods" to rightBindingMethods.takeIf { !it.isNullOrEmpty() },
+    "watchStatRecordModel" to watchStatRecordModel?.takeIf { it.isNotBlank() },
+    "listenModeConfigHost" to listenModeConfigHost?.takeIf { it.isNotBlank() },
+    "listenModeConfigGetter" to listenModeConfigGetter?.takeIf { it.isNotBlank() },
+    "listenModeEntryClass" to listenModeEntryClass?.takeIf { it.isNotBlank() },
+    "listenModeEntryMethod" to listenModeEntryMethod?.takeIf { it.isNotBlank() },
+    "danmakuFactoryClass" to danmakuFactoryClass?.takeIf { it.isNotBlank() },
+    "danmakuFactoryMethod" to danmakuFactoryMethod?.takeIf { it.isNotBlank() },
  )
 
 internal fun TargetOverride.normalized(): TargetOverride {

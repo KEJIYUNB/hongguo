@@ -110,32 +110,34 @@ internal fun Hooks.installPlaybackHooks(module: MainHook, classLoader: ClassLoad
     shortVideoHolderClasses.forEachIndexed { classIndex, className ->
         try {
             val c = Class.forName(className, false, classLoader)
-            ham(c, gNames.shortStateMethod, "shortState_${classIndex}") { chain ->
-                val result = chain.proceed()
-                try {
-                    val holder = chain.thisObject
-                    val state = chain.args.firstOrNull { it is Int } as? Int
-                    registerShortVideoHolder(holder, state, chain.args.firstOrNull())
-                    if (state == 1 || state == 2) {
-                        LogUtil.info("播放状态回调命中 | class=$className | method=${gNames.shortStateMethod} | state=$state | visible=${isShortVideoHolderVisible(holder)}")
-                        if (Looper.myLooper() == Looper.getMainLooper()) syncShortVideoMask(holder)
-                        onPlaybackSignal(chain.thisObject, state == 2, "$className#${gNames.shortStateMethod}=$state", holder = true)
-                        if (state == 1) scheduleDefaultSpeedApply("$className#${gNames.shortStateMethod}=1")
-                    }
-                } catch (e: Throwable) {
-                    LogUtil.warn("short-video playback parse failed: $className: $e")
-                }
-                result
+            c.declaredMethods.filter { AdaptiveUiContracts.matchesState(it, gNames.shortStateMethod) }.forEachIndexed { methodIndex, method ->
+                module.hook(method).setId("shortState_${classIndex}_$methodIndex")
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain ->
+                        val result = chain.proceed()
+                        try {
+                            val holder = chain.thisObject
+                            val state = chain.args.firstOrNull { it is Int } as? Int
+                            registerShortVideoHolder(holder, state, chain.args.firstOrNull())
+                            if (state == 1 || state == 2) {
+                                LogUtil.info("播放状态回调命中 | class=$className | method=${gNames.shortStateMethod} | state=$state | visible=${isShortVideoHolderVisible(holder)}")
+                                if (Looper.myLooper() == Looper.getMainLooper()) syncShortVideoMask(holder)
+                                onPlaybackSignal(chain.thisObject, state == 2, "$className#${gNames.shortStateMethod}=$state", holder = true)
+                                if (state == 1) scheduleDefaultSpeedApply("$className#${gNames.shortStateMethod}=1")
+                            }
+                        } catch (e: Throwable) {
+                            LogUtil.warn("short-video playback parse failed: $className: $e")
+                        }
+                        result
+                    })
+                shortPlaybackHookCount++
             }
-            shortPlaybackHookCount++
         } catch (_: Throwable) {}
     }
 
     try {
         val holderCls = Class.forName(gNames.shortHolder, false, classLoader)
         holderCls.declaredMethods.filter { m ->
-            m.name == gNames.shortStateMethod && m.parameterCount == 2 &&
-                m.parameterTypes[1] == Integer.TYPE
+            AdaptiveUiContracts.matchesState(m, gNames.shortStateMethod)
         }.forEachIndexed { index, method ->
             module.hook(method).setId("shortStateD0_$index")
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
@@ -345,7 +347,7 @@ internal fun Hooks.installPlaybackHooks(module: MainHook, classLoader: ClassLoad
         while (parent != null && parent != Any::class.java) {
             val parentClass = parent
             parentClass.declaredMethods
-                .filter { it.name == gNames.shortStateMethod }
+                .filter { AdaptiveUiContracts.matchesState(it, gNames.shortStateMethod) }
                 .forEachIndexed { methodIndex, method ->
                     try {
                         module.hook(method)

@@ -121,6 +121,10 @@ open class ShortPlayer(var engine:TTVideoEngine):VideoEngineCallback {
  fun onPlaybackStateChanged(engine:TTVideoEngine,state:Int) {Registry.call(this,"onPlaybackStateChanged",arrayOf(TTVideoEngine::class.java,Integer.TYPE),engine,state,original={callbacks++;Unit})}
 }
 class ForeignPlayer:VideoEngineCallback
+class WidePlayer(engine:TTVideoEngine):ShortPlayer(engine) {
+ @JvmField var H0:com.dragon.read.component.shortvideo.data.saas.video.SaasVideoData?=kotlin.run { null }
+ @JvmField var y1:com.dragon.read.component.shortvideo.data.saas.video.SaasVideoData?=com.dragon.read.component.shortvideo.data.saas.video.SaasVideoData()
+}
 '''
     files['Dialog.kt'] = '''package com.dragon.read.widget.dialog
 class DialogBase
@@ -405,6 +409,17 @@ fun main() {
  val settledWrites=old.muteWrites;old.setIsMute(false);old.drainMute();StartupPlaybackBlock.schedule();old.drainMute()
  verify(!old.muted&&old.muteWrites==settledWrites+1,"stale player registry cannot intercept engine owned by another player")
  Hooks.gMasterOn=false;Hooks.gAutoPlayOff=false;StartupPlaybackBlock.refreshAudio()
+ Hooks.gMasterOn=true;Hooks.gAutoPlayOff=true
+ val wideEngine=TTVideoEngine();val widePlayer=fixture.WidePlayer(wideEngine)
+ StartupPlaybackBlock.install(module,loader,fixture.WidePlayer::class.java.name)
+ wideEngine.setVideoEngineCallback(widePlayer);root.add(widePlayer.render)
+ StartupPlaybackBlock.arm();wideEngine.play();widePlayer.onPrepared(wideEngine);widePlayer.onRenderStart(wideEngine);draw()
+ verify(wideEngine.state==2&&widePlayer.nativePauseCalls==1,"several bound data fields sharing one identity still pause after first frame")
+ StartupPlaybackBlock.arm();widePlayer.y1=com.dragon.read.component.shortvideo.data.saas.video.SaasVideoData("series","other","")
+ val widePauses=widePlayer.nativePauseCalls
+ wideEngine.play();widePlayer.onPrepared(wideEngine);widePlayer.onRenderStart(wideEngine);draw()
+ verify(wideEngine.state==1&&widePlayer.nativePauseCalls==widePauses,"conflicting data field identities are not guessed")
+ root.children.remove(widePlayer.render)
  val hidden=object:ClassLoader(loader){override fun loadClass(name:String,resolve:Boolean):Class<*> {if(name=="com.dragon.read.component.biz.impl.update.UpdateManager")throw ClassNotFoundException(name);return super.loadClass(name,resolve)}}
  val initial=Registry.hooks.size;AppUpdateBlock.install(module,hidden)
  verify(Registry.hooks.size==initial,"overseas empty default service not falsely hooked")

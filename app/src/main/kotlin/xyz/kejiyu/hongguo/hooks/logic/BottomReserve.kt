@@ -112,7 +112,7 @@ internal fun Hooks.refoldBottomReserve() {
 
 internal fun Hooks.scanTreeFeedSeriesEntryBar(v: View?) {
 
-    if (v == null || !gMasterOn || !gPlayerOn || (pauseRestoreActive())) return
+    if (v == null || !gMasterOn || !gPlayerOn || pauseRestoreActive()) return
     if (isFeedSeriesEntryBar(v)) { collapseFeedSeriesEntryBar(v); return }
     if (v is ViewGroup) for (i in 0 until v.childCount) scanTreeFeedSeriesEntryBar(v.getChildAt(i))
 }
@@ -134,8 +134,7 @@ internal fun Hooks.isKnownSeriesBarAny(v: View?): Boolean = if (v == null) false
     synchronized(gKnownFullSeriesEntryViews) { gKnownFullSeriesEntryViews.containsKey(v) }
 
 internal fun Hooks.rehideKnownSeriesBars() {
-    if (isOversea74332() || !CatalogVisibilityPolicy.hideEntry(gMasterOn, gPlayerOn,
-            pauseRestoreActive())) return
+    if (isOversea74332() || !CatalogVisibilityPolicy.hideEntry(gMasterOn, gPlayerOn, pauseRestoreActive())) return
     val bars = mutableListOf<View>()
     synchronized(gKnownFeedSeriesEntryViews) { bars.addAll(gKnownFeedSeriesEntryViews.keys) }
     synchronized(gKnownFullSeriesEntryViews) { bars.addAll(gKnownFullSeriesEntryViews.keys) }
@@ -223,9 +222,7 @@ internal fun Hooks.dumpSeriesEntryAncestry() {
 internal fun Hooks.isHomeBottomBackdropMarker(v: View?): Boolean {
     if (gPkg !in setOf(TargetNames.CN_PACKAGE, TargetNames.OVERSEA_PACKAGE) ||
         v == null || !isInsideCurrentActivityDecor(v)) return false
-    val markerName = viewEntryName(v)
-    val markerMatched = markerName == if (gPkg == TargetNames.CN_PACKAGE) "arx" else "bottom_tab_mask"
-    if (!markerMatched) return false
+    if (!isNativeVideoFeedBottomMask(v)) return false
     val dm = try { v.resources.displayMetrics } catch (_: Throwable) { return false }
     val density = dm.density.coerceAtLeast(0.1f)
     val width = if (v.width > 0) v.width else v.measuredWidth

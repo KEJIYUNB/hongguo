@@ -5,3 +5,5 @@ open class LinearLayout {
 }
 
 open class TextView:android.view.View()
+
+open class Toast {fun show() {};fun cancel() {};fun setDuration(value: Int) {}}

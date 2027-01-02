@@ -88,6 +88,25 @@ object Preference {
   } as? Resolution
 }
 class NonStaticPreference { fun read(series:String?):Resolution=Resolution.Standard }
+class LegacyPreference {
+ fun read(series:String?):Resolution?=Registry.invoke(
+  LegacyPreference::class.java.getDeclaredMethod("read",String::class.java),listOf(series)) {Resolution.Standard} as? Resolution
+ fun decode(series:String?):Resolution=Resolution.High
+}
+class LegacyController {
+ val preference=LegacyPreference()
+ var configs=0
+ var last:Resolution?=kotlin.run { null }
+ fun before(model:VideoModel?) {}
+ fun load(model:VideoModel?,block:()->Unit = {}) {
+  Registry.invoke(LegacyController::class.java.getDeclaredMethod("before",VideoModel::class.java),listOf(model)) {
+   if(model?.fail==true) error("legacy native model failure")
+   val values=model?.resolutions.orEmpty().filterNotNull()
+   last=if(values.size<=1) values.firstOrNull() else preference.read("series").takeIf {it in values} ?: values.firstOrNull()
+   configs++;block();
+  }
+ }
+}
 class Controller {
  var nativeCalls=0
  var configs=0
@@ -232,6 +251,42 @@ fun main() {
  QualitySelection.install(MainHook(),Controller::class.java.classLoader,Controller::class.java.name,
   emptyList(),Preference::class.java.name,"read")
  verify(Registry.hooks.isEmpty(),"incomplete query never installs fallback switching")
+ Registry.hooks.clear()
+ val legacy=LegacyController()
+ QualitySelection.install(MainHook(),legacy.javaClass.classLoader,legacy.javaClass.name,listOf("before"),
+  LegacyPreference::class.java.name,"read","instance")
+ verify(Registry.hooks.size==2,"legacy instance preference and model hook installed")
+ Hooks.gMasterOn=true;Hooks.gMaxQualityOn=true
+ legacy.load(model(Resolution.Standard,Resolution.ExtremelyHigh))
+ verify(legacy.last==Resolution.ExtremelyHigh&&legacy.configs==1,"legacy actual native selection chooses supported highest once")
+ verify(legacy.preference.read("outside")==Resolution.Standard,"legacy outside model scope unchanged")
+ verify(legacy.preference.decode("outside")==Resolution.High,"legacy unrelated same parameter decode unchanged")
+ val nested=LegacyController()
+ legacy.load(model(Resolution.Standard,Resolution.ExtremelyHigh)) {
+  nested.load(model(Resolution.Standard,Resolution.High))
+  verify(legacy.preference.read("outer")==Resolution.ExtremelyHigh,"legacy nested selection restores caller scope")
+ }
+ verify(nested.last==Resolution.High,"legacy nested player has its own supported set")
+ Hooks.gMaxQualityOn=false
+ legacy.load(model(Resolution.Standard,Resolution.ExtremelyHigh))
+ verify(legacy.last==Resolution.Standard,"legacy feature off preserves native selection")
+ Hooks.gMaxQualityOn=true;Hooks.gMasterOn=false
+ legacy.load(model(Resolution.Standard,Resolution.ExtremelyHigh))
+ verify(legacy.last==Resolution.Standard,"legacy master off preserves native selection")
+ Hooks.gMasterOn=true
+ verify(runCatching {legacy.load(VideoModel(arrayOf(Resolution.Standard,Resolution.EightK),fail=true))}.isFailure,
+  "legacy model exception is propagated")
+ verify(legacy.preference.read("outside")==Resolution.Standard,"legacy exception clears scope")
+ Registry.hooks.clear()
+ QualitySelection.install(MainHook(),legacy.javaClass.classLoader,legacy.javaClass.name,listOf("before"),
+  LegacyPreference::class.java.name,"read","static")
+ verify(Registry.hooks.isEmpty(),"legacy wrong cached invocation mode rejected")
+ QualitySelection.install(MainHook(),legacy.javaClass.classLoader,legacy.javaClass.name,listOf("before"),
+  LegacyPreference::class.java.name,"read","unknown")
+ verify(Registry.hooks.isEmpty(),"unknown preference mode rejected")
+ QualitySelection.install(MainHook().apply {failAt=2},legacy.javaClass.classLoader,legacy.javaClass.name,listOf("before"),
+  LegacyPreference::class.java.name,"read","instance")
+ verify(Registry.hooks.isEmpty(),"legacy partial installation rolled back")
  for(value in Resolution.entries.filter {it !in setOf(Resolution.Auto,Resolution.Undefined,Resolution.Unknown)}) {
   verify(QualitySelection.highest(model(Resolution.Auto,value,Resolution.Undefined))==value,"rank known ${value.name}")
  }
@@ -279,7 +334,7 @@ def main():
             (work / name).write_text(text)
         subprocess.run(['java', '-cp', compiler, 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler', '-nowarn',
                         '-no-stdlib', '-no-reflect', '-classpath', stdlib, '-d', str(work / 'classes')]
-                       + [str(path) for path in work.glob('*.kt')] + [str(source / 'QualitySelection.kt')], check=True)
+                       + [str(path) for path in work.glob('*.kt')] + [str(source / 'QualitySelection.kt'), str(source / 'AdaptiveUiContracts.kt')], check=True)
         runtime = str(work / 'classes') + ':' + stdlib
         if args.minified:
             program = work / 'program.jar'
@@ -287,7 +342,7 @@ def main():
             with zipfile.ZipFile(program, 'w') as app, zipfile.ZipFile(libraries, 'w') as lib:
                 for path in (work / 'classes').rglob('*.class'):
                     name = path.relative_to(work / 'classes').as_posix()
-                    destination = app if name.startswith('xyz/kejiyu/hongguo/hooks/QualitySelection') else lib
+                    destination = app if name.startswith(('xyz/kejiyu/hongguo/hooks/QualitySelection', 'xyz/kejiyu/hongguo/hooks/AdaptiveUiContracts')) else lib
                     destination.write(path, name)
             rules = work / 'rules.pro'
             rules.write_text('-dontwarn **\n-keep,allowoptimization class xyz.kejiyu.hongguo.hooks.QualitySelection { *; }\n')

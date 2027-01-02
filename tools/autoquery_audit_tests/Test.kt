@@ -133,6 +133,33 @@ fun main() {
         verify(DexTargetStore.load(ctx,pkg,123L)==fixture,"all target fields roundtrip " + pkg)
         verify(DexTargetStore.load(ctx,pkg,124L)==null,"version mismatch rejects target table " + pkg)
     }
+    DexTargetStore.save(ctx, TargetNames.CN_PACKAGE, CnHost.CODE, fixture)
+    verify(DexTargetStore.load(ctx, TargetNames.CN_PACKAGE, CnHost.CODE) == fixture,
+        "current CN complete glass navigation cache remains reusable")
+    val missingGlass = fixture.copy(glassFrameClass = null, glassBarClass = null,
+        glassTabListMethod = null, glassItemClass = null, glassTypeMethod = null,
+        glassTextMethod = null, glassActivityClass = null, glassSelectedField = null,
+        glassNavigateMethod = null).normalized()
+    DexTargetStore.save(ctx, TargetNames.CN_PACKAGE, CnHost.CODE, missingGlass)
+    verify(DexTargetStore.load(ctx, TargetNames.CN_PACKAGE, CnHost.CODE) == null,
+        "current CN cache without glass navigation must be rediscovered")
+    DexTargetStore.save(ctx, TargetNames.CN_PACKAGE, CnHost.CODE, fixture.copy(glassSelectedField = null))
+    verify(DexTargetStore.load(ctx, TargetNames.CN_PACKAGE, CnHost.CODE) == null,
+        "current CN partial glass navigation must be rediscovered")
+    DexTargetStore.save(ctx, TargetNames.OVERSEA_PACKAGE, 74332L, missingGlass)
+    verify(DexTargetStore.load(ctx, TargetNames.OVERSEA_PACKAGE, 74332L) == null,
+        "international cache without glass navigation must be rediscovered")
+    DexTargetStore.save(ctx, TargetNames.OVERSEA_PACKAGE, 74332L, fixture.copy(rightBindingMethods = null))
+    verify(DexTargetStore.load(ctx, TargetNames.OVERSEA_PACKAGE, 74332L) == null,
+        "international cache without count binding must be rediscovered")
+    DexTargetStore.save(ctx, TargetNames.OVERSEA_PACKAGE, 74332L, fixture)
+    verify(DexTargetStore.load(ctx, TargetNames.OVERSEA_PACKAGE, 74332L) == fixture,
+        "international cache with glass and count binding remains reusable")
+    DexTargetStore.save(ctx, TargetNames.CN_PACKAGE, 63599L, missingGlass)
+    verify(DexTargetStore.load(ctx, TargetNames.CN_PACKAGE, 63599L) == missingGlass,
+        "legacy CN cache does not require unsupported glass navigation")
+    for (pkg in listOf(TargetNames.CN_PACKAGE, TargetNames.OVERSEA_PACKAGE))
+        DexTargetStore.save(ctx, pkg, 123L, fixture)
     val oldIdentity=DexSourceIdentity.key(ctx.applicationInfo)
     b.writeText("same-version-replaced-split-content")
     verify(oldIdentity!=DexSourceIdentity.key(ctx.applicationInfo),"same version file replacement changes identity")
@@ -156,8 +183,8 @@ fun main() {
     verify("resolutionPreferenceMethod" in DexTargetValidation.problems(qualityPreference.copy(resolutionPreferenceMethod="wrong"),loader),"wrong quality preference return type rejected")
     verify("resolutionPreferenceMethod" in DexTargetValidation.problems(qualityPreference.copy(resolutionPreferenceMethod="missing"),loader),"renamed quality preference invalidates cached targets")
     val oldQuality=android.content.Context()
-    for((pkg,previous,current) in listOf(Triple(TargetNames.CN_PACKAGE,"kejiyu_dex_target_cn_v21","kejiyu_dex_target_cn_v22"),
-        Triple(TargetNames.OVERSEA_PACKAGE,"kejiyu_dex_target_v17","kejiyu_dex_target_v18"))) {
+    for((pkg,previous,current) in listOf(Triple(TargetNames.CN_PACKAGE,"kejiyu_dex_target_cn_v21","kejiyu_dex_target_cn_v27"),
+        Triple(TargetNames.OVERSEA_PACKAGE,"kejiyu_dex_target_v17","kejiyu_dex_target_v20"))) {
         oldQuality.getSharedPreferences(previous,0).edit().putBoolean("complete",true).putLong("version=$pkg",123L)
             .putString("sourceIdentity",DexSourceIdentity.key(oldQuality.applicationInfo)).putString("resolutionController","old").commit()
         verify(DexTargetStore.load(oldQuality,pkg,123L)==null,"upgrade rejects pre-fix quality table $pkg")

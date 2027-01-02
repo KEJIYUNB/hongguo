@@ -134,11 +134,11 @@ class HostCrashTest {
         assertEquals(8, HostCrashStore.pending(listOf(directory)).map { it.file.name }.distinct().size)
     }
 
-    private fun host(version: Long = 75117, name: String = pkg): Context {
+    private fun host(version: Long = 75232, name: String = pkg): Context {
         val app = RuntimeEnvironment.getApplication()
         Shadows.shadowOf(app.packageManager).installPackage(PackageInfo().apply {
             packageName = name
-            versionName = if (version == 74332L) "7.4.3.32" else "7.4.9.64"
+            versionName = if (version == 74332L) "7.4.3.32" else if (version == 75232L) "7.5.2.32" else "7.4.9.64"
             longVersionCode = version
         })
         return object : ContextWrapper(app) {
@@ -325,7 +325,7 @@ class HostCrashTest {
     @Test fun nextResumeShowsReportAndCopyUsesRealFilePath() {
         val ctx = host()
         val report = HostCrashStore.save(listOf(File(ctx.externalMediaDirs.first(), "K_红果logs/crash")),
-            "prior session", Thread.currentThread(), Error("prior crash"))!!
+            "宿主=com.phoenix.read | 版本=7.5.2.32(75232)\nprior session", Thread.currentThread(), Error("prior crash"))!!
         get<MutableSet<String>>("captured").clear()
         val module = MainHook()
         HostCrashReporter.install(module, pkg, pkg)
@@ -366,5 +366,56 @@ class HostCrashTest {
         resume()
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(400))
         assertFalse(dialog.isShowing)
+    }
+
+    @Test fun diagnosticSnapshotHasBuildContextAndNoPrivatePreferenceDump() {
+        val ctx = host()
+        val prefs = ctx.getSharedPreferences("diag-test-prefs", 0)
+        prefs.edit().clear().putBoolean("liquid_glass_bar", true)
+            .putString("password", "secret-private-value")
+            .putString("user_input", "do-not-copy-me").commit()
+        Hooks.gPrefs = prefs
+        xyz.kejiyu.hongguo.HostCrashDiagnostics.event("layout-editor-cancel")
+        val text = xyz.kejiyu.hongguo.HostCrashDiagnostics.snapshot(ctx)
+        assertTrue(text.contains("test-diagnostic-build"))
+        assertTrue(text.contains("liquid_glass_bar=true"))
+        assertTrue(text.contains("layout-editor-cancel"))
+        assertFalse(text.contains("secret-private-value"))
+        assertFalse(text.contains("do-not-copy-me"))
+        prefs.edit().clear().commit()
+    }
+
+    @Test @Config(sdk = [34]) fun lowMemoryExitIsNotACrashAlert() {
+        assertNull(xyz.kejiyu.hongguo.HostCrashDiagnostics.exitLabel(android.app.ApplicationExitInfo.REASON_LOW_MEMORY))
+    }
+
+    @Test fun diagnosticTrailIsBoundedAndRejectsFreeformUserContent() {
+        repeat(80) { xyz.kejiyu.hongguo.HostCrashDiagnostics.event("step-$it") }
+        xyz.kejiyu.hongguo.HostCrashDiagnostics.event("https://private.example/input")
+        val rows = xyz.kejiyu.hongguo.HostCrashDiagnostics.recent()
+        assertEquals(32, rows.size)
+        assertTrue(rows.last().endsWith("step-79"))
+        assertFalse(rows.any { it.contains("private.example") })
+    }
+
+    @Test @Config(sdk = [34]) fun systemExitMetadataIsSavedOnceAndUserStopIsNotCalledACrash() {
+        val ctx = host()
+        val manager = ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        ctx.getSharedPreferences("kejiyu_crash_diagnostics", 0).edit().clear().commit()
+        val record = android.app.ApplicationExitInfo()
+        ReflectionHelpers.callInstanceMethod<Void>(record, "setPid", ReflectionHelpers.ClassParameter.from(Int::class.javaPrimitiveType, 1234))
+        ReflectionHelpers.callInstanceMethod<Void>(record, "setProcessName", ReflectionHelpers.ClassParameter.from(String::class.java, pkg))
+        ReflectionHelpers.callInstanceMethod<Void>(record, "setReason", ReflectionHelpers.ClassParameter.from(Int::class.javaPrimitiveType, android.app.ApplicationExitInfo.REASON_CRASH_NATIVE))
+        ReflectionHelpers.callInstanceMethod<Void>(record, "setTimestamp", ReflectionHelpers.ClassParameter.from(Long::class.javaPrimitiveType, System.currentTimeMillis()))
+        Shadows.shadowOf(manager).addApplicationExitInfo(record)
+        val dirs = listOf(File(directory, "system-exits"))
+        xyz.kejiyu.hongguo.HostCrashDiagnostics.collectExits(ctx, pkg, pkg, dirs)
+        assertEquals(1, HostCrashStore.pending(dirs).size)
+        val text = HostCrashStore.pending(dirs).single().file.readText()
+        assertTrue(text.contains("系统记录native崩溃"))
+        assertTrue(text.contains("不是本模块捕获的异常堆栈"))
+        xyz.kejiyu.hongguo.HostCrashDiagnostics.collectExits(ctx, pkg, pkg, dirs)
+        assertEquals(1, HostCrashStore.pending(dirs).size)
+        assertNull(xyz.kejiyu.hongguo.HostCrashDiagnostics.exitLabel(android.app.ApplicationExitInfo.REASON_USER_REQUESTED))
     }
 }

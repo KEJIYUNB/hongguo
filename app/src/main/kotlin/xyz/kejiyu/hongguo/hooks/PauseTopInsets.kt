@@ -21,7 +21,8 @@ internal object PauseTopInsets {
     private var applying = false
     private val layout = ViewTreeObserver.OnGlobalLayoutListener { reconcile() }
 
-    private fun supported(): Boolean = Hooks.gPkg == "com.phoenix.read" && Hooks.gTargetVersionCode == CnHost.CODE ||
+    private fun supported(): Boolean = Hooks.gPkg == "com.phoenix.read" &&
+        (Hooks.gTargetVersionCode == CnHost.CODE || Hooks.gTargetVersionCode == 63599L) ||
         Hooks.gPkg == "com.phoenix.read.oversea.gp" && Hooks.gTargetVersionCode == 74332L
 
     private fun eligible(activity: Activity): Boolean = supported() && Hooks.gMasterOn && Hooks.gUiActive &&
@@ -52,7 +53,9 @@ internal object PauseTopInsets {
         fun visit(view: View) {
             if (view !== decor && (!view.isShown || view.width <= 0 || view.height <= 0)) return
             val entry = Hooks.viewEntryName(view)
-            if (view is ViewGroup && (entry == CnHost.HEADER && Hooks.gPkg == "com.phoenix.read" ||
+            if (view is ViewGroup && (
+                    entry == CnHost.HEADER && Hooks.gPkg == "com.phoenix.read" && Hooks.gTargetVersionCode != 63599L ||
+                    entry == "im" && Hooks.gPkg == "com.phoenix.read" && Hooks.gTargetVersionCode == 63599L ||
                     entry == "top_header_container" && Hooks.gPkg == "com.phoenix.read.oversea.gp")) {
                 result.add(view)
                 return
@@ -80,8 +83,13 @@ internal object PauseTopInsets {
         if (kotlin.math.abs(view.translationY - state.native - state.offset) < 0.5f) view.translationY = state.native
     }
 
+    private fun retained(activity: Activity?): Boolean = !Hooks.gAppForeground && activity != null &&
+        activity === owner.get() && activity === Hooks.gCurrentActivity && Hooks.gMasterOn && supported() &&
+        !activity.isFinishing && !activity.isDestroyed && !activity.isChangingConfigurations &&
+        root.get() === activity.window.decorView
+
     private fun reconcile() {
-        if (applying) return
+        if (applying || retained(owner.get())) return
         val activity = owner.get() ?: return stop()
         val decor = root.get() ?: return stop()
         if (!eligible(activity)) return stop()
@@ -112,6 +120,7 @@ internal object PauseTopInsets {
 
     fun refresh(activity: Activity? = Hooks.gCurrentActivity) {
         if (Looper.myLooper() != Looper.getMainLooper()) return
+        if (retained(activity)) return
         if (activity == null || !eligible(activity)) {
             stop()
             return
@@ -126,7 +135,8 @@ internal object PauseTopInsets {
         reconcile()
     }
 
-    fun stop() {
+    fun stop(pausing: Activity? = null) {
+        if (retained(pausing)) return
         val tree = observer?.takeIf { it.isAlive } ?: root.get()?.viewTreeObserver
         if (tree?.isAlive == true) tree.removeOnGlobalLayoutListener(layout)
         observer = null

@@ -43,31 +43,34 @@ internal fun Hooks.opacityControlForView(view: View): OpacityControl? {
     if (isVideoRenderNode(view)) return null
     if (HomeChannelControls.contains(view) || BottomTabControls.contains(view) ||
         isMainBottomNavContainer(view) || isNativeVideoFeedBottomMask(view)) return null
-    synchronized(gKnownRightControlViews) { gKnownRightControlViews[view] }?.let { return opacityControlForRight(it) }
+    gKnownRightControlViews[view]?.let { return opacityControlForRight(it) }
     if (synchronized(gKnownHomeTabViews) { gKnownHomeTabViews.containsKey(view) }) return OpacityControl.HOME_TABS
-    if (synchronized(gKnownHomeMenuViews) { gKnownHomeMenuViews.containsKey(view) }) return OpacityControl.HOME_MENU
-    if (synchronized(gKnownHomeSearchViews) { gKnownHomeSearchViews.containsKey(view) }) return OpacityControl.HOME_SEARCH
-    if (synchronized(gKnownVideoInfoViews) { gKnownVideoInfoViews.containsKey(view) }) return OpacityControl.VIDEO_INFO
-    if (synchronized(gKnownDanmakuViews) { gKnownDanmakuViews.containsKey(view) }) return OpacityControl.DANMAKU
-    if (synchronized(gKnownFullscreenWatchViews) { gKnownFullscreenWatchViews.containsKey(view) }) return OpacityControl.FULLSCREEN_WATCH
-    if (synchronized(gUiProgressTargets) { gUiProgressTargets.containsKey(view) }) return OpacityControl.PROGRESS
+    if (gKnownHomeMenuViews.containsKey(view)) return OpacityControl.HOME_MENU
+    if (gKnownHomeSearchViews.containsKey(view)) return OpacityControl.HOME_SEARCH
+    if (gKnownVideoInfoViews.containsKey(view)) return OpacityControl.VIDEO_INFO
+    if (gKnownDanmakuViews.containsKey(view)) return OpacityControl.DANMAKU
+    if (gKnownFullscreenWatchViews.containsKey(view)) return OpacityControl.FULLSCREEN_WATCH
+    if (gUiProgressTargets.containsKey(view)) return OpacityControl.PROGRESS
     if (gPlayerOn && isCnSeriesTitleContainer(view)) rememberSeriesToolbar(view, 1)
-    if (synchronized(gKnownSeriesToolbars) { gKnownSeriesToolbars.containsKey(view) } || isKnownSeriesBarAny(view)) return OpacityControl.PLAYER
-    if (synchronized(gSavedViewStates) { gSavedViewStates.containsKey(view) } || gUiHiddenTargets.containsKey(view)) return OpacityControl.BASIC
+    if (gKnownSeriesToolbars.containsKey(view) || isKnownSeriesBarAny(view)) return OpacityControl.PLAYER
+    if (gSavedViewStates.containsKey(view) || gUiHiddenTargets.containsKey(view)) return OpacityControl.BASIC
     return null
 }
 
-internal fun Hooks.isNativeConditionalView(view: View): Boolean = generateSequence(view) { it.parent as? View }.take(12).any { node ->
-    generateSequence<Class<*>>(node.javaClass) { it.superclass }.any { PauseRestorePolicy.nativeConditional(it.name) } ||
-        synchronized(gKnownRightControlViews) { gKnownRightControlViews[node] }?.let {
-            it == RightControlKind.AUTHOR || it == RightControlKind.RELATED
-        } == true || node is ImageView && (viewEntryName(node) == "iv_pugc_follow_status" ||
-            isCnPlayerLayout() && viewEntryName(node) == CnHost.AUTHOR_STATUS)
+internal fun Hooks.isNativeConditionalView(view: View): Boolean {
+    if (isCnPlayerLayout() && gTargetVersionCode == CnHost.CODE && gUiProgressTargets.containsKey(view)) return true
+    return generateSequence(view) { it.parent as? View }.take(12).any { node ->
+        generateSequence<Class<*>>(node.javaClass) { it.superclass }.any { PauseRestorePolicy.nativeConditional(it.name) } ||
+            synchronized(gKnownRightControlViews) { gKnownRightControlViews[node] }?.let {
+                it == RightControlKind.AUTHOR || it == RightControlKind.RELATED
+            } == true || node is ImageView && (viewEntryName(node) == "iv_pugc_follow_status" ||
+                isCnPlayerLayout() && viewEntryName(node) == CnHost.AUTHOR_STATUS)
+    }
 }
 
 internal fun Hooks.recordConditionalNativeVisibility(view: View, visibility: Int) {
-    val saved = synchronized(gSavedViewStates) { gSavedViewStates[view] }
-    val paused = synchronized(gPauseForcedStates) { gPauseForcedStates[view] }
+    val saved = gSavedViewStates[view]
+    val paused = gPauseForcedStates[view]
     if (saved == null && paused == null ||
         !isNativeConditionalView(view) && opacityControlForView(view) != OpacityControl.HOME_TABS &&
         !isMainBottomNavContainer(view) && !isNativeVideoFeedBottomMask(view)) return
@@ -78,8 +81,8 @@ internal fun Hooks.recordConditionalNativeVisibility(view: View, visibility: Int
 }
 
 internal fun Hooks.recordConditionalNativeAlpha(view: View, alpha: Float) {
-    val saved = synchronized(gSavedViewStates) { gSavedViewStates[view] }
-    val paused = synchronized(gPauseForcedStates) { gPauseForcedStates[view] }
+    val saved = gSavedViewStates[view]
+    val paused = gPauseForcedStates[view]
     if (saved == null && paused == null ||
         !isNativeConditionalView(view) && opacityControlForView(view) != OpacityControl.HOME_TABS &&
         !isMainBottomNavContainer(view) && !isNativeVideoFeedBottomMask(view)) return
@@ -117,6 +120,6 @@ internal fun Hooks.clearOpacity(view: View, control: OpacityControl? = opacityCo
         restoreView(view)
         return
     }
-    val state = synchronized(gSavedViewStates) { gSavedViewStates[view] } ?: return
+    val state = gSavedViewStates[view] ?: return
     internalViewMutation { view.alpha = state.alpha }
 }

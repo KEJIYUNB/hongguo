@@ -6,6 +6,7 @@ import android.widget.*
 import xyz.kejiyu.hongguo.LogUtil
 
 internal fun Hooks.isInsideHomeHeader(view: View?): Boolean {
+    if (isCnLegacy63599() && isCnLegacyHomeHeader(view)) return true
     var node = view
     var depth = 0
     while (node != null && depth++ < 10) {
@@ -72,10 +73,29 @@ internal fun Hooks.isOverseaHomeSearchButton(view: View?): Boolean {
 
 internal fun Hooks.isCnProfile(): Boolean = gPkg == TargetNames.CN_PACKAGE
 
-internal fun Hooks.isCnPlayerLayout(): Boolean = isCnProfile()
+internal fun Hooks.isCnPlayerLayout(): Boolean = isCnProfile() && gNames.hostUiFamily != "native_views"
+
+
+internal fun Hooks.isCnLegacy63599(): Boolean { return gPkg == TargetNames.CN_PACKAGE && gTargetVersionCode == 63599L }
+
+private fun Hooks.isCnLegacyHomeHeader(view: View?): Boolean {
+    val legacyHomeHeaderIds = setOf("ha", "im", "b6e", "a__", "e49")
+    var node = view
+    var depth = 0
+    while (node != null && depth++ < 10) {
+        val name = node.javaClass.name
+        if (viewEntryName(node) in legacyHomeHeaderIds ||
+            name == "androidx.appcompat.widget.Toolbar" || name.endsWith(".Toolbar") ||
+            name == "com.google.android.material.appbar.AppBarLayout" || name.endsWith(".AppBarLayout")) return true
+        node = node.parent as? View
+    }
+    return false
+}
 
 internal fun Hooks.isCnHomeHeightRequest(): Boolean = isCnPlayerLayout() && Thread.currentThread().stackTrace.any {
-    it.className == "com.dragon.read.component.biz.impl.bookmall.zc" && it.methodName == "Bb"
+    it.className == "com.dragon.read.component.biz.impl.bookmall.zc" &&
+        (it.methodName == "Bb" || it.methodName == "pb" && CnHost.supportsFeedViewport(gTargetVersionCode) ||
+            it.methodName == "wb" && gTargetVersionCode == CnHost.CODE)
 }
 
 private fun Hooks.isCnFeedHeaderChild(view: View?, id: String): Boolean {
@@ -124,6 +144,11 @@ private fun Hooks.isCnHomeSearchBar(view: View?): Boolean {
 
 internal fun Hooks.isHomeTopTab(view: View?): Boolean {
     if (view == null) return false
+    if (isCnLegacy63599()) {
+        val name = view.javaClass.name
+        return (name == "com.dragon.read.widget.tab.SlidingTabLayout" ||
+            name == "com.dragon.read.polaris.widget.MultiPolarisSlideTabLayout") && isCnLegacyHomeHeader(view)
+    }
     if (isCnProfile()) {
         return (viewEntryName(view) == "hzl" && isInsideHomeHeader(view)) ||
             (isCnFeedHeaderChild(view, "i6a") && view.javaClass.name.endsWith(".SlidingTabLayout"))
@@ -133,11 +158,17 @@ internal fun Hooks.isHomeTopTab(view: View?): Boolean {
 
 internal fun Hooks.isHomeMenuButton(view: View?): Boolean {
     if (isOversea74332()) return isOverseaHeaderAction(view, "iv_drawer")
+    if (isCnLegacy63599()) return false
     return (isCnProfile() && viewEntryName(view) == "eqi" && isInsideHomeHeader(view)) ||
         isCnFeedHeaderChild(view, "ew1")
 }
 
 internal fun Hooks.isHomeSearchButton(view: View?): Boolean {
+    if (isCnLegacy63599()) {
+        if (view == null) return false
+        val id = viewEntryName(view)
+        return id == "ezr" || id == "exq" || view.javaClass.name.endsWith(".SearchWordDisplayView")
+    }
     if (isCnProfile()) {
         val idName = viewEntryName(view)
         return ((idName == "htf" || idName == "hpb") && isInsideHomeHeader(view)) ||
@@ -159,6 +190,17 @@ internal fun Hooks.isVideoInfoBlock(view: View?): Boolean {
         }
     }
     if (!isCnProfile() || view == null) return false
+    if (gNames.hostUiFamily == "native_views" && view.javaClass.name == gNames.videoInfoHeaderClass) {
+        if (isVideoEventView(view)) return true
+        var node: View? = view
+        var depth = 0
+        while (node != null && depth < 24) {
+            if (gUiVideoRoots.containsKey(node) ||
+                node.javaClass.name.endsWith(".ExpandSeekBarDragFrameLayout")) return true
+            node = node.parent as? View
+            depth++
+        }
+    }
     if (view is FrameLayout && viewEntryName(view) == "acu" && viewEntryName(view.parent as? View) == CnHost.CONTROLS &&
         !containsViewClass(view, gNames.danmakuEntranceClass, 6)) return true
     val parent = view.parent as? ViewGroup ?: return false
@@ -204,7 +246,8 @@ internal fun Hooks.applyOptionalHide(
         restorePausedVideoInfoView(view)
         return
     }
-    if (!gMasterOn || !enabled || (pauseRestoreActive())) {
+    val restoreOnPause = pauseRestoreActive()
+    if (!gMasterOn || !enabled || restoreOnPause) {
         val wasTracked = synchronized(tracked) { tracked.remove(view) != null }
         if (wasTracked) restoreView(view)
         return
@@ -254,6 +297,21 @@ internal fun Hooks.initializeHomeChannelSelection(channels: List<HomeChannel>) {
 internal fun Hooks.syncHomeChannelRoot(view: View) {
     HomeChannelControls.apply(view)
     applyOptionalHide(view, gHomeTabsOn, gKnownHomeTabViews, "homeTopTabHide", View.INVISIBLE)
+    applyHomeHeaderUi(view)
+}
+
+internal fun Hooks.applyHomeHeaderUi(tab: View) {
+    if (!gMasterOn || gUiApplying.get() == true || android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) return
+    if (!tab.isAttachedToWindow || !isInsideCurrentActivityDecor(tab)) return
+    var node: View = tab
+    var depth = 0
+    while (depth++ < 6) {
+        val parent = node.parent as? View ?: break
+        node = parent
+        if (viewEntryName(node) in setOf("ja2", "j2_", "j2a", "top_header_container")) break
+    }
+    applyUiSubtree(node)
+    if (VideoBackgroundStore.enabled) gCurrentActivity?.window?.decorView?.let { VideoBackground.refresh(it) }
 }
 
 internal fun Hooks.scanTreeHomeCompact(view: View?) {
@@ -272,6 +330,15 @@ internal fun Hooks.scanTreeHomeCompact(view: View?) {
     }
     if (isDanmakuEntrance(view)) {
         applyOptionalHide(view, gDanmakuOn, gKnownDanmakuViews, "danmakuHide")
+        return
+    }
+    if (isCnLegacy63599() && view is TextView &&
+        try { view.text?.toString()?.trim() } catch (_: Throwable) { "" } == "全屏观看") {
+        var target: View = view
+        val parent = view.parent as? ViewGroup
+        if (parent != null && parent.childCount in 1..3 &&
+            (parent.isClickable || parent.hasOnClickListeners())) target = parent
+        applyOptionalHide(target, gFullscreenWatchHideOn, gKnownFullscreenWatchViews, "fullscreenWatchHide")
         return
     }
     if (isFullscreenWatchControl(view)) {

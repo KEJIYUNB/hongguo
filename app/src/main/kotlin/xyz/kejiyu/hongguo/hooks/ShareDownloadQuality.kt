@@ -69,7 +69,7 @@ internal object ShareDownloadQuality {
             return null
         }
         val bound = choice.adapter.get() ?: return null
-        val host = dialog.javaClass.declaredFields.singleOrNull { it.type.name == if (cn) "mw4.g" else "cm4.d" } ?: return null
+        val host = dialog.javaClass.declaredFields.singleOrNull { it.type.name == if (cn) "mx4.g" else "cm4.d" } ?: return null
         if (host.apply { isAccessible = true }.get(dialog) !== bound) return null
         val detail = chain.getArg(2) ?: return null
         val data = get(detail,"videoData") ?: return null

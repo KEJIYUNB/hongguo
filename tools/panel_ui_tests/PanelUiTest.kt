@@ -108,7 +108,7 @@ class PanelUiTest {
         assertEquals(1,Hooks.panelOpens)
     }
 
-    @Test fun playbackSlots75117NeedTheirOwnParentAndLabel() {
+    @Test fun playbackSlots75164NeedTheirOwnParentAndLabel() {
         val context=activity()
         val stack=LinearLayout(context)
         Hooks.topNames[stack]="g8h"
@@ -438,7 +438,7 @@ class PanelUiTest {
         assertEquals(0f,incoming.transitionAlpha,0f)
         assertEquals(1f,outgoing.getChildAt(0).transitionAlpha,0f)
         assertEquals(0.5f,outgoing.alpha,0f)
-        val overlay=ReflectionHelpers.getField<ViewGroup>(list.overlay,"mOverlayViewGroup")
+        val overlay=ReflectionHelpers.getField<ViewGroup>(pager.overlay,"mOverlayViewGroup")
         val drawings=ReflectionHelpers.getField<List<android.graphics.drawable.Drawable>>(overlay,"mDrawables")
         val pinned=drawings.single()
         assertEquals(Rect(0,620,360,644),pinned.bounds)
@@ -452,8 +452,6 @@ class PanelUiTest {
             ProgressPin.start(list)
             assertEquals(Rect(0,620,360,644),drawings.single().bounds)
         }
-        ProgressPin.stop(pager)
-        assertEquals(1,drawings.size)
         ProgressPin.stop(list)
         assertTrue(drawings.isEmpty())
         assertEquals(0.8f,outgoing.transitionAlpha,0.01f)
@@ -465,13 +463,13 @@ class PanelUiTest {
         ProgressPin.start(list)
         assertEquals(0f,outgoing.transitionAlpha,0f)
         outgoing.transitionAlpha=0.6f
-        list.layout(0,0,360,680)
+        pager.layout(0,0,360,680)
         assertEquals(0.6f,outgoing.transitionAlpha,0.01f)
         assertTrue(drawings.isEmpty())
         outgoing.transitionAlpha=0.8f
         ProgressPin.start(list)
         assertEquals(0f,outgoing.transitionAlpha,0f)
-        pager.removeView(list)
+        (pager.parent as ViewGroup).removeView(pager)
         assertEquals(0.8f,outgoing.transitionAlpha,0.01f)
         assertTrue(drawings.isEmpty())
         Hooks.gCurrentActivity=null
@@ -798,7 +796,7 @@ class PanelUiTest {
         manager.holder=java.lang.ref.WeakReference(scene.overlay)
         com.dragon.read.component.shortvideo.api.NsShortVideoApi.IMPL.manager=manager
         Hooks.gPkg="com.phoenix.read"
-        Hooks.gTargetVersionCode=75117L
+        Hooks.gTargetVersionCode=75232L
         Hooks.gMasterOn=true
         Hooks.gUiActive=true
         Hooks.gCommentDialogShowing=false
@@ -855,7 +853,7 @@ class PanelUiTest {
         manager.holder=java.lang.ref.WeakReference(scene.overlay)
         com.dragon.read.component.shortvideo.api.NsShortVideoApi.IMPL.manager=manager
         Hooks.gPkg=if(overseas) "com.phoenix.read.oversea.gp" else "com.phoenix.read"
-        Hooks.gTargetVersionCode=if(overseas) 74332L else 75117L
+        Hooks.gTargetVersionCode=if(overseas) 74332L else 75232L
         if(overseas) Hooks.topNames[scene.overlay]="fl_pre_play_container"
         Hooks.gMasterOn=true
         Hooks.gUiActive=true

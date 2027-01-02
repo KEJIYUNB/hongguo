@@ -53,7 +53,9 @@ internal fun Hooks.setMasterEnabled(enabled: Boolean, ctx: Context?, reason: Str
     }
     gMasterOn = enabled
     MineSidebarControls.refresh()
+    HomeMenuControls.refresh()
     MineCardsControls.refresh()
+    MineBannerHide.refresh()
     AutoClose.refresh()
     VideoBackground.refresh()
     StartupPlaybackBlock.refreshAudio()

@@ -33,6 +33,14 @@ internal fun Hooks.scheduleStartupUiApply(activity: Activity) {
     startPeriodicScan()
     refreshVideoPauseState("lifecycle-ready")
     requestUiRefresh()
+    armStartupDrawGuard(activity.window.decorView, 4000L)
+    if (isCnLegacy63599()) {
+        for (delay in longArrayOf(250L, 700L, 1500L, 3000L, 6000L)) {
+            mainHandler.postDelayed({
+                if (gCurrentActivity === activity && !activity.isFinishing && !activity.isDestroyed && gMasterOn) requestUiRefresh()
+            }, delay)
+        }
+    }
     if (isCnPlayerLayout() && gMasterOn && gPlayerOn) guardUiFirstDraw(activity.window.decorView)
 }
 
@@ -50,6 +58,7 @@ internal fun Hooks.savePref(key: String, value: Boolean) {
     val editor = gPrefs?.edit()?.putBoolean(key, value) ?: return
     if (key == MANUAL_SPEED_PRIORITY_PREF || key == DEFAULT_SPEED_PREF || key == "master_on") resetManualSpeed()
 
-    if (key == DOWNLOAD_LIMIT_PREF || key == DEFAULT_SPEED_PREF || key == "master_on") editor.commit()
+    if (key == DOWNLOAD_LIMIT_PREF || key == DEFAULT_SPEED_PREF || key == "master_on" ||
+        key == BackgroundAudioOnly.PREF) editor.commit()
     else editor.apply()
 }

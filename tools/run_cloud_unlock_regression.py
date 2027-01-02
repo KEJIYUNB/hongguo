@@ -72,7 +72,7 @@ object ActivityThread {var current:android.content.Context?=kotlin.run { null };
     'Hooks.kt': r'''package xyz.kejiyu.hongguo.hooks
 internal object Hooks {
  var gPkg="com.phoenix.read"
- var gTargetVersionCode=75117L
+ var gTargetVersionCode=75232L
  var gMasterOn=false
  var gPrefs:android.content.SharedPreferences?=kotlin.run { null }
  var initializations=0
@@ -83,11 +83,11 @@ internal object Hooks {
 }
 ''',
     'Comment.kt': r'''package com.dragon.read.component.biz.impl.community.service
-class r0 {fun f()=false;fun h()=false;fun s()=false}
+class r0 {fun d()=false;fun g()=false;fun t()=false}
 class o1 {fun P(id:String?,kind:seriessdk.com.dragon.read.saas.rpc.model.VideoContentType?,mode:java.lang.Integer?)=false}
 ''',
-    'Publish.kt': r'''package b67
-class i {fun C()=true;fun H()=true}
+    'Publish.kt': r'''package u57
+class i {fun c0()=true;fun h0()=true}
 ''',
     'Danmaku.kt': r'''package com.dragon.read.video.danmaku
 class i {
@@ -121,7 +121,7 @@ private fun verify(ok:Boolean,message:String){check(ok){message};checks++}
 private fun reset(){
  Registry.hooks.clear();Registry.proceeded=0
  CloudControlUnlock.javaClass.getDeclaredField("installed").apply{isAccessible=true}.get(null).let{(it as MutableSet<*>).clear()}
- Hooks.gPkg="com.phoenix.read";Hooks.gTargetVersionCode=75117L;Hooks.gMasterOn=true
+ Hooks.gPkg="com.phoenix.read";Hooks.gTargetVersionCode=75232L;Hooks.gMasterOn=true
  Hooks.gPrefs=MemoryPreferences();Hooks.initializations=0;CloudControlUnlock.enabled=false
  Application.process=Hooks.gPkg;ActivityThread.current=null;i.b=MemoryPreferences()
 }
@@ -130,10 +130,10 @@ private fun install(module:MainHook=MainHook(),loader:ClassLoader=CloudControlUn
 }
 private fun call(method:Method,vararg args:Any?,native:()->Any?={false})=Registry.invoke(method,args.toList(),native)
 fun main(){
- val comment=r0::class.java.getDeclaredMethod("f")
- val all=r0::class.java.getDeclaredMethod("s")
- val userMode=r0::class.java.getDeclaredMethod("h")
- val publish=listOf("C","H").map{b67.i::class.java.getDeclaredMethod(it)}
+ val comment=r0::class.java.getDeclaredMethod("d")
+ val all=r0::class.java.getDeclaredMethod("t")
+ val userMode=r0::class.java.getDeclaredMethod("g")
+ val publish=listOf("c0","h0").map{u57.i::class.java.getDeclaredMethod(it)}
  val ab=i::class.java.getDeclaredMethod("a",String::class.java)
  val total=i::class.java.getDeclaredMethod("k")
  val user=i::class.java.getDeclaredMethod("j")
@@ -173,11 +173,11 @@ fun main(){
  val failure=IllegalStateException("native network failure")
  verify(runCatching{call(total,native={throw failure})}.exceptionOrNull()===failure,"native errors not forged as success")
  CloudControlUnlock.enabled=true
- for(version in listOf(-1L,74767L,75116L,75118L,74332L)) {
+ for(version in listOf(-1L,74767L,75117L,75118L,74332L)) {
   Hooks.gTargetVersionCode=version
   verify(call(total)==false,"version isolation $version")
  }
- Hooks.gTargetVersionCode=75117L;Hooks.gPkg="com.phoenix.read.oversea.gp"
+ Hooks.gTargetVersionCode=75232L;Hooks.gPkg="com.phoenix.read.oversea.gp"
  verify(call(comment)==false,"international edition not forced")
  Hooks.gPkg="com.phoenix.read";Hooks.gPrefs=null
  verify(call(comment)==false,"no context preserves native")
@@ -197,7 +197,7 @@ fun main(){
  reset()
  val denied=object:ClassLoader(CloudControlUnlock.javaClass.classLoader){
   override fun loadClass(name:String,resolve:Boolean):Class<*> {
-   if(name=="b67.i") throw ClassNotFoundException(name)
+   if(name=="u57.i") throw ClassNotFoundException(name)
    return super.loadClass(name,resolve)
   }
  }
@@ -250,7 +250,7 @@ def main():
         work = Path(temporary)
         for name, text in FILES.items():
             (work / name).write_text(text)
-        sources = list(work.glob('*.kt')) + [source / 'hooks/CloudControlUnlock.kt']
+        sources = list(work.glob('*.kt')) + [source / 'hooks/CnHost.kt', source / 'hooks/CloudControlUnlock.kt']
         subprocess.run(['java', '-cp', compiler, 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler', '-nowarn', '-no-stdlib', '-no-reflect',
             '-classpath', stdlib, '-d', str(work / 'classes')] + list(map(str, sources)), check=True)
         runtime = str(work / 'classes') + ':' + stdlib

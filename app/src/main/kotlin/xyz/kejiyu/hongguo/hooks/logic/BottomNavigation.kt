@@ -6,7 +6,7 @@ import android.view.ViewGroup
 import xyz.kejiyu.hongguo.LogUtil
 
 internal fun Hooks.collapseNativeMainBottomFrame(v: View?) {
-    if (v == null || !isNativeMainBottomFrame(v) || !isInsideCurrentActivityDecor(v)) return
+    if (v == null || (!isNativeMainBottomFrame(v) && !isMainBottomNavContainer(v)) || !isInsideCurrentActivityDecor(v)) return
     if (!bottomTabsHidden()) {
         restoreView(v)
         updateHomeTabReserves(v)
@@ -57,7 +57,7 @@ internal fun Hooks.collapseNativeVideoFeedBottomMask(v: View?) {
 
 internal fun Hooks.isWatchBottomReserveView(v: View?): Boolean {
     if (v == null || v.javaClass.name != "android.view.View") return false
-    if (viewEntryName(v) != (if (gPkg == TargetNames.CN_PACKAGE) "arx" else "bottom_tab_mask")) return false
+    if (!isNativeVideoFeedBottomMask(v)) return false
     val dm = try { v.resources.displayMetrics } catch (_: Throwable) { return false }
     val density = dm.density.coerceAtLeast(0.1f)
     val width = if (v.width > 0) v.width else v.measuredWidth
@@ -174,6 +174,7 @@ internal fun Hooks.homeFeedPageVisible(): Boolean {
         }
         val pager = findFeedViewport(decor)
         val pagerOk = shown(pager)
+        if (pagerOk) return@runCatching true
         val channel = findChannelTabLayout(decor)
         val channelOk = shown(channel)
         if ((pagerOk || channelOk).not() && now - homeFeedProbeLogAt > 400L) {

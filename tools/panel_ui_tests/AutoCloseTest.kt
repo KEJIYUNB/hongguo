@@ -33,6 +33,8 @@ import org.robolectric.shadows.ShadowToast
 import org.robolectric.util.ReflectionHelpers
 import xyz.kejiyu.hongguo.MainHook
 
+class ShortSeriesTestActivity : Activity()
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29, 34], manifest = Config.NONE)
 @ConscryptMode(ConscryptMode.Mode.OFF)
@@ -44,7 +46,7 @@ class AutoCloseTest {
         AutoClose.stop()
         ShadowProcess.clearKilledProcesses()
         ShadowToast.reset()
-        activity = Robolectric.buildActivity(Activity::class.java).setup().windowFocusChanged(true).get()
+        activity = Robolectric.buildActivity(ShortSeriesTestActivity::class.java).setup().windowFocusChanged(true).get()
         Hooks.gPkg = activity.packageName
         Hooks.gCurrentActivity = activity
         Hooks.gMasterOn = true
@@ -88,6 +90,11 @@ class AutoCloseTest {
         (0 until root.childCount).flatMap { descendants(root.getChildAt(it)) } else emptyList()
 
     private fun seconds(value: Long) { Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(value)) }
+    private fun reminderShows(): Int = AutoCloseBar.shows
+    private fun reminderBar(): View? = activity.window.decorView.findViewWithTag(AutoCloseBar.TAG)
+    private fun reminderText(): String? = activity.window.decorView
+        .findViewWithTag<TextView>(AutoCloseBar.TEXT_TAG)?.text?.toString()
+    private fun reminderAction(tag: String): TextView = activity.window.decorView.findViewWithTag(tag)
     private fun showWindow(dialog: Dialog) {
         Shadows.shadowOf(Looper.getMainLooper()).idle()
         val root = dialog.window!!.decorView
@@ -866,8 +873,10 @@ class AutoCloseTest {
         AutoCloseEditor.show(activity, Hooks.panelPalette(activity), true) { fail("cancel must not save") }
         val dialog = ShadowDialog.getLatestDialog()
         val views = descendants(dialog.window!!.decorView)
-        val choices = views.filterIsInstance<RadioButton>()
+        val choices = views.filterIsInstance<RadioButton>().filter { it.tag in AutoCloseAction.entries.map { action -> action.value } }
         assertEquals(2, choices.size)
+        val pauseChoices = views.filterIsInstance<RadioButton>().filter { it.tag in AutoClosePauseMode.entries.map { mode -> mode.value } }
+        assertEquals(3, pauseChoices.size)
         val kill = choices.single { it.tag == AutoCloseAction.KILL_PROCESS.value }
         val home = choices.single { it.tag == AutoCloseAction.HOME.value }
         assertTrue(kill.isChecked)
@@ -895,9 +904,252 @@ class AutoCloseTest {
         assertEquals(AutoCloseAction.KILL_PROCESS, AutoCloseStore.action(false))
         AutoCloseEditor.show(activity, Hooks.panelPalette(activity), true) {}
         views = descendants(ShadowDialog.getLatestDialog().window!!.decorView)
-        val group = views.filterIsInstance<RadioGroup>().single()
+        val group = views.filterIsInstance<RadioGroup>().single { it.tag == "KEJIYU_AUTO_CLOSE_ACTION" }
         val checked = group.findViewById<RadioButton>(group.checkedRadioButtonId)
         assertEquals(AutoCloseAction.HOME.value, checked.tag)
+    }
+
+    @Test fun endStyleAndPauseModeDefaultsPersistIndependently() {
+        assertEquals(AutoCloseEndStyle.TOAST, AutoCloseStore.endStyle(true))
+        assertEquals(AutoCloseEndStyle.TOAST, AutoCloseStore.endStyle(false))
+        assertEquals(AutoClosePauseMode.NONE, AutoCloseStore.pauseMode(true))
+        assertEquals(AutoClosePauseMode.NONE, AutoCloseStore.pauseMode(false))
+        assertEquals("不暂停视频", AutoCloseStore.pauseMode(true).title)
+        AutoCloseStore.setEndStyle(Hooks.gPrefs, true, AutoCloseEndStyle.DIALOG)
+        AutoCloseStore.setPauseMode(Hooks.gPrefs, true, AutoClosePauseMode.STOP_TIMER)
+        AutoCloseStore.setPauseMode(Hooks.gPrefs, false, AutoClosePauseMode.KEEP_TIMER)
+        AutoCloseStore.load(Hooks.gPrefs!!)
+        assertEquals(AutoCloseEndStyle.DIALOG, AutoCloseStore.endStyle(true))
+        assertEquals(AutoCloseEndStyle.TOAST, AutoCloseStore.endStyle(false))
+        assertEquals(AutoClosePauseMode.STOP_TIMER, AutoCloseStore.pauseMode(true))
+        assertEquals(AutoClosePauseMode.KEEP_TIMER, AutoCloseStore.pauseMode(false))
+        Hooks.gPrefs!!.edit().putString(AutoCloseStore.TIMED_PAUSE_MODE, "bogus")
+            .putString(AutoCloseStore.TIMED_END_STYLE, "bogus").remove(AutoCloseStore.IDLE_END_STYLE)
+            .putBoolean(AutoCloseStore.IDLE_END_DIALOG, true).commit()
+        AutoCloseStore.load(Hooks.gPrefs!!)
+        assertEquals(AutoClosePauseMode.NONE, AutoCloseStore.pauseMode(true))
+        assertEquals(AutoCloseEndStyle.TOAST, AutoCloseStore.endStyle(true))
+        assertEquals(AutoCloseEndStyle.DIALOG, AutoCloseStore.endStyle(false))
+        assertFalse(AutoCloseStore.timedEnabled)
+        assertFalse(AutoCloseStore.idleEnabled)
+    }
+
+    @Test fun deadlineClosesWithoutToastWhateverEndStyle() {
+        install()
+        enabled(true)
+        seconds(59)
+        assertFalse(killed())
+        seconds(1)
+        assertTrue(killed())
+        assertEquals(0, ShadowToast.shownToastCount())
+    }
+
+    @Test fun reminderDialogShowsCountdownAtReminderSecondAndResetRestarts() {
+        install()
+        enabled(true, 1)
+        AutoCloseStore.setReminderSeconds(Hooks.gPrefs, true, 10)
+        AutoCloseStore.setEndStyle(Hooks.gPrefs, true, AutoCloseEndStyle.DIALOG)
+        seconds(49)
+        assertEquals(0, AutoCloseReminderDialog.shows)
+        seconds(1)
+        assertEquals(1, AutoCloseReminderDialog.shows)
+        assertEquals(0, AutoCloseBar.shows)
+        assertEquals(0, ShadowToast.shownToastCount())
+        assertFalse(killed())
+        val views = descendants(ShadowDialog.getLatestDialog().window!!.decorView)
+        assertEquals("定时关闭", views.filterIsInstance<TextView>().single { it.tag == AutoCloseReminderDialog.TITLE_TAG }.text.toString())
+        assertEquals("还有 10 秒", views.filterIsInstance<TextView>().single { it.tag == AutoCloseReminderDialog.COUNT_TAG }.text.toString())
+        assertTrue(views.filterIsInstance<TextView>().single { it.tag == AutoCloseReminderDialog.DETAIL_TAG }.text.contains("直接结束红果进程"))
+        views.single { it.tag == AutoCloseReminderDialog.RESET_TAG }.performClick()
+        seconds(1)
+        assertFalse(killed())
+        assertEquals(0, ShadowToast.shownToastCount())
+        seconds(48)
+        assertEquals(1, AutoCloseReminderDialog.shows)
+        assertFalse(killed())
+        seconds(1)
+        assertEquals(2, AutoCloseReminderDialog.shows)
+        seconds(9)
+        assertFalse(killed())
+        seconds(1)
+        assertTrue(killed())
+    }
+
+    @Test fun reminderDialogDismissActionOnlyClosesWindow() {
+        install()
+        enabled(true, 1)
+        AutoCloseStore.setReminderSeconds(Hooks.gPrefs, true, 10)
+        AutoCloseStore.setEndStyle(Hooks.gPrefs, true, AutoCloseEndStyle.DIALOG)
+        seconds(50)
+        assertEquals(1, AutoCloseReminderDialog.shows)
+        descendants(ShadowDialog.getLatestDialog().window!!.decorView)
+            .single { it.tag == AutoCloseReminderDialog.DISMISS_TAG }.performClick()
+        seconds(9)
+        assertFalse(killed())
+        assertEquals(1, AutoCloseReminderDialog.shows)
+        seconds(1)
+        assertTrue(killed())
+        assertEquals(0, ShadowToast.shownToastCount())
+    }
+
+    @Test fun reminderDialogWaitsForPlaybackPageAndDoesNotToast() {
+        install()
+        enabled(true, 1)
+        AutoCloseStore.setReminderSeconds(Hooks.gPrefs, true, 10)
+        AutoCloseStore.setEndStyle(Hooks.gPrefs, true, AutoCloseEndStyle.DIALOG)
+        val other = Robolectric.buildActivity(Activity::class.java).setup().windowFocusChanged(true).get()
+        Hooks.gCurrentActivity = other
+        seconds(50)
+        assertEquals(0, AutoCloseReminderDialog.shows)
+        assertEquals(0, ShadowToast.shownToastCount())
+        assertTrue(AutoClose.status(true).contains("提前提醒：等待播放视频页面弹窗"))
+        assertFalse(killed())
+        Hooks.gCurrentActivity = activity
+        AutoClose.refresh()
+        assertEquals(1, AutoCloseReminderDialog.shows)
+        assertEquals(0, ShadowToast.shownToastCount())
+        assertFalse(killed())
+        seconds(9)
+        assertFalse(killed())
+        seconds(1)
+        assertTrue(killed())
+    }
+
+    @Test fun reminderDialogShowsOnFeedVideoPage() {
+        install()
+        enabled(true, 1)
+        AutoCloseStore.setReminderSeconds(Hooks.gPrefs, true, 10)
+        AutoCloseStore.setEndStyle(Hooks.gPrefs, true, AutoCloseEndStyle.DIALOG)
+        val feed = Robolectric.buildActivity(Activity::class.java).setup().windowFocusChanged(true).get()
+        Hooks.gCurrentActivity = feed
+        Hooks.frameHolder = FrameHolder(feed.window.decorView, CommentVideoIdentity("feed", "vid", ""))
+        try {
+            seconds(50)
+            assertEquals(1, AutoCloseReminderDialog.shows)
+            assertEquals(0, ShadowToast.shownToastCount())
+            assertFalse(killed())
+        } finally {
+            Hooks.frameHolder = null
+        }
+    }
+
+    @Test fun reminderDialogUsesHomeActionDetailAndToastStyleStaysOnBar() {
+        install()
+        enabled(true, 1)
+        AutoCloseStore.setReminderSeconds(Hooks.gPrefs, true, 10)
+        AutoCloseStore.setMinutes(Hooks.gPrefs, true, 1, AutoCloseAction.HOME)
+        AutoCloseStore.setEndStyle(Hooks.gPrefs, true, AutoCloseEndStyle.DIALOG)
+        seconds(50)
+        assertEquals(1, AutoCloseReminderDialog.shows)
+        assertEquals(0, AutoCloseBar.shows)
+        val views = descendants(ShadowDialog.getLatestDialog().window!!.decorView)
+        assertTrue(views.filterIsInstance<TextView>().single { it.tag == AutoCloseReminderDialog.DETAIL_TAG }.text.contains("退出到桌面"))
+    }
+
+    @Test fun toastStyleReminderStillUsesBarWithoutDialog() {
+        install()
+        enabled(true, 1)
+        AutoCloseStore.setReminderSeconds(Hooks.gPrefs, true, 10)
+        AutoCloseStore.setEndStyle(Hooks.gPrefs, true, AutoCloseEndStyle.TOAST)
+        seconds(50)
+        assertEquals(1, AutoCloseBar.shows)
+        assertEquals(0, AutoCloseReminderDialog.shows)
+        assertEquals(0, ShadowToast.shownToastCount())
+    }
+
+    @Test fun editorDialogRadioSavesDialogEndStyleAndReminderUsesIt() {
+        install()
+        AutoCloseStore.setEndStyle(Hooks.gPrefs, true, AutoCloseEndStyle.TOAST)
+        AutoCloseEditor.show(activity, Hooks.panelPalette(activity), true) {}
+        val views = descendants(ShadowDialog.getLatestDialog().window!!.decorView)
+        val group = views.filterIsInstance<RadioGroup>().single { it.tag == "KEJIYU_AUTO_CLOSE_END_STYLE" }
+        val radios = (0 until group.childCount).map { group.getChildAt(it) as RadioButton }
+        val dialogRadio = radios.single { it.tag == "dialog" }
+        assertEquals("toast", radios.single { it.isChecked }.tag)
+        dialogRadio.performClick()
+        assertTrue(dialogRadio.isChecked)
+        assertEquals(dialogRadio.id, group.checkedRadioButtonId)
+        views.filterIsInstance<EditText>().single { it.tag == "KEJIYU_AUTO_CLOSE_MINUTES" }.setText("1")
+        views.filterIsInstance<TextView>().single { it.text == "保存设置" }.performClick()
+        assertEquals(AutoCloseEndStyle.DIALOG, AutoCloseStore.endStyle(true))
+        AutoCloseStore.load(Hooks.gPrefs!!)
+        assertEquals(AutoCloseEndStyle.DIALOG, AutoCloseStore.endStyle(true))
+        AutoCloseStore.setReminderSeconds(Hooks.gPrefs, true, 10)
+        enabled(true, 1)
+        seconds(50)
+        assertEquals(1, AutoCloseReminderDialog.shows)
+        assertEquals(0, ShadowToast.shownToastCount())
+        seconds(10)
+        assertTrue(killed())
+    }
+
+    @Test fun editorSaveWithoutTouchingRadiosKeepsDialogStyle() {
+        AutoCloseStore.setEndStyle(Hooks.gPrefs, true, AutoCloseEndStyle.DIALOG)
+        AutoCloseEditor.show(activity, Hooks.panelPalette(activity), true) {}
+        val views = descendants(ShadowDialog.getLatestDialog().window!!.decorView)
+        views.filterIsInstance<TextView>().single { it.text == "保存设置" }.performClick()
+        assertEquals(AutoCloseEndStyle.DIALOG, AutoCloseStore.endStyle(true))
+        AutoCloseStore.load(Hooks.gPrefs!!)
+        assertEquals(AutoCloseEndStyle.DIALOG, AutoCloseStore.endStyle(true))
+    }
+
+    @Test fun editorSaveKeepsStoredStyleWhenNoRadioIsChecked() {
+        AutoCloseStore.setEndStyle(Hooks.gPrefs, true, AutoCloseEndStyle.DIALOG)
+        AutoCloseEditor.show(activity, Hooks.panelPalette(activity), true) {}
+        val views = descendants(ShadowDialog.getLatestDialog().window!!.decorView)
+        val group = views.filterIsInstance<RadioGroup>().single { it.tag == "KEJIYU_AUTO_CLOSE_END_STYLE" }
+        group.clearCheck()
+        views.filterIsInstance<TextView>().single { it.text == "保存设置" }.performClick()
+        assertEquals(AutoCloseEndStyle.DIALOG, AutoCloseStore.endStyle(true))
+    }
+
+    @Test fun reminderPauseStopTimerFreezesCountdownUntilVideoResumes() {
+        assertEquals("暂停视频并且停止计时", AutoClosePauseMode.STOP_TIMER.title)
+        install()
+        enabled(true)
+        AutoCloseStore.setReminderSeconds(Hooks.gPrefs, true, 10)
+        AutoCloseStore.setPauseMode(Hooks.gPrefs, true, AutoClosePauseMode.STOP_TIMER)
+        seconds(50)
+        assertEquals(1, reminderShows())
+        seconds(30)
+        assertFalse(killed())
+        AutoClose.onVideoPlayback(false)
+        seconds(9)
+        assertFalse(killed())
+        seconds(1)
+        assertTrue(killed())
+    }
+
+    @Test fun reminderPauseStopTimerResetRestartsCountdown() {
+        install()
+        enabled(true)
+        AutoCloseStore.setReminderSeconds(Hooks.gPrefs, true, 10)
+        AutoCloseStore.setPauseMode(Hooks.gPrefs, true, AutoClosePauseMode.STOP_TIMER)
+        seconds(50)
+        assertEquals(1, reminderShows())
+        reminderAction(AutoCloseBar.RESET_TAG).performClick()
+        seconds(1)
+        assertTrue(AutoClose.status(true).contains("计时中"))
+        seconds(49)
+        assertEquals(2, reminderShows())
+        seconds(30)
+        assertFalse(killed())
+        AutoClose.onVideoPlayback(false)
+        seconds(9)
+        assertFalse(killed())
+        seconds(1)
+        assertTrue(killed())
+    }
+
+    @Test fun reminderPauseKeepTimerStillClosesAtDeadline() {
+        install()
+        enabled(true)
+        AutoCloseStore.setReminderSeconds(Hooks.gPrefs, true, 10)
+        AutoCloseStore.setPauseMode(Hooks.gPrefs, true, AutoClosePauseMode.KEEP_TIMER)
+        seconds(50)
+        assertEquals(1, reminderShows())
+        seconds(10)
+        assertTrue(killed())
     }
 
     @Test fun reminderSecondsAcceptOnlyWholeSecondsWithinRange() {
@@ -931,17 +1183,18 @@ class AutoCloseTest {
         enabled(true)
         AutoCloseStore.setReminderSeconds(Hooks.gPrefs, true, 10)
         seconds(49)
-        assertEquals(0, ShadowToast.shownToastCount())
+        assertEquals(0, reminderShows())
         seconds(1)
-        assertEquals("定时关闭：剩余 10 秒，即将结束红果进程", ShadowToast.getTextOfLatestToast())
+        assertEquals("定时关闭：还有 10 秒就结束红果进程", reminderText())
+        assertEquals(0, ShadowToast.shownToastCount())
         AutoClose.refresh()
         AutoClose.bind(activity)
         seconds(9)
-        assertEquals(1, ShadowToast.shownToastCount())
+        assertEquals(1, reminderShows())
         assertFalse(killed())
         seconds(1)
         assertTrue(killed())
-        assertEquals(1, ShadowToast.shownToastCount())
+        assertEquals(1, reminderShows())
     }
 
     @Test fun idleReminderUsesHomeActionAndTouchStartsAnotherCountdown() {
@@ -950,12 +1203,12 @@ class AutoCloseTest {
         AutoCloseStore.setEnabled(Hooks.gPrefs, false, true)
         AutoCloseStore.setReminderSeconds(Hooks.gPrefs, false, 10)
         seconds(50)
-        assertEquals("无触控自动关闭：剩余 10 秒，即将退出到桌面", ShadowToast.getTextOfLatestToast())
+        assertEquals("无触控自动关闭：还有 10 秒就退出到桌面", reminderText())
         touch(activity, MotionEvent.ACTION_UP)
         seconds(49)
-        assertEquals(1, ShadowToast.shownToastCount())
+        assertEquals(1, reminderShows())
         seconds(1)
-        assertEquals(2, ShadowToast.shownToastCount())
+        assertEquals(2, reminderShows())
         seconds(10)
         assertFalse(killed())
         assertNotNull(Shadows.shadowOf(activity.application).nextStartedActivity)
@@ -968,18 +1221,18 @@ class AutoCloseTest {
         seconds(40)
         invoke(Instrumentation::class.java, "callActivityOnPause", Instrumentation(), listOf(activity), arrayOf(Activity::class.java))
         waitMinutes(5)
-        assertEquals(0, ShadowToast.shownToastCount())
+        assertEquals(0, reminderShows())
         assertFalse(killed())
         invoke(Instrumentation::class.java, "callActivityOnResume", Instrumentation(), listOf(activity), arrayOf(Activity::class.java))
         seconds(9)
-        assertEquals(0, ShadowToast.shownToastCount())
+        assertEquals(0, reminderShows())
         seconds(1)
-        assertEquals("定时关闭：剩余 10 秒，即将结束红果进程", ShadowToast.getTextOfLatestToast())
+        assertEquals("定时关闭：还有 10 秒就结束红果进程", reminderText())
         invoke(Instrumentation::class.java, "callActivityOnPause", Instrumentation(), listOf(activity), arrayOf(Activity::class.java))
         waitMinutes(2)
         invoke(Instrumentation::class.java, "callActivityOnResume", Instrumentation(), listOf(activity), arrayOf(Activity::class.java))
         seconds(9)
-        assertEquals(1, ShadowToast.shownToastCount())
+        assertEquals(1, reminderShows())
         assertFalse(killed())
         seconds(1)
         assertTrue(killed())
@@ -990,7 +1243,7 @@ class AutoCloseTest {
         enabled(true)
         seconds(54)
         AutoCloseStore.setReminderSeconds(Hooks.gPrefs, true, 10)
-        assertEquals("定时关闭：剩余 6 秒，即将结束红果进程", ShadowToast.getTextOfLatestToast())
+        assertEquals("定时关闭：还有 6 秒就结束红果进程", reminderText())
         seconds(5)
         assertFalse(killed())
         seconds(1)
@@ -1004,12 +1257,12 @@ class AutoCloseTest {
         AutoCloseStore.setReminderSeconds(Hooks.gPrefs, true, 100)
         AutoCloseStore.setReminderSeconds(Hooks.gPrefs, false, 10)
         seconds(49)
-        assertEquals(0, ShadowToast.shownToastCount())
+        assertEquals(0, reminderShows())
         seconds(1)
-        assertEquals("无触控自动关闭：剩余 10 秒，即将结束红果进程", ShadowToast.getTextOfLatestToast())
+        assertEquals("无触控自动关闭：还有 10 秒就结束红果进程", reminderText())
         seconds(10)
         assertTrue(killed())
-        assertEquals(1, ShadowToast.shownToastCount())
+        assertEquals(1, reminderShows())
     }
 
     @Test fun zeroSecondsAndMasterDisabledCancelPendingReminder() {
@@ -1019,29 +1272,29 @@ class AutoCloseTest {
         seconds(30)
         AutoCloseStore.setReminderSeconds(Hooks.gPrefs, true, 0)
         seconds(20)
-        assertEquals(0, ShadowToast.shownToastCount())
+        assertEquals(0, reminderShows())
         Hooks.gMasterOn = false
         AutoClose.refresh()
         AutoCloseStore.setReminderSeconds(Hooks.gPrefs, true, 10)
         waitMinutes(2)
-        assertEquals(0, ShadowToast.shownToastCount())
+        assertEquals(0, reminderShows())
         assertFalse(killed())
         Hooks.gMasterOn = true
         AutoClose.refresh()
         seconds(50)
-        assertEquals(1, ShadowToast.shownToastCount())
+        assertEquals(1, reminderShows())
     }
 
     @Test fun reminderAboveTotalDurationDoesNotSpamOnRepeatedIdleTouches() {
         install()
         enabled(false)
         AutoCloseStore.setReminderSeconds(Hooks.gPrefs, false, 120)
-        assertEquals(1, ShadowToast.shownToastCount())
+        assertEquals(1, reminderShows())
         for (i in 1..4) {
             seconds(1)
             touch(activity, MotionEvent.ACTION_UP)
         }
-        assertEquals("同一提醒区间内的触摸不能连续弹出提醒", 1, ShadowToast.shownToastCount())
+        assertEquals("同一提醒区间内的触摸不能连续弹出提醒", 1, reminderShows())
     }
 
     @Test fun delayedCheckShowsActualSecondsAndNeverWarnsAfterExpiry() {
@@ -1050,11 +1303,100 @@ class AutoCloseTest {
         AutoCloseStore.setReminderSeconds(Hooks.gPrefs, true, 10)
         org.robolectric.shadows.ShadowSystemClock.simulateDeepSleep(Duration.ofSeconds(55))
         AutoClose.refresh()
-        assertEquals("定时关闭：剩余 5 秒，即将结束红果进程", ShadowToast.getTextOfLatestToast())
-        org.robolectric.shadows.ShadowSystemClock.simulateDeepSleep(Duration.ofSeconds(10))
+        assertEquals("定时关闭：还有 5 秒就结束红果进程", reminderText())
+        org.robolectric.shadows.ShadowSystemClock.simulateDeepSleep(Duration.ofSeconds(60))
         AutoClose.refresh()
         assertTrue(killed())
-        assertEquals(1, ShadowToast.shownToastCount())
+        assertEquals(1, reminderShows())
+    }
+
+    @Test fun reminderCountdownTextUsesMinutesAndSeconds() {
+        assertEquals("0 秒", AutoClosePolicy.countdown(0))
+        assertEquals("0 秒", AutoClosePolicy.countdown(-5))
+        assertEquals("45 秒", AutoClosePolicy.countdown(45))
+        assertEquals("1 分钟", AutoClosePolicy.countdown(60))
+        assertEquals("1 分 30 秒", AutoClosePolicy.countdown(90))
+        assertEquals("定时关闭：还有 1 分 30 秒就结束红果进程",
+            AutoClosePolicy.reminderText(true, 90, AutoCloseAction.KILL_PROCESS))
+        assertEquals("无触控自动关闭：还有 30 秒就退出到桌面",
+            AutoClosePolicy.reminderText(false, 30, AutoCloseAction.HOME))
+    }
+
+    @Test fun reminderPromptIsAnInAppBarWithBlueClickableActions() {
+        install()
+        enabled(true)
+        AutoCloseStore.setReminderSeconds(Hooks.gPrefs, true, 10)
+        seconds(50)
+        assertEquals(0, ShadowToast.shownToastCount())
+        assertEquals(View.VISIBLE, reminderBar()!!.visibility)
+        assertEquals("定时关闭：还有 10 秒就结束红果进程", reminderText())
+        val reset = reminderAction(AutoCloseBar.RESET_TAG)
+        val dismiss = reminderAction(AutoCloseBar.DISMISS_TAG)
+        assertEquals("重置时长", reset.text.toString())
+        assertEquals("不再提示", dismiss.text.toString())
+        assertTrue(reset.isClickable)
+        assertTrue(dismiss.isClickable)
+        assertEquals(0xFF64B5F6.toInt(), reset.currentTextColor)
+        assertEquals(0xFF64B5F6.toInt(), dismiss.currentTextColor)
+    }
+
+    @Test fun reminderBarResetActionRestartsTheCountdown() {
+        install()
+        enabled(true)
+        AutoCloseStore.setReminderSeconds(Hooks.gPrefs, true, 10)
+        seconds(50)
+        reminderAction(AutoCloseBar.RESET_TAG).performClick()
+        assertEquals("定时关闭已重置为 1 分钟", ShadowToast.getTextOfLatestToast())
+        seconds(1)
+        assertNull("点击重置后提示条应收回", reminderBar())
+        seconds(54)
+        assertFalse("重置后应重新计满 1 分钟", killed())
+        assertEquals("重置后重新进入提醒区间仍应提示", 2, reminderShows())
+        seconds(6)
+        assertTrue(killed())
+        assertEquals(2, reminderShows())
+    }
+
+    @Test fun reminderBarDismissActionOnlyClosesThePrompt() {
+        install()
+        enabled(true)
+        AutoCloseStore.setReminderSeconds(Hooks.gPrefs, true, 10)
+        seconds(50)
+        assertNotNull(reminderBar())
+        reminderAction(AutoCloseBar.DISMISS_TAG).performClick()
+        seconds(1)
+        assertNull("点击不再提示后提示条应收回", reminderBar())
+        assertEquals(1, reminderShows())
+        seconds(9)
+        assertTrue("不再提示不能取消到时关闭", killed())
+    }
+
+    @Test fun reminderBarUsesMinutesAndAutoHidesBeforeClosing() {
+        install()
+        enabled(true, 5)
+        AutoCloseStore.setReminderSeconds(Hooks.gPrefs, true, 90)
+        seconds(209)
+        assertNull(reminderBar())
+        seconds(1)
+        assertEquals("定时关闭：还有 1 分 30 秒就结束红果进程", reminderText())
+        seconds(4)
+        assertNotNull(reminderBar())
+        seconds(2)
+        assertNull("提示条超过默认 5 秒应自动收回", reminderBar())
+        assertFalse(killed())
+        seconds(84)
+        assertTrue(killed())
+        assertEquals(1, reminderShows())
+    }
+
+    @Test fun reminderFallsBackToToastWithoutCurrentActivity() {
+        install()
+        enabled(true)
+        AutoCloseStore.setReminderSeconds(Hooks.gPrefs, true, 10)
+        Hooks.gCurrentActivity = null
+        seconds(50)
+        assertEquals(0, reminderShows())
+        assertEquals("定时关闭：还有 10 秒就结束红果进程", ShadowToast.getTextOfLatestToast())
     }
 
     @Test fun reminderEditorExistsForBothTimersAndCancelDoesNotSave() {
@@ -1062,12 +1404,14 @@ class AutoCloseTest {
             val dialog = reminderEditor(timed)
             val views = descendants(dialog.window!!.decorView)
             assertTrue(views.any { it.tag == "KEJIYU_AUTO_CLOSE_REMINDER_EDITOR" })
-            val input = views.filterIsInstance<EditText>().single()
+            val input = views.filterIsInstance<EditText>().single { it.tag == "KEJIYU_AUTO_CLOSE_REMINDER_SECONDS" }
             assertEquals("KEJIYU_AUTO_CLOSE_REMINDER_SECONDS", input.tag)
             assertTrue(views.filterIsInstance<TextView>().any { it.labelFor == input.id && it.text.contains("秒") })
             views.filterIsInstance<TextView>().single { it.text == "10 秒" }.performClick()
             assertEquals("10", input.text.toString())
+            views.filterIsInstance<EditText>().single { it.tag == "KEJIYU_AUTO_CLOSE_DISPLAY_SECONDS" }.setText("17")
             views.filterIsInstance<TextView>().single { it.text == "取消" }.performClick()
+            assertEquals(5, AutoCloseStore.reminderDisplaySeconds(timed))
             assertEquals(0, AutoCloseStore.reminderSeconds(timed))
             assertFalse(if (timed) AutoCloseStore.timedEnabled else AutoCloseStore.idleEnabled)
         }
@@ -1076,7 +1420,7 @@ class AutoCloseTest {
     @Test fun reminderEditorValidatesAndSavesSecondsWithoutChangingMinutesOrAction() {
         val dialog = reminderEditor(false)
         val views = descendants(dialog.window!!.decorView)
-        val input = views.filterIsInstance<EditText>().single()
+        val input = views.filterIsInstance<EditText>().single { it.tag == "KEJIYU_AUTO_CLOSE_REMINDER_SECONDS" }
         val save = views.filterIsInstance<TextView>().single { it.text == "保存提醒" }
         for (bad in listOf("", "-1", "1.5", "86401", "999999999999999")) {
             input.setText(bad)
@@ -1145,6 +1489,99 @@ class AutoCloseTest {
         assertTrue(parentStatus.text.contains("0 分 58 秒"))
         seconds(1)
         assertTrue(parentStatus.text.contains("0 分 57 秒"))
+    }
+
+    @Test fun reminderCardWrapsItsContentInsteadOfFillingTheWindow() {
+        install()
+        enabled(true)
+        AutoCloseStore.setReminderSeconds(Hooks.gPrefs, true, 10)
+        seconds(50)
+        val bar = reminderBar()!!
+        assertEquals(ViewGroup.LayoutParams.WRAP_CONTENT, bar.layoutParams.width)
+        val decor = activity.window.decorView
+        decor.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY))
+        decor.layout(0, 0, 1080, 1920)
+        assertTrue(bar.width < decor.width - Hooks.dp(activity, 24f))
+        assertTrue(bar.height <= Hooks.dp(activity, 112f))
+    }
+
+    @Test fun displaySecondsAreValidatedAndStoredIndependently() {
+        assertEquals(5, AutoCloseStore.reminderDisplaySeconds(true))
+        assertEquals(5, AutoCloseStore.reminderDisplaySeconds(false))
+        for (value in listOf("", "0", "-1", "61", "1.5", "999999999999")) {
+            assertNull(AutoClosePolicy.parseDisplaySeconds(value))
+        }
+        assertEquals(1, AutoClosePolicy.parseDisplaySeconds("1"))
+        assertEquals(60, AutoClosePolicy.parseDisplaySeconds(" 60 "))
+        AutoCloseStore.setReminderSeconds(Hooks.gPrefs, true, 30, 2)
+        AutoCloseStore.setReminderSeconds(Hooks.gPrefs, false, 60, 17)
+        AutoCloseStore.load(Hooks.gPrefs!!)
+        assertEquals(2, AutoCloseStore.reminderDisplaySeconds(true))
+        assertEquals(17, AutoCloseStore.reminderDisplaySeconds(false))
+        assertEquals(30, AutoCloseStore.reminderSeconds(true))
+        assertEquals(60, AutoCloseStore.reminderSeconds(false))
+        Hooks.gPrefs!!.edit().putInt(AutoCloseStore.TIMED_DISPLAY_SECONDS, 0)
+            .putInt(AutoCloseStore.IDLE_DISPLAY_SECONDS, 61).commit()
+        AutoCloseStore.load(Hooks.gPrefs!!)
+        assertEquals(5, AutoCloseStore.reminderDisplaySeconds(true))
+        assertEquals(5, AutoCloseStore.reminderDisplaySeconds(false))
+    }
+
+    @Test fun customDisplayDurationExpiresTheCardWithoutResettingTheTimer() {
+        install()
+        enabled(true)
+        AutoCloseStore.setReminderSeconds(Hooks.gPrefs, true, 30, 2)
+        seconds(30)
+        assertNotNull(reminderBar())
+        seconds(1)
+        assertNotNull(reminderBar())
+        seconds(2)
+        assertNull(reminderBar())
+        assertFalse(killed())
+        assertTrue(AutoClose.status(true).contains("0 分 27 秒"))
+        seconds(27)
+        assertTrue(killed())
+    }
+
+    @Test fun reminderEditorSavesDisplaySecondsAndRejectsInvalidDrafts() {
+        var saved = 0
+        AutoCloseEditor.show(activity, Hooks.panelPalette(activity), true) { saved++ }
+        descendants(ShadowDialog.getLatestDialog().window!!.decorView)
+            .single { it.tag == "KEJIYU_AUTO_CLOSE_REMINDER_MENU" }.performClick()
+        val views = descendants(ShadowDialog.getLatestDialog().window!!.decorView)
+        val input = views.filterIsInstance<EditText>().single { it.tag == "KEJIYU_AUTO_CLOSE_REMINDER_SECONDS" }
+        val display = views.filterIsInstance<EditText>().single { it.tag == "KEJIYU_AUTO_CLOSE_DISPLAY_SECONDS" }
+        val save = views.filterIsInstance<TextView>().single { it.text == "保存提醒" }
+        assertEquals("5", display.text.toString())
+        input.setText("30")
+        for (value in listOf("0", "61", "")) {
+            display.setText(value)
+            save.performClick()
+            assertNotNull(display.error)
+            assertEquals(0, saved)
+            assertEquals(0, AutoCloseStore.reminderSeconds(true))
+        }
+        display.setText("7")
+        save.performClick()
+        assertEquals(1, saved)
+        AutoCloseStore.load(Hooks.gPrefs!!)
+        assertEquals(7, AutoCloseStore.reminderDisplaySeconds(true))
+        assertEquals(30, AutoCloseStore.reminderSeconds(true))
+        assertEquals(5, AutoCloseStore.reminderDisplaySeconds(false))
+        assertFalse(AutoCloseStore.timedEnabled)
+    }
+
+    @Test fun closingTakesPriorityOverALongDisplayDuration() {
+        install()
+        enabled(true)
+        AutoCloseStore.setReminderSeconds(Hooks.gPrefs, true, 10, 60)
+        seconds(50)
+        assertNotNull(reminderBar())
+        seconds(10)
+        assertTrue(killed())
+        seconds(1)
+        assertNull(reminderBar())
     }
 
 }

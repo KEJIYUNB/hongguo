@@ -9,6 +9,7 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import java.util.WeakHashMap
+import xyz.kejiyu.hongguo.LogUtil
 
 internal object NativeStatusBarState {
     private val states = WeakHashMap<Window, Snapshot>()
@@ -40,6 +41,7 @@ internal object NativeStatusBarState {
         val decor = window.decorView
         val flags = window.attributes.flags
         val ui = decor.systemUiVisibility
+        val hidden = flags and WindowManager.LayoutParams.FLAG_FULLSCREEN != 0 || ui and View.SYSTEM_UI_FLAG_FULLSCREEN != 0
         states[window] = Snapshot(
             flags and flagMask,
             ui and uiMask,
@@ -47,8 +49,9 @@ internal object NativeStatusBarState {
             window.isStatusBarContrastEnforced,
             window.attributes.layoutInDisplayCutoutMode,
             if (Build.VERSION.SDK_INT >= 30) decor.windowInsetsController?.systemBarsAppearance ?: 0 else 0,
-            flags and WindowManager.LayoutParams.FLAG_FULLSCREEN != 0 || ui and View.SYSTEM_UI_FLAG_FULLSCREEN != 0,
+            hidden,
         )
+        LogUtil.info("状态栏原生快照 | hidden=$hidden | activity=${activity.javaClass.simpleName}")
     }
 
     @Suppress("DEPRECATION")
@@ -88,6 +91,7 @@ internal object NativeStatusBarState {
                 val visible = decor.rootWindowInsets?.isVisible(WindowInsets.Type.statusBars())
                 if (visible == null || visible == hidden) {
                     if (hidden) hide(WindowInsets.Type.statusBars()) else show(WindowInsets.Type.statusBars())
+                    LogUtil.info("状态栏原生快照恢复 | hidden=$hidden | forceVisible=$forceVisible | overlay=$overlay | activity=${activity.javaClass.simpleName}")
                 }
             }
         }

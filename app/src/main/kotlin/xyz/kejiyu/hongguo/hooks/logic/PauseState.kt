@@ -151,7 +151,7 @@ internal fun Hooks.commitVideoPaused(paused: Boolean, reason: String) {
         forcePauseRestoreControls(force = true)
         restoreNativeBottomWindowColor(gCurrentActivity)
         forceRestoreBottomChrome("pause-restore")
-        restoreFoldedBottomReserve()
+        if (!(isCnLegacy63599() && bottomTabsHidden())) restoreFoldedBottomReserve()
         val revision = pauseRecovery.revision
         val owner = java.lang.ref.WeakReference(gCurrentActivity)
         val holder = java.lang.ref.WeakReference(currentShortVideoHolder()?.first)

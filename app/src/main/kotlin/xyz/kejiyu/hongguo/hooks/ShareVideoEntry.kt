@@ -70,7 +70,7 @@ internal object ShareVideoEntry {
             if (generateSequence(node.javaClass as Class<*>?) { it.superclass }.none { it.name == "androidx.recyclerview.widget.RecyclerView" }) continue
             val adapter = call(node, "getAdapter") ?: continue
             if (generateSequence(adapter.javaClass as Class<*>?) { it.superclass }.none { it.name == adapterBase }) continue
-            if (call(adapter, if (overseas) "Q0" else "V0") !== holder) continue
+            if (call(adapter, if (overseas) "Q0" else "T0") !== holder) continue
             val data = call(adapter, if (overseas) "m0" else "N") ?: return null
             val actual = CommentTargetPolicy.identity(data) ?: return null
             if (!identity.matches(actual)) return null
@@ -238,7 +238,7 @@ internal object ShareVideoEntry {
             }
         if (cn) runCatching {
             val controller = Class.forName(CONTROLLER, false, loader)
-            val show = controller.getDeclaredMethod("b")
+            val show = controller.getDeclaredMethod("a")
             check(show.returnType == Void.TYPE)
             module.hook(show).setId("seriesShareScope").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                 .intercept(XposedInterface.Hooker { chain ->

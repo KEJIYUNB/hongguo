@@ -47,7 +47,7 @@ class StartupDestinationTest {
         Hooks.gHiddenHomeChannels = emptySet()
         Hooks.gHiddenBottomTabs = emptySet()
         Hooks.gPkg = "com.phoenix.read"
-        Hooks.gTargetVersionCode = 75117L
+        Hooks.gTargetVersionCode = 75232L
         StartupDestinationStore.load(prefs)
         for (name in listOf("began", "launchObserved", "pageCommitted")) state(name, false)
         for (name in listOf("bottomPending", "channelPending", "eligible")) state(name, true)
@@ -176,7 +176,7 @@ class StartupDestinationTest {
             .let { (it.get(HomeChannelSource) as MutableMap<*, *>).clear() }
         HomeChannelSource.install(module, javaClass.classLoader)
         val fragment = com.dragon.read.component.biz.impl.seriesmall.SeriesMallFragment(activity)
-        val method = fragment.javaClass.getDeclaredMethod("Hj", BookMallDefaultTabData::class.java)
+        val method = fragment.javaClass.getDeclaredMethod("Ij", BookMallDefaultTabData::class.java)
         val original = BookMallDefaultTabData().apply {
             bookMallTabDataList = listOf(Channel("推荐", 10), Channel("漫剧", 20), Channel("找剧", 30))
             selectIndex = 0
@@ -196,7 +196,7 @@ class StartupDestinationTest {
         for (oversea in listOf(false, true)) {
             reset()
             Hooks.gPkg = if (oversea) TargetNames.OVERSEA_PACKAGE else "com.phoenix.read"
-            Hooks.gTargetVersionCode = if (oversea) 74332L else 75117L
+            Hooks.gTargetVersionCode = if (oversea) 74332L else 75232L
             configure(StartupDestinationMode.BOTTOM, "type:MyProfile", "我的")
             val bar = BottomTabBarLayout(activity)
             bar.add(BottomTabBarItemType.MyProfile, "我的")
@@ -207,8 +207,8 @@ class StartupDestinationTest {
                 .let { (it.get(StartupNavigation) as MutableSet<*>).clear() }
             val module = MainHook()
             StartupNavigation.install(module, javaClass.classLoader, Hooks.gPkg, Hooks.gPkg)
-            val initialize = activity.javaClass.getDeclaredMethod(if (oversea) "z1" else "L1", Bundle::class.java)
-            val chooser = activity.javaClass.declaredMethods.single { it.name == (if (oversea) "S1" else "f2") && it.parameterCount == 0 && it.returnType == BottomTabBarItemType::class.java }
+            val initialize = activity.javaClass.getDeclaredMethod(if (oversea) "z1" else "F1", Bundle::class.java)
+            val chooser = activity.javaClass.declaredMethods.single { it.name == (if (oversea) "S1" else "Z1") && it.parameterCount == 0 && it.returnType == BottomTabBarItemType::class.java }
             val navigation = activity.javaClass.declaredMethods.single { it.name == if (oversea) "s2" else "G2" }
             val args = if (oversea) listOf(BottomTabBarItemType.BookStore, false, false, "default", false)
                 else listOf(BottomTabBarItemType.BookStore, false, false, "default", false, false)
@@ -294,7 +294,7 @@ class StartupDestinationTest {
         registry.addAll(listOf(home, BottomTabBarItemType.BookStore, BottomTabBarItemType.ShopMall,
             BottomTabBarItemType.LuckyBenefit, profile))
         val create = activity.javaClass.getDeclaredMethod("onCreate", Bundle::class.java)
-        val chooser = activity.javaClass.getDeclaredMethod("f2")
+        val chooser = activity.javaClass.getDeclaredMethod("Z1")
         call(module, create, activity, listOf(null)) {
             assertEquals(profile, call(module, chooser, activity, emptyList()) { home })
             null
@@ -304,7 +304,7 @@ class StartupDestinationTest {
         activity.s = bar
         activity.setContentView(bar)
         registry.clear()
-        val bind = activity.javaClass.getDeclaredMethod("k2", BottomTabBarLayout::class.java, java.lang.Boolean.TYPE)
+        val bind = activity.javaClass.getDeclaredMethod("e2", BottomTabBarLayout::class.java, java.lang.Boolean.TYPE)
         call(module, bind, activity, listOf(bar, true)) {
             assertEquals(profile, call(module, chooser, activity, emptyList()) { home })
             null
@@ -395,7 +395,7 @@ class StartupDestinationTest {
         configure(StartupDestinationMode.BOTTOM, "type:MyProfile", "我的")
         val module = installedModule()
         val create = activity.javaClass.getDeclaredMethod("onCreate", Bundle::class.java)
-        val chooser = activity.javaClass.getDeclaredMethod("f2")
+        val chooser = activity.javaClass.getDeclaredMethod("Z1")
         call(module, create, activity, listOf(null)) {
             assertEquals(BottomTabBarItemType.MyProfile,
                 call(module, chooser, activity, emptyList()) { BottomTabBarItemType.BookStore })
@@ -491,7 +491,7 @@ class StartupDestinationTest {
         configure(StartupDestinationMode.BOTTOM, "type:MyProfile", "我的")
         val module = installedModule()
         val create = activity.javaClass.getDeclaredMethod("onCreate", Bundle::class.java)
-        val chooser = activity.javaClass.getDeclaredMethod("f2")
+        val chooser = activity.javaClass.getDeclaredMethod("Z1")
         call(module, create, activity, listOf(Bundle())) {
             assertEquals(BottomTabBarItemType.MyProfile,
                 call(module, chooser, activity, emptyList()) { BottomTabBarItemType.BookStore })
@@ -522,16 +522,16 @@ class StartupDestinationTest {
         for (oversea in listOf(false,true)) {
             reset()
             Hooks.gPkg=if(oversea) TargetNames.OVERSEA_PACKAGE else "com.phoenix.read"
-            Hooks.gTargetVersionCode=if(oversea) 74332L else 75117L
+            Hooks.gTargetVersionCode=if(oversea) 74332L else 75232L
             configure(StartupDestinationMode.CHANNEL,"title:漫剧","漫剧")
             val module=installedModule()
             start()
             val fragment=com.dragon.read.component.biz.impl.seriesmall.SeriesMallFragment(activity)
             fragment.h.labels=listOf("漫剧","推荐")
-            val builder=fragment.javaClass.getDeclaredMethod(if(oversea) "Mh" else "Hj",BookMallDefaultTabData::class.java)
+            val builder=fragment.javaClass.getDeclaredMethod(if(oversea) "Mh" else "Ij",BookMallDefaultTabData::class.java)
             val tab=fragment.h.javaClass.getDeclaredMethod("u",Int::class.javaPrimitiveType,Boolean::class.javaPrimitiveType,
                 Boolean::class.javaPrimitiveType,com.dragon.read.widget.tab.CallType::class.java)
-            val commit=fragment.javaClass.declaredMethods.single {it.name==if(oversea) "bh" else "Si"}
+            val commit=fragment.javaClass.declaredMethods.single {it.name==if(oversea) "bh" else "Ti"}
             val model=BookMallDefaultTabData().apply {bookMallTabDataList=listOf(Channel("漫剧",20),Channel("推荐",30));selectIndex=1}
             call(module,builder,fragment,listOf(model)) {
                 call(module,tab,fragment.h,listOf(1,false,false,com.dragon.read.widget.tab.CallType.DEFAULT)) {args->
@@ -588,7 +588,7 @@ class StartupDestinationTest {
         start()
         val fragment=com.dragon.read.component.biz.impl.seriesmall.SeriesMallFragment(activity)
         fragment.h.labels=listOf("漫剧","推荐")
-        val builder=fragment.javaClass.getDeclaredMethod("Hj",BookMallDefaultTabData::class.java)
+        val builder=fragment.javaClass.getDeclaredMethod("Ij",BookMallDefaultTabData::class.java)
         val tab=fragment.h.javaClass.getDeclaredMethod("u",Int::class.javaPrimitiveType,Boolean::class.javaPrimitiveType,
             Boolean::class.javaPrimitiveType,com.dragon.read.widget.tab.CallType::class.java)
         val model=BookMallDefaultTabData().apply{bookMallTabDataList=listOf(Channel("漫剧",20),Channel("推荐",30));selectIndex=1}
@@ -649,12 +649,12 @@ class StartupDestinationTest {
         for (oversea in listOf(false, true)) {
             reset()
             Hooks.gPkg = if (oversea) TargetNames.OVERSEA_PACKAGE else "com.phoenix.read"
-            Hooks.gTargetVersionCode = if (oversea) 74332L else 75117L
+            Hooks.gTargetVersionCode = if (oversea) 74332L else 75232L
             configure(StartupDestinationMode.CHANNEL, "title:漫剧", "漫剧")
             val module = installedModule()
             start()
             val fragment = com.dragon.read.component.biz.impl.seriesmall.SeriesMallFragment(activity)
-            val observer = Class.forName(if (oversea) "ed4.q2" else "nn4.d3")
+            val observer = Class.forName(if (oversea) "ed4.q2" else "in4.d3")
                 .getConstructor(fragment.javaClass).newInstance(fragment)
             val changed = observer.javaClass.getDeclaredMethod("onChanged", Any::class.java)
             val opt = com.dragon.read.base.ssconfig.settings.template.SeriesLaunchOptV709()
@@ -739,16 +739,16 @@ class StartupDestinationTest {
         for (oversea in listOf(false, true)) {
             reset()
             Hooks.gPkg = if (oversea) TargetNames.OVERSEA_PACKAGE else "com.phoenix.read"
-            Hooks.gTargetVersionCode = if (oversea) 74332L else 75117L
+            Hooks.gTargetVersionCode = if (oversea) 74332L else 75232L
             configure(StartupDestinationMode.CHANNEL, "title:漫剧", "漫剧")
             val module = installedModule()
             start()
             val fragment = com.dragon.read.component.biz.impl.seriesmall.SeriesMallFragment(activity)
-            val builder = fragment.javaClass.getDeclaredMethod(if (oversea) "Mh" else "Hj", BookMallDefaultTabData::class.java)
-            val factory = Class.forName(if (oversea) "av3.b" else "j44.b").declaredMethods.single { it.name == "a" }
+            val builder = fragment.javaClass.getDeclaredMethod(if (oversea) "Mh" else "Ij", BookMallDefaultTabData::class.java)
+            val factory = Class.forName(if (oversea) "av3.b" else "d44.b").declaredMethods.single { it.name == "a" }
             val target = com.dragon.read.feed.bookmall.subtab.BaseBookMallFragment(20)
             val recommended = com.dragon.read.feed.bookmall.subtab.BaseBookMallFragment(30)
-            val markDefault = target.javaClass.getDeclaredMethod(if (oversea) "th" else "hj", Boolean::class.javaPrimitiveType)
+            val markDefault = target.javaClass.getDeclaredMethod(if (oversea) "th" else "kj", Boolean::class.javaPrimitiveType)
             fun dispatch(method:Method, owner:Any, args:List<Any?>, original:(Array<Any?>)->Any?):Any? =
                 if (module.hooks.containsKey(method)) call(module, method, owner, args, original) else original(args.toTypedArray())
             val model = BookMallDefaultTabData().apply {
@@ -777,7 +777,7 @@ class StartupDestinationTest {
         for (oversea in listOf(false, true)) {
             reset()
             Hooks.gPkg = if (oversea) TargetNames.OVERSEA_PACKAGE else "com.phoenix.read"
-            Hooks.gTargetVersionCode = if (oversea) 74332L else 75117L
+            Hooks.gTargetVersionCode = if (oversea) 74332L else 75232L
             configure(StartupDestinationMode.CHANNEL, "title:漫剧", "漫剧")
             val module = installedModule()
             start()
@@ -790,7 +790,7 @@ class StartupDestinationTest {
             val raw = com.dragon.read.component.shortvideo.model.VideoFeedLandingCacheTabData(
                 listOf(20,30), listOf("漫剧","推荐"), 1, emptyList(), "disk")
             val target = com.dragon.read.feed.bookmall.subtab.BaseBookMallFragment(20)
-            val mark = target.javaClass.getDeclaredMethod(if (oversea) "th" else "hj", Boolean::class.javaPrimitiveType)
+            val mark = target.javaClass.getDeclaredMethod(if (oversea) "th" else "kj", Boolean::class.javaPrimitiveType)
             fun markDefault():Any? = if (module.hooks.containsKey(mark)) call(module,mark,target,listOf(true)) { it[0] } else true
             val failure = IllegalStateException("native cache build failed")
             try {
@@ -814,16 +814,16 @@ class StartupDestinationTest {
         for (oversea in listOf(false, true)) {
             reset()
             Hooks.gPkg = if (oversea) TargetNames.OVERSEA_PACKAGE else "com.phoenix.read"
-            Hooks.gTargetVersionCode = if (oversea) 74332L else 75117L
+            Hooks.gTargetVersionCode = if (oversea) 74332L else 75232L
             Hooks.gHomeChannelsIndividual = true
             Hooks.gHomeChannelSelectionReady = true
             Hooks.gHiddenHomeChannels = setOf("title:推荐")
             val module = installedModule()
             start()
             val fragment = com.dragon.read.component.biz.impl.seriesmall.SeriesMallFragment(activity)
-            val builder = fragment.javaClass.getDeclaredMethod(if (oversea) "Mh" else "Hj", BookMallDefaultTabData::class.java)
+            val builder = fragment.javaClass.getDeclaredMethod(if (oversea) "Mh" else "Ij", BookMallDefaultTabData::class.java)
             val target = com.dragon.read.feed.bookmall.subtab.BaseBookMallFragment(20)
-            val mark = target.javaClass.getDeclaredMethod(if (oversea) "th" else "hj", Boolean::class.javaPrimitiveType)
+            val mark = target.javaClass.getDeclaredMethod(if (oversea) "th" else "kj", Boolean::class.javaPrimitiveType)
             val model = BookMallDefaultTabData().apply {
                 bookMallTabDataList = listOf(Channel("漫剧",20),Channel("推荐",30))
                 selectIndex = 1
@@ -843,9 +843,9 @@ class StartupDestinationTest {
         val module = installedModule()
         start()
         val fragment = com.dragon.read.component.biz.impl.seriesmall.SeriesMallFragment(activity)
-        val builder = fragment.javaClass.getDeclaredMethod("Hj",BookMallDefaultTabData::class.java)
+        val builder = fragment.javaClass.getDeclaredMethod("Ij",BookMallDefaultTabData::class.java)
         val target = com.dragon.read.feed.bookmall.subtab.BaseBookMallFragment(30)
-        val mark = target.javaClass.getDeclaredMethod("hj",Boolean::class.javaPrimitiveType)
+        val mark = target.javaClass.getDeclaredMethod("kj",Boolean::class.javaPrimitiveType)
         val model = BookMallDefaultTabData().apply {
             bookMallTabDataList=listOf(Channel("漫剧",20),Channel("推荐",30))
             selectIndex=1

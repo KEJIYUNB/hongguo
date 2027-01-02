@@ -19,6 +19,13 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.Config
 
+
+class NativeInformationPanelFixture(context: android.content.Context) : FrameLayout(context)
+class NativeUiHolderFixture(private val root: View, context: android.content.Context) {
+    @JvmField val fullscreen = android.widget.TextView(context).apply { text = "全屏观看" }
+    fun getRootView(): View = root
+}
+
 @ConscryptMode(ConscryptMode.Mode.OFF)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29, 34], manifest = Config.NONE)
@@ -35,7 +42,7 @@ class HomeHeaderTest {
     @Before fun setup() {
         activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         Hooks.gPkg = "com.phoenix.read"
-        Hooks.gTargetVersionCode = 75117L
+        Hooks.gTargetVersionCode = 75232L
         Hooks.topNames.clear()
         outer = FrameLayout(activity)
         activity.setContentView(outer)
@@ -112,4 +119,72 @@ class HomeHeaderTest {
         outer.addView(bar)
         assertFalse(Hooks.isHomeSearchButton(bar))
     }
+    @Test fun legacy63599HomeControlsUseNativeToolbarAndViews() {
+        Hooks.gTargetVersionCode = 63599L
+        val legacyHeader = FrameLayout(activity)
+        named(legacyHeader, "ha")
+        val legacyTabs = SlidingTabLayout(activity, CustomScrollViewPager())
+        legacyHeader.addView(legacyTabs)
+        val legacySearch = com.dragon.read.component.biz.impl.bookmall.search.SearchWordDisplayView(activity)
+        legacyHeader.addView(legacySearch)
+        val legacyMenu = View(activity)
+        named(legacyMenu, "ezr")
+        legacyHeader.addView(legacyMenu)
+        outer.addView(legacyHeader)
+        assertTrue(Hooks.isHomeTopTab(legacyTabs))
+        assertTrue(Hooks.isHomeSearchButton(legacySearch))
+        assertTrue(Hooks.isHomeSearchButton(legacyMenu))
+        assertFalse(Hooks.isHomeMenuButton(legacyMenu))
+        val outside = FrameLayout(activity)
+        val outsideTabs = SlidingTabLayout(activity, CustomScrollViewPager())
+        outside.addView(outsideTabs)
+        outer.addView(outside)
+        assertFalse(Hooks.isHomeTopTab(outsideTabs))
+        Hooks.gTargetVersionCode = 75232L
+    }
+
+    @Test fun nativeInfoUsesCurrentClassAndHolderOwnership() {
+        val previous = Hooks.gNames
+        val panel = NativeInformationPanelFixture(activity)
+        val outside = NativeInformationPanelFixture(activity)
+        val root = FrameLayout(activity)
+        root.addView(panel)
+        val holder = NativeUiHolderFixture(root, activity)
+        Hooks.windowHolders.add(holder)
+        Hooks.gUiVideoRoots[root] = true
+        try {
+            Hooks.gNames = previous.copy(hostUiFamily = "native_views", videoInfoHeaderClass = panel.javaClass.name)
+            assertFalse(Hooks.isCnPlayerLayout())
+            assertTrue(Hooks.isVideoInfoBlock(panel))
+            assertFalse(Hooks.isVideoInfoBlock(outside))
+            Hooks.gNames = previous.copy(hostUiFamily = "unknown", videoInfoHeaderClass = panel.javaClass.name)
+            assertTrue(Hooks.isCnPlayerLayout())
+            assertFalse(Hooks.isVideoInfoBlock(panel))
+        } finally {
+            Hooks.gNames = previous
+            Hooks.gUiVideoRoots.remove(root)
+            Hooks.windowHolders.remove(holder)
+        }
+    }
+
+    @Test fun nativeFullscreenTextMustBeTheBoundHolderField() {
+        val previous = Hooks.gNames
+        val root = FrameLayout(activity)
+        val holder = NativeUiHolderFixture(root, activity)
+        root.addView(holder.fullscreen)
+        val unrelated = android.widget.TextView(activity).apply { text = "全屏观看" }
+        root.addView(unrelated)
+        Hooks.windowHolders.add(holder)
+        try {
+            Hooks.gNames = previous.copy(fullscreenWatchField = "fullscreen")
+            assertTrue(Hooks.isFullscreenWatchControl(holder.fullscreen))
+            assertFalse(Hooks.isFullscreenWatchControl(unrelated))
+            Hooks.gNames = previous.copy(fullscreenWatchField = "missing")
+            assertFalse(Hooks.isFullscreenWatchControl(holder.fullscreen))
+        } finally {
+            Hooks.gNames = previous
+            Hooks.windowHolders.remove(holder)
+        }
+    }
+
 }

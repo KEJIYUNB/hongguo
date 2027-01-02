@@ -2,6 +2,12 @@ package xyz.kejiyu.hongguo.hooks
 
 import android.app.Activity
 import android.view.View
+import android.view.WindowInsets
+import android.graphics.Insets
+import android.widget.RelativeLayout
+import androidx.constraintlayout.widget.ConstraintLayout
+import com.dragon.read.component.shortvideo.impl.v2.SingleViewPager2Container
+import com.dragon.read.component.shortvideo.impl.view.ContainerTouchListenView
 import android.view.ViewGroup
 import android.view.Gravity
 import android.view.SurfaceView
@@ -25,7 +31,7 @@ import org.robolectric.annotation.Implements
 import android.content.res.Resources
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [29, 34], manifest = Config.NONE, shadows=[ViewportResourceShadow::class])
+@Config(sdk = [29, 34], manifest = Config.NONE, shadows=[ViewportResourceShadow::class, PauseRootInsetsShadow::class])
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class ViewportStabilityTest {
     private lateinit var activity: Activity
@@ -36,6 +42,8 @@ class ViewportStabilityTest {
     private lateinit var video: RoundFrameLayout
     private lateinit var gesture: VideoGestureDetectLayout
     private lateinit var catalog: FrameLayout
+    private lateinit var bodySlot: FrameLayout
+    private lateinit var rowSlot: LinearLayout
 
     @Before fun setup() {
         activity=Robolectric.buildActivity(Activity::class.java).setup().get()
@@ -43,6 +51,7 @@ class ViewportStabilityTest {
         activity.setContentView(content)
         Hooks.gCurrentActivity=activity
         Hooks.gPkg="com.phoenix.read"
+        Hooks.gTargetVersionCode=CnHost.CODE
         Hooks.gMasterOn=true
         Hooks.gBottomTabsOn=true
         Hooks.gAppForeground=true
@@ -71,6 +80,8 @@ class ViewportStabilityTest {
         val row=LinearLayout(activity)
         val container=FrameLayout(activity)
         catalog=FrameLayout(activity)
+        bodySlot=body
+        rowSlot=row
         named(layer,"i5c",0x7f020003)
         named(slot,"hh",0x7f020004)
         named(row,"apn",0x7f020005)
@@ -93,9 +104,194 @@ class ViewportStabilityTest {
         Hooks.gPauseForcedStates.clear()
         Hooks.reserveGapForTest=0
         Hooks.frameHolder=null
+        Hooks.bottomFrameForTest=null
+        Hooks.gOriginalMainBottomHeightPx=0
+        Hooks.gVideoScrolling.clear()
+        Hooks.gNavBarOff=false
+        PauseRootInsetsShadow.insets=WindowInsets.Builder().build()
         Hooks.gAppForeground=true
         Hooks.gCurrentActivity=null
         activity.finish()
+    }
+
+    private fun feed(native:Int):Pair<View,View> {
+        video.addView(SurfaceView(activity),FrameLayout.LayoutParams(1264,711,Gravity.CENTER))
+        content.removeView(pager)
+        pager.removeView(root)
+        val touch=ContainerTouchListenView(activity)
+        pager=SingleViewPager2Container(activity)
+        Hooks.topNames[touch]="jdb"
+        Hooks.topNames[pager]="l23"
+        Hooks.bottomFrameForTest=tab
+        Hooks.gOriginalMainBottomHeightPx=148
+        Hooks.gSavedViewStates[tab]=SavedViewState(View.VISIBLE,1f)
+        Hooks.frameHolder=FrameHolder(root,CommentVideoIdentity("series","vid",""))
+        content.addView(touch,FrameLayout.LayoutParams(-1,-1))
+        touch.addView(pager,FrameLayout.LayoutParams(-1,-1).apply { bottomMargin=native })
+        pager.addView(root,FrameLayout.LayoutParams(-1,-1))
+        val controls=ConstraintLayout(activity).apply { id=View.generateViewId();Hooks.topNames[this]="i5c" }
+        val overlay=RelativeLayout(activity).apply { id=View.generateViewId();Hooks.topNames[this]="i5b" }
+        root.addView(overlay,FrameLayout.LayoutParams(-1,-1))
+        root.addView(controls,FrameLayout.LayoutParams(-1,-1))
+        val drag=FrameLayout(activity)
+        val panel=ConstraintLayout(activity).apply { id=View.generateViewId();Hooks.topNames[this]="th" }
+        for (name in listOf("j52","htw")) panel.addView(View(activity).apply { Hooks.topNames[this]=name })
+        drag.addView(panel)
+        overlay.addView(drag,RelativeLayout.LayoutParams(-1,-2).apply { addRule(RelativeLayout.ALIGN_PARENT_BOTTOM);bottomMargin=19 })
+        rendererTop()
+        tab.visibility=View.GONE
+        Hooks.syncHomeControlLayer(controls)
+        Hooks.syncHomeControlLayer(panel)
+        rendererTop()
+        return controls to drag
+    }
+
+    @Test fun nestedTabCallbacksAndPauseKeepTheSameProgressAnchor() {
+        val (controls,_)=feed(17)
+        assertEquals(165,margin(controls))
+        for (id in listOf("g8x","b8")) {
+            val child=FrameLayout(activity).apply { Hooks.topNames[this]=id }
+            tab.addView(child)
+            Hooks.updateHomeTabReserves(child)
+            assertEquals(id,0,margin(pager))
+            assertEquals(id,165,margin(controls))
+        }
+        Hooks.gVideoPaused=true
+        tab.visibility=View.VISIBLE
+        Hooks.updateHomeTabReserves(tab)
+        assertEquals(165,margin(controls))
+        assertEquals(0,margin(pager))
+    }
+
+    @Test fun dragPreviewRetainsItsOwnMarginAboveTheSameTabReserve() {
+        val (controls,drag)=feed(165)
+        assertEquals(165,margin(controls))
+        assertEquals(184,margin(drag))
+        val other=FrameLayout(activity)
+        (drag.parent as ViewGroup).addView(other,RelativeLayout.LayoutParams(-1,-2).apply { addRule(RelativeLayout.ALIGN_PARENT_BOTTOM) })
+        Hooks.syncHomeControlLayer(other)
+        assertEquals(0,margin(other))
+        repeat(3) { Hooks.syncHomeTabReserve(pager,180);Hooks.syncHomeControlLayer(controls) }
+        assertEquals(199,margin(drag))
+        Hooks.gBottomTabsOn=false
+        Hooks.updateHomeTabReserves(tab)
+        assertEquals(180,margin(pager))
+        assertEquals(0,margin(controls))
+        assertEquals(19,margin(drag))
+    }
+
+    @Test fun cn75164NestedBarEventsKeepTheEntireVideoAndOnlyInsetControls() {
+        Hooks.gTargetVersionCode=75164L
+        tab.layoutParams=FrameLayout.LayoutParams(-1,162)
+        tab.layout(0,2526,1216,2688)
+        val (controls,drag)=feed(181)
+        val child=FrameLayout(activity)
+        Hooks.topNames[child]="g8x"
+        tab.addView(child)
+        fun measureFeed() {
+            content.measure(View.MeasureSpec.makeMeasureSpec(1216,View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(2688,View.MeasureSpec.EXACTLY))
+            content.layout(0,0,1216,2688)
+        }
+        measureFeed()
+        Hooks.updateHomeTabReserves(child)
+        measureFeed()
+        assertEquals(162,tab.height)
+        assertEquals(2688,pager.height)
+        assertEquals(2688,root.height)
+        assertEquals(2507,controls.height)
+        assertEquals(200,margin(drag))
+        Hooks.gOriginalMainBottomHeightPx=162
+        Hooks.syncHomeTabReserve(pager,19)
+        assertEquals(181,margin(controls))
+        Hooks.frameHolder=null
+        Hooks.gVideoScrolling[root]=true
+        Hooks.updateHomeTabReserves(tab)
+        assertEquals(0,margin(pager))
+        Hooks.gBottomTabsOn=false
+        Hooks.updateHomeTabReserves(tab)
+        assertEquals(19,margin(pager))
+        assertEquals(0,margin(controls))
+        assertEquals(19,margin(drag))
+    }
+
+    @Test fun cn75164ReclaimsTheHiddenBarDuringAHolderGapOnlyOnTheBoundFeed() {
+        Hooks.gTargetVersionCode=75164L
+        val (controls,_)=feed(181)
+        Hooks.frameHolder=null
+        Hooks.gUiHiddenTargets[tab]=View.GONE
+        try {
+            Hooks.syncHomeTabReserve(pager,181)
+            assertEquals(0,margin(pager))
+            assertEquals(181,margin(controls))
+            Hooks.gSavedViewStates[tab]=SavedViewState(View.GONE,1f)
+            Hooks.syncHomeTabReserve(pager,181)
+            assertEquals(181,margin(pager))
+            Hooks.gSavedViewStates[tab]=SavedViewState(View.VISIBLE,1f)
+            Hooks.topNames[pager]="unrelated"
+            Hooks.syncHomeTabReserve(pager,181)
+            assertEquals(181,margin(pager))
+        } finally { Hooks.gUiHiddenTargets.remove(tab) }
+    }
+
+    @Test fun midSwipeWithoutAMajorityHolderDoesNotResizeThePage() {
+        val (controls,drag)=feed(165)
+        Hooks.frameHolder=null
+        Hooks.gVideoScrolling[root]=true
+        Hooks.updateHomeTabReserves(tab)
+        assertEquals(0,margin(pager))
+        assertEquals(165,margin(controls))
+        assertEquals(184,margin(drag))
+        Hooks.gVideoScrolling.clear()
+        Hooks.updateHomeTabReserves(tab)
+        assertEquals(165,margin(pager))
+        assertEquals(19,margin(drag))
+    }
+
+    @Test fun dragDetachAndLateBindRestoreOnlyOwnedMargins() {
+        val (controls,drag)=feed(165)
+        val parent=drag.parent as ViewGroup
+        parent.removeView(drag)
+        assertEquals(19,margin(drag))
+        assertFalse(Hooks.homeControlInsets.containsKey(drag))
+        parent.addView(drag)
+        Hooks.syncHomeControlLayer((drag as ViewGroup).getChildAt(0))
+        assertEquals(184,margin(drag))
+        assertEquals(165,margin(controls))
+        Hooks.stopPlaybackViewport(null)
+        assertEquals(19,margin(drag))
+        assertEquals(0,margin(controls))
+    }
+
+    @Test fun hiddenNavigationKeepsOriginalGapAboveTabBarWithoutAddingNavInset() {
+        val nav=Insets.of(0,0,0,48)
+        val builder=WindowInsets.Builder()
+        if (android.os.Build.VERSION.SDK_INT>=30) builder.setInsetsIgnoringVisibility(WindowInsets.Type.navigationBars(),nav)
+        else builder.setStableInsets(nav)
+        PauseRootInsetsShadow.insets=builder.build()
+        Hooks.gNavBarOff=true
+        val decor=activity.window.decorView
+        decor.measure(View.MeasureSpec.makeMeasureSpec(1264,View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(2780,View.MeasureSpec.EXACTLY))
+        decor.layout(0,0,1264,2780)
+        var node=content.parent as? View
+        while (node is View && node !== decor) {
+            node.layout(0,0,1264,2780)
+            node=node.parent as? View
+        }
+        val (controls,drag)=feed(17)
+        assertEquals(2780,pager.height)
+        assertEquals(165,margin(controls))
+        assertEquals(2615,controls.bottom)
+        assertEquals(184,margin(drag))
+        Hooks.gVideoPaused=true
+        tab.visibility=View.VISIBLE
+        Hooks.updateHomeTabReserves(tab)
+        assertEquals(165,margin(controls))
+        assertEquals(184,margin(drag))
+        Hooks.gNavBarOff=false
+        Hooks.updateHomeTabReserves(tab)
+        assertEquals(165,margin(controls))
     }
 
     @Test fun recentTasksKeepTheReclaimedTabSpaceAcrossFocusLoss() {
@@ -150,7 +346,7 @@ class ViewportStabilityTest {
         val previousEnabled=VideoBackgroundStore.enabled
         val previousVersion=Hooks.gTargetVersionCode
         try {
-            Hooks.gTargetVersionCode=75117L
+            Hooks.gTargetVersionCode=75232L
             Hooks.gBottomTabsOn=false
             video.background=native
             VideoBackgroundStore.setColor(null,android.graphics.Color.WHITE)
@@ -300,6 +496,34 @@ class ViewportStabilityTest {
         assertEquals(144,margin(video))
     }
 
+    @Test fun operationShellWithOnlyHiddenButtonsStillExpandsVideo() {
+        val operations=FrameLayout(activity)
+        named(operations,"apo",0x7f020008)
+        operations.addView(View(activity).apply{visibility=View.GONE})
+        bodySlot.addView(operations)
+        catalog.visibility=View.GONE
+        CnSeriesBottomReserve.sync(root,true,{})
+        assertEquals(0,margin(video))
+        assertEquals(0,margin(gesture))
+    }
+
+    @Test fun visibleOperationButtonKeepsReserve() {
+        val operations=FrameLayout(activity)
+        named(operations,"apo",0x7f020009)
+        operations.addView(View(activity))
+        bodySlot.addView(operations)
+        catalog.visibility=View.GONE
+        CnSeriesBottomReserve.sync(root,true,{})
+        assertEquals(120,margin(video))
+    }
+
+    @Test fun hiddenRowInsideHiddenCatalogStillExpandsVideo() {
+        rowSlot.visibility=View.GONE
+        catalog.visibility=View.GONE
+        CnSeriesBottomReserve.sync(root,true,{})
+        assertEquals(0,margin(video))
+    }
+
     @Test fun missingCatalogContractDoesNotExpandUnrelatedVideo() {
         val layer=root.getChildAt(2)
         root.removeView(layer)
@@ -314,6 +538,45 @@ class ViewportStabilityTest {
         content.addView(video,FrameLayout.LayoutParams(-1,-1).apply{bottomMargin=77})
         CnSeriesBottomReserve.restore(root)
         assertEquals(77,margin(video))
+    }
+
+    private fun fillLayer(slotChild:Boolean,nativeProgress:Boolean):ConstraintLayout {
+        val layer=ConstraintLayout(activity)
+        content.addView(layer,FrameLayout.LayoutParams(-1,-1))
+        val guide=View(activity)
+        named(guide,"bottom_guide_line",0x7f0200a1)
+        layer.addView(guide,FrameLayout.LayoutParams(-1,-2))
+        val slot=View(activity)
+        named(slot,"i2g",0x7f0200a2)
+        layer.addView(slot,FrameLayout.LayoutParams(-1,8))
+        var id=0x7f0200b0
+        for(name in listOf("bottom_interact_container","single_entrance_container","watch_complete_container","book_container","bottom_relate_series_container")) {
+            val block=FrameLayout(activity)
+            named(block,name,id++)
+            block.visibility=View.GONE
+            layer.addView(block,FrameLayout.LayoutParams(-1,-2))
+        }
+        val below=FrameLayout(activity)
+        named(below,"hh",0x7f0200c0)
+        layer.addView(below,FrameLayout.LayoutParams(-1,-2))
+        if(slotChild) below.addView(View(activity))
+        val bar=View(activity)
+        named(bar,"i_s",0x7f0200c1)
+        layer.addView(bar,FrameLayout.LayoutParams(-1,40))
+        if(nativeProgress) bar.layout(0,0,100,40)
+        return layer
+    }
+
+    @Test fun belowGuideIsEmptyWhenSlotAndProgressShowNothing() {
+        assertFalse(CnSeriesBottomReserve.belowGuideVisible(fillLayer(slotChild=false,nativeProgress=false)))
+    }
+
+    @Test fun belowGuideReportsVisibleCatalogContent() {
+        assertTrue(CnSeriesBottomReserve.belowGuideVisible(fillLayer(slotChild=true,nativeProgress=false)))
+    }
+
+    @Test fun belowGuideReportsVisibleProgressBar() {
+        assertTrue(CnSeriesBottomReserve.belowGuideVisible(fillLayer(slotChild=false,nativeProgress=true)))
     }
 }
 

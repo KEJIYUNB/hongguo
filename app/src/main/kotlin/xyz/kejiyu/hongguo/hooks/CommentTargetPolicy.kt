@@ -17,16 +17,19 @@ internal data class CommentPage<T : Any>(val owner: T, val visibleArea: Long, va
 
 internal object CommentTargetPolicy {
     const val DATA_CLASS = "com.dragon.read.component.shortvideo.data.saas.video.SaasVideoData"
+    const val LEGACY_DATA_CLASS = "com.dragon.read.video.VideoData"
+    const val LEGACY_DETAIL_CLASS = "com.dragon.read.video.VideoDetailModel"
 
     private class IdentityAccess(val supported: Boolean, val seriesId: Field?, val vid: Field?, val postId: Field?)
-    private class OwnerAccess(val field: Field?)
+    private class OwnerAccess(val direct: List<Field>, val detail: Field?)
     private val identities = ConcurrentHashMap<Class<*>, IdentityAccess>()
     private val owners = ConcurrentHashMap<Class<*>, OwnerAccess>()
 
     private fun fields(owner: Class<*>) = generateSequence(owner) { it.superclass }
         .flatMap { it.declaredFields.asSequence() }.filter { !Modifier.isStatic(it.modifiers) }
 
-    private fun dataType(type: Class<*>): Boolean = generateSequence(type) { it.superclass }.any { it.name == DATA_CLASS }
+    private fun dataType(type: Class<*>): Boolean = generateSequence(type) { it.superclass }
+        .any { it.name == DATA_CLASS || it.name == LEGACY_DATA_CLASS }
 
     private fun value(field: Field?, data: Any): String = field?.let {
         runCatching { it.isAccessible = true; (it.get(data) as? String).orEmpty().trim() }.getOrNull()
@@ -49,10 +52,38 @@ internal object CommentTargetPolicy {
     }
 
     fun boundIdentity(owner: Any): CommentVideoIdentity? {
-        val field = owners.computeIfAbsent(owner.javaClass) { type ->
-            OwnerAccess(fields(type).filter { dataType(it.type) }.toList().singleOrNull())
-        }.field ?: return null
-        return identity(runCatching { field.isAccessible = true; field.get(owner) }.getOrNull())
+        val access = owners.computeIfAbsent(owner.javaClass) { type ->
+            val direct = fields(type).filter { dataType(it.type) }.toList()
+            val detail = if (direct.isNotEmpty()) null else fields(type).singleOrNull { field ->
+                generateSequence(field.type) { it.superclass }.any { it.name == LEGACY_DETAIL_CLASS }
+            }
+            OwnerAccess(direct, detail)
+        }
+        if (access.direct.isNotEmpty()) {
+            var found: CommentVideoIdentity? = null
+            for (field in access.direct) {
+                val next = runCatching { field.isAccessible = true; identity(field.get(owner)) }.getOrNull() ?: continue
+                if (found != null && found != next) return null
+                found = next
+            }
+            return found
+        }
+        val value = access.detail?.let { runCatching { it.isAccessible = true; it.get(owner) }.getOrNull() } ?: return null
+        val list = fields(value.javaClass).firstOrNull { it.name == "videoTabModelVideoDataList" }?.let {
+            runCatching { it.isAccessible = true; it.get(value) as? List<*> }.getOrNull()
+        }
+        val index = fields(value.javaClass).firstOrNull { it.name == "postDataIndex" }?.let {
+            runCatching { it.isAccessible = true; (it.get(value) as? Number)?.toInt() }.getOrNull()
+        } ?: 0
+        val item = list?.getOrNull(index) ?: list?.firstOrNull()
+        identity(item)?.let { return it }
+        val series = fields(value.javaClass).firstOrNull { it.name == "highlightSeriesId" }?.let {
+            runCatching { it.isAccessible = true; it.get(value) as? String }.getOrNull()
+        }.orEmpty()
+        val vid = fields(value.javaClass).firstOrNull { it.name == "highlightVid" }?.let {
+            runCatching { it.isAccessible = true; it.get(value) as? String }.getOrNull()
+        }.orEmpty()
+        return if (series.isNotEmpty() || vid.isNotEmpty()) CommentVideoIdentity(series, vid, "") else null
     }
 
     fun <T : Any> currentPage(pages: List<CommentPage<T>>): T? {

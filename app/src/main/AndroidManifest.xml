@@ -18,6 +18,7 @@
         <package android:name="com.phoenix.read" />
         <package android:name="com.phoenix.read.oversea.gp" />
         <package android:name="xyz.kejiyu.hongguo" />
+        <package android:name="org.lsposed.manager" />
     </queries>
 
     <application

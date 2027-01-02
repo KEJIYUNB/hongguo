@@ -23,7 +23,7 @@ internal fun Hooks.invokeShowCommentDialog(target: Any, methodName: String, even
 
 private fun Hooks.rightControlKindOf(view: View): RightControlKind? {
     synchronized(gKnownRightControlViews) { gKnownRightControlViews[view] }?.let { return it }
-    return runCatching { rightKindByKnownId(view) }.getOrNull()
+    return runCatching { rightKindByKnownId(view) }.getOrNull() ?: rightStructuralKind(view)
 }
 
 private fun Hooks.isCommentControlView(view: View): Boolean {
@@ -52,10 +52,18 @@ internal fun Hooks.performNativeCommentControlClick(root: View, isCurrent: () ->
     for (view in candidates) {
         if (!isCurrent()) return false
         if (!view.isAttachedToWindow || !isInsideCurrentActivityDecor(view) || !isDescendantOf(view, root)) continue
-        if (!view.isClickable && !view.hasOnClickListeners()) continue
+        fun clickable(node: View, depth: Int): View? {
+            if (depth > 4) return null
+            if (node.isClickable || node.hasOnClickListeners()) return node
+            if (node is ViewGroup) for (index in 0 until node.childCount) {
+                clickable(node.getChildAt(index), depth + 1)?.let { return it }
+            }
+            return null
+        }
+        val clickTarget = clickable(view, 0) ?: continue
         try {
-            val clicked = view.performClick()
-            LogUtil.info("双击评论当前页控件点击 | class=${view.javaClass.name} | clicked=$clicked")
+            val clicked = clickTarget.performClick()
+            LogUtil.info("双击评论当前页控件点击 | class=${clickTarget.javaClass.name} | clicked=$clicked")
             if (clicked) return true
         } catch (error: Throwable) {
             LogUtil.warn("双击评论当前页点击失败: ${error.javaClass.simpleName}: ${error.message}")
@@ -122,7 +130,7 @@ internal fun Hooks.currentCommentHolder(): Any? {
             root.width <= 0 || root.height <= 0 || !root.getGlobalVisibleRect(rect)) return@mapNotNull null
         CommentPage(holder, rect.width().toLong() * rect.height(), root.width.toLong() * root.height)
     }
-    return CommentTargetPolicy.currentPage(pages)
+    return CommentTargetPolicy.currentPage(pages) ?: currentShortVideoHolder()?.first
 }
 
 internal fun Hooks.commentVideoIdentity(holder: Any): CommentVideoIdentity? {

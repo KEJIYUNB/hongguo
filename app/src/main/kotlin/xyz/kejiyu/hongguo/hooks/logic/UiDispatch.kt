@@ -17,8 +17,8 @@ internal fun Hooks.resolveUiResources(root: View) {
 }
 
 internal fun Hooks.uiFeaturesEnabled(): Boolean = gMasterOn && (
-    gControlOn || gPlayerOn || gProgressOff || gHomeTabsOn || gHomeChannelsIndividual || gBottomTabsOn ||
-        gBottomTabsIndividual || gHomeMenuOn ||
+    VideoBackgroundStore.enabled || gControlOn || gPlayerOn || gProgressOff || gHomeTabsOn || gHomeChannelsIndividual || gBottomTabsOn ||
+        gBottomTabsIndividual || PlayerLayoutEditor.hasSaved() || LiquidGlassBar.enabled || LiquidGlassButtons.enabled || gHomeMenuOn ||
         gHomeSearchOn || gVideoInfoOn || gDanmakuOn || gFullscreenWatchHideOn || gRefreshOff || anyRightControlEnabled() ||
         qualityNoticeBlockingEnabled() || OpacityControl.entries.any(::opacityEnabled)
     )
@@ -53,11 +53,12 @@ internal fun Hooks.enqueueUiRoot(view: View?) {
         mainHandler.post { enqueueUiRoot(weak.get()) }
         return
     }
+    if (gUiFullRefresh) { scheduleUiFrame(); return }
     if (isModulePanelView(view)) return
     var target: View = view
     var ancestor: View? = view
-    repeat(14) {
-        val current = ancestor ?: return@repeat
+    for (depth in 0 until 14) {
+        val current = ancestor ?: break
         if (isRightContainer(current)) target = current
         ancestor = current.parent as? View
     }
@@ -119,10 +120,12 @@ internal fun Hooks.applyUiSubtree(root: View) {
     }
     gUiApplying.set(true)
     try {
+        PlayerLayoutEditor.attach(root.rootView)
         if (!gUiResourcesReady) resolveUiResources(root)
+        if (LiquidGlassButtons.enabled) LiquidGlassButtons.scan(root)
         if (VideoBackgroundStore.enabled) VideoBackground.refresh(root)
         val restoring = pauseRestoreActive()
-        if (gBottomTabsOn || gBottomTabsIndividual) scanTreeBottomTabs(root)
+        if (gBottomTabsOn || gBottomTabsIndividual || PlayerLayoutEditor.hasSaved() || LiquidGlassBar.enabled) scanTreeBottomTabs(root)
         if (gHomeTabsOn || gHomeChannelsIndividual || gHomeMenuOn || gHomeSearchOn || gVideoInfoOn || gDanmakuOn || gFullscreenWatchHideOn) scanTreeHomeCompact(root)
         if (!restoring) {
             if (gControlOn) scanTreeQuick(root)
@@ -188,10 +191,62 @@ internal fun Hooks.onVideoViewBound(view: View?) {
     if (view == null || Looper.myLooper() != Looper.getMainLooper()) return
     gUiVideoRoots[view] = true
     ProgressPin.attached(view)
-    if (gMasterOn && isCnPlayerLayout() && view is FrameLayout && view.javaClass.name.endsWith(".ExpandSeekBarDragFrameLayout")) {
-        direct(view, CnHost.CONTROLS)?.let(::syncHomeControlLayer)
+    if (gMasterOn && (isCnPlayerLayout() || isCnLegacy63599()) && view is FrameLayout && view.javaClass.name.endsWith(".ExpandSeekBarDragFrameLayout")) {
+        direct(view, if (isCnLegacy63599()) "f2p" else CnHost.CONTROLS)?.let(::syncHomeControlLayer)
     }
     applyUiSubtree(view)
     if (view.isAttachedToWindow) guardUiFirstDraw(view)
     else enqueueUiRoot(view)
+}
+
+internal fun Hooks.markStartupTreeDirty() {
+    if (android.os.SystemClock.uptimeMillis() <= gStartupDrawUntil) gStartupTreeDirty = true
+}
+
+internal fun Hooks.removeStartupDrawGuard() {
+    val listener = gStartupDrawListener
+    gStartupDrawListener = null
+    val host = gStartupDrawHost?.get()
+    gStartupDrawHost = null
+    gStartupTreeDirty = false
+    if (listener != null && host != null) try {
+        val tree = host.viewTreeObserver
+        if (tree.isAlive) tree.removeOnPreDrawListener(listener)
+    } catch (_: Throwable) {}
+}
+
+internal fun Hooks.armStartupDrawGuard(view: View, windowMs: Long) {
+    if (view !is ViewGroup || !uiFeaturesEnabled() || Looper.myLooper() != Looper.getMainLooper()) return
+    if (!view.isAttachedToWindow) return
+    if (gStartupDrawListener != null && gStartupDrawHost?.get() === view) {
+        gStartupDrawUntil = android.os.SystemClock.uptimeMillis() + windowMs
+        gStartupTreeDirty = true
+        return
+    }
+    removeStartupDrawGuard()
+    val tree = view.viewTreeObserver
+    if (!tree.isAlive) return
+    val listener = object : android.view.ViewTreeObserver.OnPreDrawListener {
+        override fun onPreDraw(): Boolean {
+            if (!gUiActive || gStartupDrawHost?.get() !== view ||
+                android.os.SystemClock.uptimeMillis() > gStartupDrawUntil) {
+                removeStartupDrawGuard()
+                return true
+            }
+            if (!gStartupTreeDirty || gUiApplying.get() == true) return true
+            gStartupTreeDirty = false
+            LogUtil.incr("startupDrawRefresh")
+            try {
+                performFullUiRefresh()
+            } catch (e: Throwable) {
+                LogUtil.warn("首屏预绘制刷新失败: ${e.javaClass.simpleName}")
+            }
+            return true
+        }
+    }
+    gStartupDrawHost = java.lang.ref.WeakReference(view)
+    gStartupDrawListener = listener
+    gStartupDrawUntil = android.os.SystemClock.uptimeMillis() + windowMs
+    gStartupTreeDirty = true
+    tree.addOnPreDrawListener(listener)
 }

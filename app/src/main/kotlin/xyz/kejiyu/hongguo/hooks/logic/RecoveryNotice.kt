@@ -202,9 +202,8 @@ internal fun Hooks.createNotification(ctx: Context) {
         val flag = if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE else PendingIntent.FLAG_UPDATE_CURRENT
         fun pi(code: Int, action: String) = PendingIntent.getBroadcast(ctx, code, Intent(action).apply { setPackage(gPkg); addFlags(Intent.FLAG_RECEIVER_FOREGROUND) }, flag)
         val n = if (Build.VERSION.SDK_INT >= 26) android.app.Notification.Builder(ctx, "lspilot_toggle") else @Suppress("DEPRECATION") android.app.Notification.Builder(ctx)
-        n.setContentTitle(notificationMenuTitle(ctx.packageName)); n.setContentText(if (gMasterOn) "已启用" else "已停用"); n.setSmallIcon(android.R.drawable.ic_menu_view); n.setOngoing(true)
-        n.setContentIntent(pi(9999, "$gPkg.LSPilot.TOGGLE"))
-        n.addAction(android.R.drawable.ic_menu_view, if (gMasterOn) "隐藏" else "显示", pi(10001, "$gPkg.LSPilot.TOGGLE"))
+        n.setContentTitle(notificationMenuTitle(ctx.packageName)); n.setContentText("点击打开面板"); n.setSmallIcon(android.R.drawable.ic_menu_view); n.setOngoing(true)
+        n.setContentIntent(pi(10002, "$gPkg.LSPilot.OPEN_PANEL"))
         n.addAction(android.R.drawable.ic_menu_edit, "面板", pi(10002, "$gPkg.LSPilot.OPEN_PANEL"))
         n.addAction(android.R.drawable.ic_menu_close_clear_cancel, "重启", pi(10003, "$gPkg.LSPilot.RESTART"))
         nm.notify(9999, n.build())
@@ -215,10 +214,10 @@ internal fun Hooks.ensureReceiver(ctx: Context) {
     try {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                try { when (intent.action) { "$gPkg.LSPilot.TOGGLE" -> doToggle(ctx); "$gPkg.LSPilot.OPEN_PANEL" -> openPanel(); "$gPkg.LSPilot.RESTART" -> restartApp(ctx) } } catch (e: Exception) { LogUtil.error("receiver", e) }
+                try { when (intent.action) { "$gPkg.LSPilot.OPEN_PANEL" -> openPanel(); "$gPkg.LSPilot.RESTART" -> restartApp(ctx) } } catch (e: Exception) { LogUtil.error("receiver", e) }
             }
         }
-        val filter = IntentFilter("$gPkg.LSPilot.TOGGLE").apply { addAction("$gPkg.LSPilot.OPEN_PANEL"); addAction("$gPkg.LSPilot.RESTART") }
+        val filter = IntentFilter("$gPkg.LSPilot.OPEN_PANEL").apply { addAction("$gPkg.LSPilot.RESTART") }
         if (Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
         else ctx.registerReceiver(receiver, filter)
         gReceiverRegistered = true

@@ -10,6 +10,7 @@ import xyz.kejiyu.hongguo.MainHook
 
 internal fun Hooks.installBusinessHooksInternal(module: MainHook, classLoader: ClassLoader, pkg: String, resolved: TargetNames.Names? = null) {
     installBusinessSetup(module, classLoader, pkg, resolved)
+    OfficialIdentity.install(module)
     DanmakuLimit.install(module, classLoader, pkg)
     installStartupUiHooks(module)
     StatusScreenRules.install(module, classLoader)
@@ -22,14 +23,19 @@ internal fun Hooks.installBusinessHooksInternal(module: MainHook, classLoader: C
     installInteractionHooks(module, classLoader, pkg)
     ShareVideoEntry.install(module, classLoader)
     CatalogDiagnostics.install(module, classLoader)
+    WatchStatBoost.install(module, classLoader)
     HomeChannelControls.install(module, classLoader)
     BottomTabControls.install(module, classLoader)
     MineSidebarControls.install(module, classLoader, appCtx)
+    HomeMenuControls.install(module, classLoader)
     MineCardsControls.install(module, classLoader, appCtx)
+    MineBannerHide.install(module, classLoader)
     HistoryEditLayout.install(module, classLoader)
     installRightBindingFix(module, classLoader)
     installCommentCountLoading(module, classLoader)
-    CommentPromotionHooks.install(module, classLoader, gNames.commentPromotionStateClass, gNames.commentPromotionTextFields)
+    if (gNames.hostUiFamily != "native_views")
+        CommentPromotionHooks.install(module, classLoader, gNames.commentPromotionStateClass, gNames.commentPromotionTextFields)
+    else LogUtil.info("当前使用原生 Dialog 评论，不安装 KMP 评论状态 Hook")
     installQualityBusinessHooks(module, classLoader, pkg)
     installWindowBusinessHooks(module, classLoader, pkg)
     installSpeedHooks(module, classLoader, pkg)
@@ -41,6 +47,7 @@ internal fun Hooks.installBusinessHooksInternal(module: MainHook, classLoader: C
     installCnSeriesBottomReserveHooks(module)
     installLifecycleSettingsHooks(module, classLoader, pkg)
     installAdVipHooks(module, classLoader, pkg)
+    NetDiag.install(module, classLoader)
     LogUtil.info("installBusinessHooks done")
     LogUtil.diagDump(true)
 }
@@ -54,7 +61,10 @@ internal fun Hooks.installStartupUiHooks(module: MainHook) {
                 val result = chain.proceed()
                 try {
                     val context = chain.getArg(0) as? Context
-                    if (context != null && context.packageName == gPkg) initPrefs(context)
+                    if (context != null && context.packageName == gPkg) {
+                        initPrefs(context)
+                        OfficialIdentity.onContextReady(context)
+                    }
                 } catch (e: Throwable) {
                     LogUtil.warn("Application 初始化重试: ${e.javaClass.simpleName}")
                 }
@@ -77,12 +87,14 @@ internal fun Hooks.installStartupUiHooks(module: MainHook) {
                     if (target) {
                         try { initPrefs(activity!!.applicationContext) } catch (_: Throwable) {}
                     }
+                    if (target && method.name == "callActivityOnResume") {
+                        try { OfficialIdentity.onActivityResumed(activity!!) } catch (_: Throwable) {}
+                    }
                     val creating = target && method.name == "callActivityOnCreate"
                     if (creating) NativeStatusBarState.beginCreate()
                     val result = try { chain.proceed() } finally { if (creating) NativeStatusBarState.endCreate() }
                     if (target) {
                         try {
-                            NativeStatusBarState.capture(activity!!)
                             if (!gMasterOn && gMasterRestorePending) restoreMasterDisabledUi(activity, "lifecycle-ready")
                             scheduleStartupUiApply(activity)
                         } catch (e: Throwable) {

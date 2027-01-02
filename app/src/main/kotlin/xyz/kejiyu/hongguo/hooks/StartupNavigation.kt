@@ -51,7 +51,8 @@ internal object StartupNavigation {
     private fun eligibleLaunch(intent: Intent?, restored: Boolean): Boolean = plainLaunch(intent) &&
         (!restored || intent?.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER))
 
-    private fun supported(): Boolean = Hooks.gPkg == "com.phoenix.read" && Hooks.gTargetVersionCode == CnHost.CODE ||
+    private fun supported(): Boolean = Hooks.gPkg == "com.phoenix.read" &&
+        (Hooks.gTargetVersionCode == CnHost.CODE || Hooks.gTargetVersionCode == 63599L) ||
         Hooks.gPkg == TargetNames.OVERSEA_PACKAGE && Hooks.gTargetVersionCode == 74332L
 
     internal fun observeLaunch(activity: Activity, restored: Boolean) {
@@ -71,6 +72,17 @@ internal object StartupNavigation {
         settings(activity.applicationContext)
         eligible = supported() && eligible && eligibleLaunch(activity.intent, restored)
         LogUtil.info("启动界面接管 | eligible=$eligible | mode=${snapshot?.mode} | bottom=${snapshot?.bottomKey} | channel=${snapshot?.channelTitle}")
+        if (!eligible) cancel("主页启动条件不满足")
+    }
+
+    private fun beginLegacy(activity: Activity, restored: Boolean) {
+        if (began) return
+        if (!launchObserved) observeLaunch(activity, restored)
+        began = true
+        owner = WeakReference(activity)
+        settings(activity.applicationContext)
+        eligible = supported() && eligible
+        LogUtil.info("启动界面接管 | eligible=$eligible | mode=${snapshot?.mode} | bottom=${snapshot?.bottomKey} | channel=${snapshot?.channelTitle} | legacy=63599")
         if (!eligible) cancel("主页启动条件不满足")
     }
 
@@ -99,8 +111,14 @@ internal object StartupNavigation {
         .mapNotNull { runCatching { it.getDeclaredField(name).apply { isAccessible = true } }.getOrNull() }
         .firstOrNull()?.get(owner)
 
-    private fun bottomBar(activity: Activity): ViewGroup? =
-        field(activity, if (Hooks.gPkg == TargetNames.OVERSEA_PACKAGE) "p" else "s") as? ViewGroup
+    private fun bottomBar(activity: Activity): ViewGroup? {
+        val name = when {
+            Hooks.gPkg == TargetNames.OVERSEA_PACKAGE -> "p"
+            Hooks.gTargetVersionCode == 63599L -> "E"
+            else -> "s"
+        }
+        return field(activity, name) as? ViewGroup
+    }
 
     internal fun nativeTarget(activity: Activity, fallback: Any?): Any? {
         val config = settings(activity) ?: return fallback
@@ -118,13 +136,14 @@ internal object StartupNavigation {
         val entries = buttons.filterNotNull().mapNotNull { button ->
             val contract = generateSequence(button.javaClass) { it.superclass }.flatMap { it.interfaces.asSequence() }
                 .distinct().singleOrNull { type -> type.methods.any { it.parameterCount == 0 && it.returnType.name == TYPE } }
-                ?: return@mapNotNull null
-            val methods = contract.methods.filter { !Modifier.isStatic(it.modifiers) && it.parameterCount == 0 }
+            val methods = (contract?.methods ?: button.javaClass.methods)
+                .filter { !Modifier.isStatic(it.modifiers) && it.parameterCount == 0 }
             val type = methods.singleOrNull { it.returnType.name == TYPE } ?: return@mapNotNull null
             val tabType = type
                 .apply { isAccessible = true }.invoke(button) as? Enum<*> ?: return@mapNotNull null
-            val view = contract.getMethod("getView").apply { isAccessible = true }.invoke(button) as? View
-                ?: return@mapNotNull null
+            val view = runCatching {
+                button.javaClass.getMethod("getView").apply { isAccessible = true }.invoke(button) as? View
+            }.getOrNull() ?: return@mapNotNull null
             if (bar == null || view.parent !== bar) return@mapNotNull null
             val previous = seen.put(view, button)
             if (previous === button) return@mapNotNull null
@@ -192,15 +211,157 @@ internal object StartupNavigation {
         }
     }
 
+    private fun applyLegacyChannel(tab: View, pager: Any?, titles: List<String>) {
+        if (!channelPending) return
+        val config = settings() ?: return
+        if (!eligible || !Hooks.gMasterOn || config.mode != StartupDestinationMode.CHANNEL) return
+        val current = runCatching {
+            tab.javaClass.getMethod("getCurrentTab").invoke(tab) as? Int
+        }.getOrNull() ?: 0
+        val chosen = channelIndex(titles, current, titles.indices.toList(), false)
+        if (chosen !in titles.indices) return
+        if (chosen != current) {
+            runCatching {
+                pager?.javaClass?.getMethod("setCurrentItem", Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
+                    ?.invoke(pager, chosen, false)
+                    ?: pager?.javaClass?.getMethod("setCurrentItem", Int::class.javaPrimitiveType)?.invoke(pager, chosen)
+            }.onFailure { LogUtil.warn("启动顶部频道分页设置失败 | error=${it.javaClass.simpleName}") }
+            runCatching {
+                tab.javaClass.getMethod("setCurrentTab", Int::class.javaPrimitiveType).invoke(tab, chosen)
+            }.onFailure { LogUtil.warn("启动顶部频道标签设置失败 | error=${it.javaClass.simpleName}") }
+            LogUtil.info("启动顶部频道已选择 | target=${config.channelTitle} | index=$chosen | native=$current")
+        }
+        channelPending = false
+    }
+
+    private fun installLegacy63599(module: MainHook, loader: ClassLoader, pkg: String) {
+        val main = Class.forName(MAIN, false, loader)
+        val navigate = main.declaredMethods.single {
+            it.name == "a" && it.returnType == Void.TYPE &&
+                it.parameterTypes.map { parameter -> parameter.name } == listOf(TYPE, "boolean", "boolean", "java.lang.String")
+        }
+        val onCreate = main.getDeclaredMethod("onCreate", Bundle::class.java)
+        for ((index, lifecycle) in android.app.Instrumentation::class.java.declaredMethods.filter {
+            it.name == "callActivityOnCreate" && it.parameterTypes.firstOrNull() == Activity::class.java
+        }.withIndex()) {
+            module.hook(lifecycle).setId("startupDestinationLaunch63599_$index")
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(XposedInterface.Hooker { chain ->
+                    val activity = chain.args.firstOrNull() as? Activity
+                    if (activity?.packageName == pkg) runCatching {
+                        observeLaunch(activity, chain.args.getOrNull(1) != null)
+                    }.onFailure { cancel(); LogUtil.error("启动来源无法确认，保留原生页面", it) }
+                    chain.proceed()
+                })
+        }
+        module.hook(onCreate).setId("startupDestinationMainCreate63599")
+            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(XposedInterface.Hooker { chain ->
+                val activity = chain.thisObject as? Activity ?: return@Hooker chain.proceed()
+                runCatching { beginLegacy(activity, chain.args.firstOrNull() != null) }
+                    .onFailure { cancel("主页创建识别失败"); LogUtil.error("启动界面主页创建失败", it) }
+                val previous = choosing.get()
+                choosing.set(activity)
+                try { chain.proceed() } finally {
+                    if (previous == null) choosing.remove() else choosing.set(previous)
+                }
+            })
+        module.hook(navigate).setId("startupDestinationNavigate63599")
+            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(XposedInterface.Hooker { chain ->
+                val activity = chain.thisObject as? Activity
+                if (activity != null && owner?.get() === activity && !bottomPending &&
+                    (chain.args.firstOrNull() as? Enum<*>)?.name != "VideoSeriesFeedTab") cancel("原生切换离开首页")
+                if (activity == null || owner?.get() !== activity || !bottomPending || !eligible ||
+                    !Hooks.gMasterOn || settings(activity)?.mode.let { it == null || it == StartupDestinationMode.NONE }) {
+                    return@Hooker chain.proceed()
+                }
+                val target = runCatching { nativeTarget(activity, null) }.onFailure {
+                    LogUtil.warn("启动底栏读取失败，保留原生导航 | error=${it.javaClass.simpleName}")
+                }.getOrNull()
+                if (target == null) {
+                    cancel("启动目标不可用，保留原生导航")
+                    return@Hooker chain.proceed()
+                }
+                val args = chain.args.toTypedArray()
+                args[0] = target
+                LogUtil.info("启动默认界面已交给原生导航 | target=$target | reason=${chain.args.getOrNull(3)} | eligible=$eligible | mode=${snapshot?.mode}")
+                bottomPending = false
+                pageCommitted = true
+                val result = chain.proceed(args)
+                val current = runCatching { field(activity, "b") as? Enum<*> }.getOrNull()
+                LogUtil.info("启动底栏导航返回 | target=$target | current=${current?.name} | matched=${current === target}")
+                result
+            })
+        runCatching {
+            val tabClass = Class.forName("com.dragon.read.widget.tab.SlidingTabLayout", false, loader)
+            val tabMethods = tabClass.declaredMethods.filter {
+                it.returnType == Void.TYPE && it.parameterCount in 2..4 &&
+                    it.parameterTypes[0].name == "androidx.viewpager.widget.ViewPager" &&
+                    it.parameterTypes[1] == List::class.java
+            }
+            for ((index, method) in tabMethods.withIndex()) {
+                module.hook(method).setId("startupChannelLegacy63599_$index")
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(XposedInterface.Hooker { chain ->
+                        val result = chain.proceed()
+                        runCatching {
+                            val raw = chain.getArg(1) as? List<*> ?: return@runCatching
+                            val titles = raw.map { it as? String ?: return@map null }
+                            if (titles.size >= 2 && titles.none { it == null }) {
+                                applyLegacyChannel(chain.thisObject as View, chain.getArg(0), titles.filterNotNull())
+                            }
+                        }.onFailure { LogUtil.warn("启动顶部频道选择失败 | error=${it.javaClass.simpleName}") }
+                        result
+                    })
+            }
+            LogUtil.info("启动顶部频道监听已安装 | methods=${tabMethods.map { it.name + "/" + it.parameterCount }}")
+        }.onFailure { LogUtil.warn("启动顶部频道监听安装失败 | error=${it.javaClass.simpleName}") }
+        module.hook(main.getDeclaredMethod("onNewIntent", Intent::class.java)).setId("startupDestinationNewIntent63599")
+            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(XposedInterface.Hooker { chain ->
+                (chain.thisObject as? Activity)?.let { incoming(it, chain.args.firstOrNull() as? Intent) }
+                chain.proceed()
+            })
+        module.hook(Activity::class.java.getDeclaredMethod("dispatchTouchEvent", MotionEvent::class.java))
+            .setId("startupDestinationUserNavigation63599")
+            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(XposedInterface.Hooker { chain ->
+                val activity = chain.thisObject as? Activity
+                val event = chain.args.firstOrNull() as? MotionEvent
+                if (activity != null && event != null) touch(activity, event)
+                chain.proceed()
+            })
+        module.hook(main.getDeclaredMethod("onPause")).setId("startupDestinationBackground63599")
+            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(XposedInterface.Hooker { chain ->
+                if (chain.thisObject === owner?.get() && pageCommitted) cancel("主页进入后台")
+                chain.proceed()
+            })
+        for (caller in listOf(onCreate, navigate, main.getDeclaredMethod("onNewIntent", Intent::class.java))) {
+            runCatching { if (!module.deoptimize(caller)) LogUtil.warn("启动导航调用方去优化未生效 | method=${caller.name}") }
+        }
+        LogUtil.info("启动默认界面监听已安装 | package=$pkg | legacy=63599")
+    }
+
     fun install(module: MainHook, loader: ClassLoader, pkg: String, process: String) {
         if (pkg != process || !installed.add(loader)) return
+        val mainClass = runCatching { Class.forName(MAIN, false, loader) }.getOrNull()
+        val modernBinding = mainClass?.declaredMethods?.firstOrNull {
+            !Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE && it.parameterCount == 2 &&
+                it.parameterTypes.map { parameter -> parameter.simpleName } == listOf("BottomTabBarLayout", "boolean")
+        }?.name
+        if (pkg == TargetNames.CN_PACKAGE && mainClass != null && modernBinding == null) {
+            if (Hooks.gTargetVersionCode < 0L) {
+                Hooks.gTargetVersionCode = 63599L
+            }
+            runCatching { installLegacy63599(module, loader, pkg) }.onFailure {
+                cancel()
+                LogUtil.error("启动默认界面适配未安装，保留原生行为", it)
+            }
+            return
+        }
         runCatching {
             val main = Class.forName(MAIN, false, loader)
             val oversea = pkg == TargetNames.OVERSEA_PACKAGE
+            val latestBinding = modernBinding == "e2"
             val bottomBar = Class.forName("com.dragon.read.widget.BottomTabBarLayout", false, loader)
-            val bindBottom = main.getDeclaredMethod(if (oversea) "X1" else "k2", bottomBar, Boolean::class.javaPrimitiveType)
-            val initialize = main.getDeclaredMethod(if (oversea) "z1" else "L1", Bundle::class.java)
-            val chooser = main.declaredMethods.single { it.name == (if (oversea) "S1" else "f2") && it.parameterCount == 0 && it.returnType.name == TYPE }
+            val bindBottom = main.getDeclaredMethod(if (oversea) "X1" else modernBinding ?: "k2", bottomBar, Boolean::class.javaPrimitiveType)
+            val initialize = main.getDeclaredMethod(if (oversea) "z1" else if (latestBinding) "F1" else "L1", Bundle::class.java)
+            val chooser = main.declaredMethods.single { it.name == (if (oversea) "S1" else if (latestBinding) "Z1" else "f2") && it.parameterCount == 0 && it.returnType.name == TYPE }
             require(chooser.returnType.name == TYPE && !Modifier.isStatic(chooser.modifiers))
             val navigation = main.declaredMethods.single { it.name == if (oversea) "s2" else "G2" }
             require(navigation.parameterTypes.map { it.name } == listOf(TYPE, "boolean", "boolean", "java.lang.String") +
@@ -312,7 +473,7 @@ internal object StartupNavigation {
                 }
             }
             HomeChannelSource.install(module, loader)
-            LogUtil.info("启动默认界面监听已安装 | package=$pkg")
+            LogUtil.info("启动默认界面监听已安装 | package=$pkg | bind=${bindBottom.name} | initialize=${initialize.name} | chooser=${chooser.name} | navigation=${navigation.name}")
         }.onFailure { cancel(); LogUtil.error("启动默认界面适配未安装，保留原生行为", it) }
     }
 }

@@ -13,6 +13,26 @@ internal fun Hooks.isOverseaHomeCatalog(v: View?): Boolean = v is FrameLayout &&
 
 internal fun Hooks.isHomeFullSeriesEntry(v: View?): Boolean {
     if (isOversea74332()) return false
+    if (isCnLegacy63599() && v is TextView) {
+        val text = try { v.text?.toString()?.replace(" ", "").orEmpty() } catch (_: Throwable) { "" }
+        if (text == "观看全集" || text == "看全集" || text.contains("观看完整短剧") || text.contains("完整剧集")) {
+            synchronized(gKnownFullSeriesEntryViews) { gKnownFullSeriesEntryViews[v] = true }
+            return true
+        }
+    }
+    if (isCnLegacy63599() && v is ViewGroup && v.height > 0) {
+        val density = try { v.resources.displayMetrics.density.coerceAtLeast(0.1f) } catch (_: Throwable) { 1f }
+        val heightDp = v.height / density
+        if (heightDp in 28f..88f && v.childCount in 1..5 &&
+            (v.isClickable || (0 until v.childCount).any { v.getChildAt(it).isClickable || v.getChildAt(it).hasOnClickListeners() })) {
+            val text = collectUiTexts(v, 2).joinToString("").replace(" ", "")
+            if (text.contains("观看完整短剧") || text.contains("观看全集") || text.contains("看全集") ||
+                text.contains("完整剧集") || (text.contains("完整") && Regex("全\\d+集").containsMatchIn(text))) {
+                synchronized(gKnownFullSeriesEntryViews) { gKnownFullSeriesEntryViews[v] = true }
+                return true
+            }
+        }
+    }
     if (gPkg !in setOf(TargetNames.CN_PACKAGE, TargetNames.OVERSEA_PACKAGE) ||
         v !is ViewGroup || !isInsideCurrentActivityDecor(v)) return false
     synchronized(gKnownFullSeriesEntryViews) {
@@ -40,7 +60,7 @@ internal fun Hooks.isHomeFullSeriesEntry(v: View?): Boolean {
         val text = raw.replace(" ", "")
         val lower = text.lowercase()
         text.contains("观看完整漫剧") || text.contains("观看完整短剧") ||
-            text.contains("观看全集") || text.contains("完整剧集") ||
+            text.contains("观看全集") || text.contains("看全集") || text.contains("完整剧集") ||
             lower.contains("watchall") || lower.contains("allepisodes") || lower.contains("fullseries") ||
             (text.contains("观看") && Regex("全\\d+集").containsMatchIn(text))
     }
@@ -69,7 +89,7 @@ internal fun Hooks.isHomeFullSeriesEntryRelaxed(v: View?): Boolean {
     val matchedByText = collectUiTexts(v, 5).any { raw ->
         val text = raw.replace(" ", "")
         text.contains("观看完整漫剧") || text.contains("观看完整短剧") ||
-            text.contains("观看全集") || text.contains("完整剧集") ||
+            text.contains("观看全集") || text.contains("看全集") || text.contains("完整剧集") ||
             (text.contains("观看") && Regex("全\\d+集").containsMatchIn(text))
     }
     if (!matchedByText) return false
@@ -145,7 +165,7 @@ internal fun Hooks.isFeedSeriesEntryBarRelaxed(v: View?): Boolean {
 }
 
 internal fun Hooks.collapseFeedSeriesEntryBar(v: View?) {
-    if (v == null || !gMasterOn || !gPlayerOn) return
+    if (v == null || !gMasterOn || !(gPlayerOn || gControlOn)) return
     try {
         synchronized(gKnownFeedSeriesEntryViews) { gKnownFeedSeriesEntryViews[v] = true }
         if (applyOpacity(v, OpacityControl.PLAYER)) return

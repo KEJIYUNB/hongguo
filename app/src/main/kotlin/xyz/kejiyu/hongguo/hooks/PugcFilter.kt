@@ -24,28 +24,38 @@ internal object PugcFilter {
     }
     private val installations = WeakHashMap<MainHook, MutableMap<Class<*>, Installation>>()
 
+    private const val FEED_FRAGMENT = "com.dragon.read.component.shortvideo.impl.feedtab.VideoFeedTabFragmentImpl"
+    private const val FEED_AGENCY = "com.dragon.read.component.shortvideo.impl.feedtab.FeedTabDataStrategyAgency"
+
     @Synchronized
-    fun install(module: MainHook, loader: ClassLoader, pkg: String) {
+    fun install(
+        module: MainHook,
+        loader: ClassLoader,
+        pkg: String,
+        fragmentName: String = FEED_FRAGMENT,
+        agencyName: String = FEED_AGENCY,
+    ) {
         try {
             val oversea = pkg == TargetNames.OVERSEA_PACKAGE
-            val fragment = Class.forName("com.dragon.read.component.shortvideo.impl.feedtab.VideoFeedTabFragmentImpl", false, loader)
-            val agency = Class.forName("com.dragon.read.component.shortvideo.impl.feedtab.FeedTabDataStrategyAgency", false, loader)
+            val fragment = Class.forName(fragmentName, false, loader)
+            val agency = Class.forName(agencyName, false, loader)
             val installation = installations.getOrPut(module) { HashMap() }.getOrPut(fragment) { Installation() }
             fun method(owner: Class<*>, name: String? = null, vararg types: Class<*>): Method = owner.declaredMethods.singleOrNull {
                 (name == null || it.name == name) && it.returnType == Void.TYPE && it.parameterTypes.contentEquals(types)
             }?.apply { isAccessible = true } ?: error("信息流方法缺失或不唯一: ${owner.simpleName}.${name ?: "*"}(${types.joinToString { it.simpleName }})")
             val list = List::class.java
+            val names = PugcHostContract.feedMethods(fragment, agency, oversea)
             val first = method(fragment, null, Integer::class.java, list)
-            val more = method(fragment, if (oversea) "eh" else "Vi", list)
+            val more = method(fragment, names.moreName, list)
             val refresh = PugcHostContract.refreshMethod(agency)
             val refreshCallback = PugcHostContract.refreshCallback(refresh)
-            val completeRefresh = method(agency, if (oversea) "B3" else "M4", java.lang.Boolean.TYPE)
+            val completeRefresh = method(agency, names.completeRefreshName, java.lang.Boolean.TYPE)
             val loadMore = method(fragment, null, String::class.java, String::class.java, String::class.java)
-            val syncRequest = method(agency, if (oversea) "D3" else "O4")
-            val requestInfo = (if (oversea) listOf("T2", "Z2", "V2") else listOf("V3", "b4", "X3")).map { name ->
+            val syncRequest = method(agency, names.syncRequestName)
+            val requestInfo = names.requestInfoNames.map { name ->
                 agency.getDeclaredMethod(name).apply { check(returnType == String::class.java); isAccessible = true }
             }
-            val dataSize = agency.getDeclaredMethod(if (oversea) "Q2" else "R3").apply {
+            val dataSize = agency.getDeclaredMethod(names.dataSizeName).apply {
                 check(returnType == Integer.TYPE)
                 isAccessible = true
             }

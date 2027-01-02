@@ -20,20 +20,16 @@ internal class UiRefreshQueue<T : Any>(private val limit: Int = 24, private val 
         return result
     }
 
-    private fun removeIdentity(value: T) {
-        var index = pending.lastIndex
-        while (index >= 0) {
-            val current = pending[index].get()
-            if (current == null || current === value) pending.removeAt(index)
-            index--
-        }
-    }
-
     @Synchronized
     fun offer(value: T): Boolean {
-        val current = snapshot()
-        if (current.any { it === value || coveredBy(value, it) }) return true
-        for (root in current) if (coveredBy(root, value)) removeIdentity(root)
+        var index = pending.lastIndex
+        while (index >= 0) {
+            val root = pending[index].get()
+            if (root == null) pending.removeAt(index)
+            else if (root === value || coveredBy(value, root)) return true
+            index--
+        }
+        removeCoveredBy(value)
         if (pending.size >= limit) return false
         pending.add(WeakReference(value))
         return true
@@ -41,7 +37,12 @@ internal class UiRefreshQueue<T : Any>(private val limit: Int = 24, private val 
 
     @Synchronized
     fun removeCoveredBy(value: T) {
-        for (root in snapshot()) if (root === value || coveredBy(root, value)) removeIdentity(root)
+        var index = pending.lastIndex
+        while (index >= 0) {
+            val root = pending[index].get()
+            if (root == null || root === value || coveredBy(root, value)) pending.removeAt(index)
+            index--
+        }
     }
 
     @Synchronized
@@ -52,7 +53,10 @@ internal class UiRefreshQueue<T : Any>(private val limit: Int = 24, private val 
     }
 
     @Synchronized
-    fun isNotEmpty(): Boolean = snapshot().isNotEmpty()
+    fun isNotEmpty(): Boolean {
+        while (pending.isNotEmpty() && pending.last().get() == null) pending.removeAt(pending.lastIndex)
+        return pending.isNotEmpty()
+    }
 
     @Synchronized
     fun clear() {

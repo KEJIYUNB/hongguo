@@ -5,6 +5,7 @@ import android.graphics.Rect
 import android.os.Build
 import android.view.View
 import android.view.ViewGroup
+import xyz.kejiyu.hongguo.LogUtil
 
 internal fun Hooks.isWindowedMode(act: Activity?): Boolean {
     if (act == null) return false
@@ -51,24 +52,33 @@ internal fun Hooks.shouldShowStatusBarOnPause(act: Activity?): Boolean {
 
 internal fun Hooks.shouldHideStatusBar(act: Activity? = gCurrentActivity): Boolean {
     if (!gMasterOn || NativeStatusBarState.creating || StatusScreenRules.keepVisible(act) || shouldShowStatusBarOnPause(act)) return false
-    val fullscreen = isFullscreenPlaybackActivity(act)
-    val domestic = isCnProfile()
     return FullscreenStatusPolicy.shouldHide(
         gMasterOn,
         gStatusOn,
         isWindowedMode(act),
-        fullscreen,
-        fullscreen && (!domestic || isFullscreenPlaybackActivity(act, landscapeOnly = true)),
-        domestic,
+        isFullscreenPlaybackActivity(act, landscapeOnly = true),
     )
 }
 
 internal fun Hooks.applyStatusBarPolicy(act: Activity?) {
     if (act == null || NativeStatusBarState.creating) return
-    NativeStatusBarState.capture(act)
-    if (shouldHideStatusBar(act)) applyCleanTop(act) else showStatusBar(act)
+    val hidden = shouldHideStatusBar(act)
+    if (hidden) applyCleanTop(act) else showStatusBar(act)
+    if (gLastStatusBarHidden != hidden) {
+        gLastStatusBarHidden = hidden
+        LogUtil.info("状态栏策略 | hidden=$hidden | activity=${act.javaClass.simpleName} | ${statusBarDecisionDetail(act)}")
+    }
     PauseTopInsets.refresh(act)
     StatusBarContrast.refresh(act)
+}
+
+internal fun Hooks.statusBarDecisionDetail(act: Activity): String {
+    val decor = runCatching { act.window.decorView }.getOrNull()
+    val orientation = runCatching { act.resources.configuration.orientation }.getOrDefault(0)
+    return "master=$gMasterOn status=$gStatusOn contrast=$gStatusContrastOn keep=${StatusScreenRules.keepVisible(act)} " +
+        "pauseShow=${shouldShowStatusBarOnPause(act)} windowed=${isWindowedMode(act)} " +
+        "playback=${isFullscreenPlaybackActivity(act)} landscapePlayback=${isFullscreenPlaybackActivity(act, landscapeOnly = true)} " +
+        "orientation=$orientation decor=${decor?.width}x${decor?.height}"
 }
 
 internal fun Hooks.updateSeriesMallTopMargin(act: Activity, statusHidden: Boolean) {

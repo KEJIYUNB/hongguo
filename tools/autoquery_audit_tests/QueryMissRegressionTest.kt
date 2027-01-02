@@ -135,7 +135,7 @@ fun main() {
         else if(f.name in TARGET_LIST_FIELDS) listOf("hit") else "hit" }.toMutableList<Any?>().apply {add(emptySet<String>())}.toTypedArray()
     val recorded=(constructor.newInstance(*arguments) as TargetOverride).normalized()
     verify(recorded.missed==recordedMisses,"screenshot eight retained in raw diagnostics")
-    val report=recorded.coverageReport("com.phoenix.read",75117L)
+    val report=recorded.coverageReport("com.phoenix.read",75232L)
     verify(report.hits==TARGET_FIELDS.size-UNUSED_TARGET_FIELDS.size-recordedMisses.size&&report.unresolved.size==7&&report.nativePaths.size==1,"raw screenshot splits seven real misses from one native path")
     verify("downloadLimitFields" in report.unresolved&&"fullscreenWatchClass" in report.nativePaths,"no real miss hidden")
     verify(recorded.coverageReport("com.phoenix.read.oversea.gp",74332L).unresolved.size==8,"overseas full screen remains real miss")
@@ -143,17 +143,17 @@ fun main() {
     val fixed=recorded.copy(doubleTapLikeView="View",downloadLimitFields=listOf("a","b","c"),
         qualityNoticeClass="Notice",qualityNoticeEventMethod="event",qualityNoticeResolutionMethod="resolution",
         qualityNoticeViewField="tip",seriesPagerGetter="direct").normalized()
-    val fixedReport=fixed.coverageReport("com.phoenix.read",75117L)
+    val fixedReport=fixed.coverageReport("com.phoenix.read",75232L)
     verify(fixedReport.hits==TARGET_FIELDS.size-UNUSED_TARGET_FIELDS.size-1&&fixedReport.unresolved.isEmpty()&&fixedReport.nativePaths.size==1,"all seven repaired does not fake independent CN class")
     verify(fixed.missed==setOf("fullscreenWatchClass"),"raw empty slot still retained")
     verify(report.summary().contains("未命中 7 项")&&report.summary().contains("downloadLimitFields"),"completion includes exact unresolved names")
     verify(fixedReport.summary().contains("原生路径 1 项"),"completion distinguishes native control path")
     verify(QueryCandidateContracts.speedController(listOf(MovedSpeedWrapper::class.java,MovedSpeedOwner::class.java))==MovedSpeedOwner::class.java,
-        "75117 chooses moved implementation instead of wrapper")
+        "75164 chooses moved implementation instead of wrapper")
     verify(QueryCandidateContracts.speedController(listOf(UnrelatedSpeedOwner::class.java))==kotlin.run { null },
         "source field alone cannot identify speed implementation")
     verify(DownloadLimitSchema.resolve(ExpandedDownload::class.java,ExpandedDownloadSerializer())==listOf("a","b","c"),
-        "75117 optional boxed values stay untouched and only three original fields are mapped")
+        "75164 optional boxed values stay untouched and only three original fields are mapped")
     val home=HomeMaskFixture::class.java
     val lf=home.declaredMethods.single { it.name=="lf" }
     val gf=home.declaredMethods.single { it.name=="gf" }
@@ -196,26 +196,25 @@ fun main() {
         }
     }.normalized()
     val overseaReport=overseaAll.coverageReport("com.phoenix.read.oversea.gp",74332L)
-    verify(overseaReport.hits==TARGET_FIELDS.size-UNUSED_TARGET_FIELDS.size-overseaAbsent.size&&overseaReport.unresolved==overseaAbsent-setOf("rightBindingMethods"),
-        "observed international screenshot keeps three true missing slots")
-    verify(overseaReport.nativePaths.keys==setOf("rightBindingMethods"),"CN-specific binding is identified as native overseas path")
-    verify(overseaReport.summary().contains("保留原生")&&overseaReport.summary().contains("rightBindingMethods"),
-        "native binding reason is explicitly visible")
+    verify(overseaReport.hits==TARGET_FIELDS.size-UNUSED_TARGET_FIELDS.size-overseaAbsent.size&&overseaReport.unresolved==overseaAbsent,
+        "international missing count binding remains a real unresolved slot")
+    verify(overseaReport.nativePaths.isEmpty(),"international count binding is not exempted as a native path")
+    verify(overseaReport.summary().contains("rightBindingMethods"),"missing count binding is explicitly visible")
     val overseaFixed=overseaAll.copy(downloadConfigClass="tr5.f",downloadLimitFields=listOf("a","b","c"),homeFragmentMaskField="e").normalized()
     val overseaFixedReport=overseaFixed.coverageReport("com.phoenix.read.oversea.gp",74332L)
-    verify(overseaFixedReport.hits==TARGET_FIELDS.size-UNUSED_TARGET_FIELDS.size-1&&overseaFixedReport.unresolved.isEmpty()&&overseaFixedReport.nativePaths.size==1,
-        "three repaired overseas slots and one native path never claim a fabricated hit")
+    verify(overseaFixedReport.hits==TARGET_FIELDS.size-UNUSED_TARGET_FIELDS.size-1&&overseaFixedReport.unresolved==setOf("rightBindingMethods")&&overseaFixedReport.nativePaths.isEmpty(),
+        "repaired unrelated slots do not fabricate a count binding hit")
     verify(overseaFixed.missed==setOf("rightBindingMethods"),"raw overseas empty binding remains empty")
     verify(overseaAll.coverageReport("com.phoenix.read.oversea.gp",74333L).nativePaths.isEmpty(),"unknown overseas version is never exempted")
-    verify(overseaAll.coverageReport("com.phoenix.read",75117L).nativePaths.isEmpty(),"overseas binding exemption never applies to CN")
-    verify(overseaAll.copy(rightBindingMethods=listOf("real")).coverageReport("com.phoenix.read.oversea.gp",74332L).nativePaths.isEmpty(),
-        "a genuinely resolved binding is still counted as a hit")
-    verify(DexCacheStore.tag("com.phoenix.read.oversea.gp",74332L).endsWith(":s14"),"overseas low-level query cache upgraded after changing discovery")
-    verify(DexCacheStore.tag("com.phoenix.read",75117L).endsWith(":s17"),"CN low-level query cache upgraded after shared mask discovery change")
+    verify(overseaAll.coverageReport("com.phoenix.read",75232L).nativePaths.isEmpty(),"overseas binding exemption never applies to CN")
+    val boundReport=overseaFixed.copy(rightBindingMethods=listOf("real")).coverageReport("com.phoenix.read.oversea.gp",74332L)
+    verify(boundReport.unresolved.isEmpty()&&boundReport.nativePaths.isEmpty(),"resolved international count binding is counted as a hit")
+    verify(DexCacheStore.tag("com.phoenix.read.oversea.gp",74332L).endsWith(":s17"),"overseas low-level query cache upgraded after changing discovery")
+    verify(DexCacheStore.tag("com.phoenix.read",75232L).endsWith(":s23"),"CN low-level query cache upgraded after glass navigation discovery fix")
     val context=android.content.Context()
     context.getSharedPreferences("kejiyu_dex_target_v17",0).edit().putBoolean("complete",true).putLong("version=com.phoenix.read.oversea.gp",74332L).apply()
     verify(DexTargetStore.load(context,"com.phoenix.read.oversea.gp",74332L)==null,"old international target table is not reused")
-    verify("kejiyu_dex_target_v18" in context.prefs.keys,"overseas target table uses new namespace")
+    verify("kejiyu_dex_target_v20" in context.prefs.keys,"overseas target table uses new namespace")
     val progress=DexScanProgress {};progress.begin("scan");progress.plan(26);progress.finish();progress.succeed(report.summary(),true)
     verify(progress.snapshot.title=="查询完成（部分入口未命中）","partial success never claims all targets hit")
     println("ALL $count EIGHT-MISS CONTRACT/ART/FIELD/STATISTICS TESTS PASSED")

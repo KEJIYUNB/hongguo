@@ -4,17 +4,35 @@ import android.os.Looper
 import java.lang.reflect.Method
 import xyz.kejiyu.hongguo.LogUtil
 
+internal const val SPEED_MIN = 0.1f
+internal const val SPEED_MAX = 100f
+
+internal fun roundSpeedValue(value: Float): Float {
+    if (!value.isFinite() || value <= 0f) return 0f
+    return (kotlin.math.round(value.toDouble() * 100.0) / 100.0).toFloat()
+}
+
 internal fun Hooks.normalizeDefaultSpeed(value: Float): Float {
-    if (!value.isFinite()) return 1.0f
-    return DEFAULT_SPEED_OPTIONS.minByOrNull { kotlin.math.abs(it - value) } ?: 1.0f
+    if (!value.isFinite() || value <= 0f) return 1.0f
+    return roundSpeedValue(value.coerceIn(SPEED_MIN, SPEED_MAX))
 }
 
 internal fun Hooks.defaultSpeedPercent(): Int = (normalizeDefaultSpeed(gDefaultSpeed) * 100f + 0.5f).toInt()
 
-internal fun Hooks.formatSpeed(value: Float): String {
-    val v = normalizeDefaultSpeed(value)
+internal fun formatSpeedValue(value: Float): String {
+    if (!value.isFinite() || value <= 0f) return "1.0x"
+    val v = roundSpeedValue(value.coerceIn(SPEED_MIN, SPEED_MAX))
     return if (kotlin.math.abs(v - v.toInt().toFloat()) < 0.001f) "${v.toInt()}.0x"
     else ("%.2fx".format(java.util.Locale.US, v)).replace("0x", "x")
+}
+
+internal fun Hooks.formatSpeed(value: Float): String = formatSpeedValue(normalizeDefaultSpeed(value))
+
+internal fun parseSpeedInput(text: String?): Float? {
+    val raw = text?.trim()?.trimEnd('x', 'X')?.trim()?.replace(',', '.') ?: return null
+    val value = raw.toFloatOrNull() ?: return null
+    if (!value.isFinite() || value < SPEED_MIN || value > SPEED_MAX) return null
+    return roundSpeedValue(value)
 }
 
 internal fun Hooks.defaultSpeedSummary(): String = "当前 ${formatSpeed(gDefaultSpeed)}"
@@ -35,11 +53,15 @@ internal fun Hooks.speedMediaKey(controller: Any): String {
 }
 
 internal fun Hooks.resetManualSpeed() {
+    NativeSpeedPolicy.reset()
+    clearLongPressSpeedUi()
     synchronized(gManualSpeedControllers) { gManualSpeedControllers.clear() }
 }
 
 internal fun Hooks.isManualSpeedActive(): Boolean {
-    if (!gManualSpeedPriority) return false
+    if (!gManualSpeedPriority && normalizeLongPressSpeed(gLongPressSpeed) <= 0f) return false
+    val player = currentShortVideoHolder()?.first?.let { holderPlayers[it]?.get() }
+    if (player != null && NativeSpeedPolicy.active(player, nativePlayerMediaKey(player))) return true
     if ((gNativeSpeedScope.get() ?: 0) > 0) return true
     val active = synchronized(gManualSpeedControllers) { gManualSpeedControllers.entries.map { it.key to it.value } }
     var found = false
@@ -51,7 +73,7 @@ internal fun Hooks.isManualSpeedActive(): Boolean {
 }
 
 internal fun Hooks.withSpeedSource(controller: Any, source: String, action: () -> Any?): Any? {
-    if (!gMasterOn || !gDefaultSpeedOn || !gManualSpeedPriority) return action()
+    if (!gMasterOn || !gDefaultSpeedOn || !speedGestureTracked(source)) return action()
     val manual = source == "LONG_PRESS" || source == "HORIZONTAL_DRAG" || source == "SPEED_LOCK"
     val release = source == "LONG_PRESS_RELEASE" || source == "PLAYER_RESTORE"
     if (!manual && !release) return action()
@@ -76,38 +98,42 @@ internal fun Hooks.weakPlayerSnapshot(map: MutableMap<Any, Boolean>): List<Any> 
 }
 
 internal fun Hooks.findSpeedMethod(clazz: Class<*>, name: String, vararg parameterTypes: Class<*>): java.lang.reflect.Method? {
+    val key = SpeedLookup(clazz, name, parameterTypes.asList())
+    speedMethods[key]?.let { return it }
     try {
-        return clazz.getMethod(name, *parameterTypes).apply { isAccessible = true }
+        return clazz.getMethod(name, *parameterTypes).apply { isAccessible = true; speedMethods[key] = this }
     } catch (_: Throwable) {}
 
     var current: Class<*>? = clazz
     while (current != null) {
         val type = current
         try {
-            return type.getDeclaredMethod(name, *parameterTypes).apply { isAccessible = true }
+            return type.getDeclaredMethod(name, *parameterTypes).apply { isAccessible = true; speedMethods[key] = this }
         } catch (_: Throwable) {}
         current = type.superclass
     }
     return null
 }
 
+private data class SpeedLookup(val owner: Class<*>, val name: String, val parameters: List<Class<*>>)
+private val speedMethods = java.util.concurrent.ConcurrentHashMap<SpeedLookup, java.lang.reflect.Method>()
+
+internal fun Hooks.nativePlayerMediaKey(player: Any): String {
+    if (gNames.playerMediaKeyMethod.isBlank()) return ""
+    return runCatching { findSpeedMethod(player.javaClass, gNames.playerMediaKeyMethod)?.invoke(player) as? String }.getOrNull().orEmpty()
+}
+
 internal fun Hooks.applySpeedToPercentPlayer(player: Any, reason: String): Boolean {
-    if (!defaultSpeedEnabledNow()) return false
+    if (!defaultSpeedEnabledNow() || gManualSpeedPriority && NativeSpeedPolicy.active(player, nativePlayerMediaKey(player))) return false
+    val name = gNames.playerSpeedMethod.ifBlank { "setPlaySpeed" }
+    val method = findSpeedMethod(player.javaClass, name, Integer.TYPE) ?: return false
     return try {
-        val method = player.javaClass.getMethod("setPlaySpeed", Integer.TYPE)
-        method.invoke(player, defaultSpeedPercent())
+        NativeSpeedPolicy.apply { method.invoke(player, defaultSpeedPercent()) }
         LogUtil.incr("defaultSpeedImmediatePercent")
         true
-    } catch (_: Throwable) {
-        try {
-            val method = player.javaClass.getDeclaredMethod("setPlaySpeed", Integer.TYPE).apply { isAccessible = true }
-            method.invoke(player, defaultSpeedPercent())
-            LogUtil.incr("defaultSpeedImmediatePercent")
-            true
-        } catch (e: Throwable) {
-            LogUtil.debug("默认倍速 percent 应用失败[$reason]: ${e.javaClass.simpleName}: ${e.message}")
-            false
-        }
+    } catch (e: Throwable) {
+        LogUtil.debug("默认倍速 percent 应用失败[$reason]: ${e.javaClass.simpleName}: ${e.message}")
+        false
     }
 }
 

@@ -101,7 +101,7 @@ def verify(root):
         errors.append('画质提示候选缺少语义和自有 TextView 双重校验')
     if 'QueryCandidateContracts.directGetter' not in targets or 'callsAdapterConstructor' not in targets:
         errors.append('选集分页入口未区分读取入口、包装入口和新建工厂')
-    if 'coverageReport(pkg, versionCode)' not in resolver or 'coverage.summary()' not in resolver:
+    if 'coverageReport(pkg, versionCode)' not in resolver or 'hostSummary(' not in resolver:
         errors.append('结果统计未区分真实未命中与已核验原生路径')
     if 'isFullscreenWatchControl(v)' in section(hooks, 'internal fun quickMatch(', 'internal fun isOverseaEpisodeStrip('):
         errors.append('全屏观看按钮仍依赖基础控件匹配')
@@ -109,6 +109,21 @@ def verify(root):
                   'qualityToastField', 'qualitySpinnerField', 'qualityTextField', 'playTipTextField', 'playTipShowMethod', 'playTipHideMethod', 'shortCleanManagerMethod', 'autoplayPlayer', 'rightBindingMethods', 'fullscreenWatchClass', 'commentPromotionStateClass', 'commentPromotionTextFields']:
         if 'gNames.' + field not in hooks:
             errors.append('已查询但未消费: ' + field)
+    new_fields = ['glassFrameClass', 'glassBarClass', 'glassTabListMethod', 'glassItemClass',
+                  'glassTypeMethod', 'glassTextMethod', 'glassActivityClass', 'glassSelectedField',
+                  'glassNavigateMethod']
+    glass = (code / 'LiquidGlassBar.kt').read_text(encoding='utf-8')
+    editor = (code / 'PlayerLayoutEditor.kt').read_text(encoding='utf-8')
+    for key in new_fields:
+        if key not in expected or ('record("' + key + '"' not in targets and 'hit("' + key + '"' not in targets):
+            errors.append('新功能没有真实探测结果: ' + key)
+        consumer = glass
+        if key not in consumer:
+            errors.append('新功能查询未消费: ' + key)
+    if 'newFeatureQuerySchema' not in cache:
+        errors.append('旧适配表未按新增功能schema失效')
+    if 'Hooks.rightKindForView(view)' not in editor or 'Hooks.gNames.progressBarAlt' not in editor:
+        errors.append('编辑器未复用查询后的互动及进度条识别')
     return {
         'passed': not errors,
         'targetFields': len(expected),

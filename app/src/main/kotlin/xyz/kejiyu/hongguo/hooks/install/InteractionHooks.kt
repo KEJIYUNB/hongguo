@@ -418,6 +418,15 @@ internal fun Hooks.installInteractionHooks(module: MainHook, classLoader: ClassL
             .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
             .intercept(Hooker { chain ->
                 val event = chain.getArg(0) as? MotionEvent ?: return@Hooker chain.proceed()
+                if (PlayerLayoutEditor.blocksPlaybackGestures()) {
+                    gLastManualTapAt = 0L
+                    tapCandidate = false
+                    consumedDown = -1L
+                    pendingFullscreenTarget = null
+                    fullTapTarget = null
+                    detectors.clear()
+                    return@Hooker chain.proceed()
+                }
                 if (!gMasterOn || !gDoubleTapCommentOn && !playbackControlGuardEnabled()) return@Hooker chain.proceed()
                 val activity = chain.thisObject as? Activity ?: return@Hooker chain.proceed()
                 if (activity !== gCurrentActivity || activity.packageName != gPkg) return@Hooker chain.proceed()

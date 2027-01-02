@@ -6,34 +6,50 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
+import java.lang.reflect.Field
+import java.lang.reflect.Modifier
 import xyz.kejiyu.hongguo.LogUtil
 
-internal fun Hooks.resolveSettingsItemClass(classLoader: ClassLoader, preferred: String): Class<*>? {
-    if (preferred.isBlank()) return null
-    val direct = runCatching { Class.forName(preferred, false, classLoader) }.getOrNull()
-    if (direct != null && hasSettingsItemShape(direct)) return direct
-    return null
-}
+internal data class LegacySettingsRowPlan(
+    val modelClass: Class<*>,
+    val constructor: java.lang.reflect.Constructor<*>,
+    val callbackClass: Class<*>,
+    val callbackMethod: java.lang.reflect.Method,
+)
 
-internal fun Hooks.hasSettingsItemShape(clazz: Class<*>): Boolean {
-    val fields = runCatching { clazz.declaredFields.toList() }.getOrDefault(emptyList())
-    val names = fields.map { it.name }
-    if (SETTINGS_ITEM_FIELDS.count { it in names } >= 4) return true
-    val hasSwitch = fields.any { it.type.name.contains("SwitchButton") }
-    val hasText = fields.any { it.type == CharSequence::class.java }
-    return hasSwitch && hasText && names.contains("e") && names.contains("f") &&
-        runCatching { clazz.declaredConstructors.any { it.parameterCount == 0 } }.getOrDefault(false)
-}
+private fun callbackMethodOf(type: Class<*>): java.lang.reflect.Method? = runCatching {
+    type.declaredMethods.singleOrNull { candidate ->
+        !java.lang.reflect.Modifier.isStatic(candidate.modifiers) && !candidate.isDefault &&
+            candidate.returnType == Void.TYPE
+    }
+}.getOrNull()
 
-internal fun Hooks.resolveSettingsCallbackField(itemClass: Class<*>): Pair<String, Class<*>>? {
-    for (field in runCatching { itemClass.declaredFields.toList() }.getOrDefault(emptyList())) {
-        val type = field.type
-        if (type.isInterface && type.interfaces.isEmpty() && type.declaredMethods.any { it.parameterCount == 3 }) {
-            val method = type.declaredMethods.first { it.parameterCount == 3 }.name
-            if (method in SETTINGS_CALLBACK_METHODS) return field.name to type
+internal fun Hooks.findLegacySettingsRowPlan(items: List<Any?>): LegacySettingsRowPlan? {
+    val present = items.filterNotNull()
+    if (present.isEmpty()) return null
+    val candidates = LinkedHashSet<Class<*>>()
+    for (item in present) {
+        var type: Class<*>? = item.javaClass
+        while (type != null && type != Any::class.java) {
+            candidates.add(type)
+            type = type.superclass
         }
     }
-    return null
+    val plans = ArrayList<LegacySettingsRowPlan>()
+    for (model in candidates) {
+        if (model.isInterface || !present.all { model.isInstance(it) }) continue
+        val constructor = model.declaredConstructors.singleOrNull { candidate ->
+            val parameters = candidate.parameterTypes
+            parameters.size == 2 && parameters[0] == CharSequence::class.java && parameters[1].isInterface
+        } ?: continue
+        val callback = constructor.parameterTypes[1]
+        val method = callbackMethodOf(callback) ?: continue
+        val parameters = method.parameterTypes
+        if (parameters.size != 3 || !parameters[0].isAssignableFrom(View::class.java) ||
+            !parameters[1].isAssignableFrom(model) || parameters[2] != Int::class.javaPrimitiveType) continue
+        plans.add(LegacySettingsRowPlan(model, constructor, callback, method))
+    }
+    return plans.singleOrNull()
 }
 
 internal fun Hooks.injectNativeSettingsList(
@@ -42,65 +58,86 @@ internal fun Hooks.injectNativeSettingsList(
     spec: NativeSettingsSpec = nativeSettingsSpec(),
 ): Boolean {
     val list = listObj as? MutableList<Any?> ?: return false
-    try {
-        for (item in list) {
-            if (item == null) continue
-            if (findFieldValue(item, "e")?.toString() == "模块设置") return true
-        }
-
-        val itemClass = resolveSettingsItemClass(classLoader, spec.itemClass)
-            ?: list.firstOrNull { it != null && it !is String }?.javaClass?.takeIf { hasSettingsItemShape(it) }
-        if (itemClass == null) {
-            LogUtil.warn("原生设置项类未解析: ${spec.itemClass}")
-            return false
-        }
-        val ctor = itemClass.declaredConstructors.firstOrNull { it.parameterCount == 0 } ?: run {
-            LogUtil.warn("原生设置项无空构造: ${itemClass.name}")
-            return false
-        }
-        ctor.isAccessible = true
-        val item = ctor.newInstance()
-        if (!setFieldValue(item, "e", "模块设置")) {
-            LogUtil.warn("原生设置项标题字段写入失败: ${itemClass.name}")
-            return false
-        }
-        setFieldValue(item, "f", "点击打开模块菜单")
-        if (spec.style == "native-arrow") {
-            setFieldValue(item, "i", true)
-            setFieldValue(item, "k", true)
-        }
-
-        val callbackField = resolveSettingsCallbackField(itemClass)
-        if (callbackField != null) {
-            val (fieldName, callbackClass) = callbackField
-            val methodName = callbackClass.declaredMethods.first { it.parameterCount == 3 }.name
-            try {
-                val callback = java.lang.reflect.Proxy.newProxyInstance(
-                    classLoader,
-                    arrayOf(callbackClass),
-                    java.lang.reflect.InvocationHandler { _, method, _ ->
-                        if (method.name == methodName) mainHandler.post { showPanel(gSettingsActivity ?: gCurrentActivity) }
-                        null
-                    },
-                )
-                setFieldValue(item, fieldName, callback)
-                LogUtil.info("原生设置回调已注入: ${callbackClass.name}#$methodName -> $fieldName")
-            } catch (e: Throwable) {
-                LogUtil.warn("原生设置回调注入失败: ${e.javaClass.simpleName}: ${e.message}")
+    return try {
+        val activity = gSettingsActivity ?: gCurrentActivity
+        if (activity == null || !isLikelySettingsActivity(activity) || activity.isDestroyed || activity.isFinishing) return false
+        val items = list.filterNotNull()
+        val hasModuleRow = items.any { item ->
+            var type: Class<*>? = item.javaClass
+            var found = false
+            while (type != null && type != Any::class.java && !found) {
+                found = runCatching {
+                    type.declaredFields.any { field ->
+                        if (field.type != CharSequence::class.java || Modifier.isStatic(field.modifiers)) return@any false
+                        field.isAccessible = true
+                        (field.get(item) as? CharSequence)?.toString()?.trim() == "模块设置"
+                    }
+                }.getOrDefault(false)
+                type = type.superclass
             }
-        } else {
-            LogUtil.warn("原生设置回调接口未找到: ${itemClass.name}")
+            found
         }
-
-        list.add(0, item)
-        LogUtil.info("原生设置数据项已注入: ${itemClass.name} / index=0 / profile=${gNames.profileId}")
-        return true
+        if (hasModuleRow) return true
+        val plan = findLegacySettingsRowPlan(items) ?: return false
+        val callback = java.lang.reflect.Proxy.newProxyInstance(classLoader, arrayOf(plan.callbackClass)) { _, method, _ ->
+            if (method.name == plan.callbackMethod.name) {
+                mainHandler.post { if (!activity.isDestroyed && !activity.isFinishing) showPanel(activity) }
+            }
+            when (method.name) {
+                "hashCode" -> System.identityHashCode(plan)
+                "equals" -> false
+                "toString" -> "ModuleSettingsCallback"
+                else -> null
+            }
+        }
+        val row = plan.constructor.apply { isAccessible = true }.newInstance("模块设置", callback)
+        list.add(0, row)
+        LogUtil.info("设置行已按当前结构注入 | model=${plan.modelClass.name} | callback=${plan.callbackClass.name}#${plan.callbackMethod.name}")
+        true
     } catch (e: Throwable) {
-        LogUtil.warn("原生设置数据项注入失败(${spec.itemClass}): $e")
-        return false
+        LogUtil.warn("设置行注入失败: ${e.javaClass.simpleName}: ${e.message}")
+        false
     }
 }
 
+internal data class KmpSettingsRowPlan(
+    val rowClass: Class<*>,
+    val constructor: java.lang.reflect.Constructor<*>,
+    val clickMethod: java.lang.reflect.Method,
+)
+
+internal fun Hooks.findKmpSettingsRowPlan(items: List<Any?>): KmpSettingsRowPlan? {
+    val plans = LinkedHashSet<KmpSettingsRowPlan>()
+    for (item in items.filterNotNull()) {
+        var type: Class<*>? = item.javaClass
+        while (type != null && type != Any::class.java) {
+            val constructor = runCatching { type.declaredConstructors.singleOrNull { candidate ->
+                val parameters = candidate.parameterTypes
+                parameters.size == 11 &&
+                    (0..5).all { parameters[it] == String::class.java } &&
+                    parameters[6] == Boolean::class.javaPrimitiveType &&
+                    parameters[7] == Int::class.javaPrimitiveType &&
+                    parameters[8] == Boolean::class.javaPrimitiveType &&
+                    parameters[9] == Boolean::class.javaPrimitiveType &&
+                    parameters[10] == Int::class.javaPrimitiveType
+            } }.getOrNull()
+            if (constructor != null) {
+                val clickMethod = type.declaredMethods.singleOrNull { method ->
+                    !Modifier.isStatic(method.modifiers) && method.returnType == Void.TYPE && method.parameterCount == 1 &&
+                        callbackMethodOf(method.parameterTypes[0])?.parameterCount == 1
+                }
+                if (clickMethod != null) plans.add(KmpSettingsRowPlan(type, constructor, clickMethod))
+            }
+            type = type.superclass
+        }
+    }
+    return plans.singleOrNull()
+}
+
+internal fun Hooks.newKmpModuleRow(plan: KmpSettingsRowPlan): Any = plan.constructor.apply { isAccessible = true }.newInstance(
+    "kejiyu.module.settings", "module_settings", "mine", "模块设置", null, "点击打开模块设置",
+    true, 3, true, false, 0,
+)
 internal fun Hooks.isBrightnessAction(item: Any): Boolean {
     val text = runCatching { item.toString() }.getOrNull() ?: return false
     return text.startsWith("ApplyBrightnessAction")

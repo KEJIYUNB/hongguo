@@ -113,7 +113,6 @@ internal fun Hooks.scanTreeQuick(v: View?) {
     if (isHomeBottomBackdropMarker(v)) { collapseHomeBottomBackdrop(v); return }
     if (isKnownBottomBackdrop(v)) { blindView(v); return }
 
-    if (isMainBottomNavContainer(v)) { blindView(v); return }
     if (quickMatch(v)) { blindView(v); return }
     if (v is ViewGroup) for (i in 0 until v.childCount) scanTreeQuick(v.getChildAt(i))
     syncCnSeriesBottomReserve(v)

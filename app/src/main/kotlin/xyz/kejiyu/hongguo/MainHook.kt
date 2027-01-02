@@ -8,9 +8,12 @@ import xyz.kejiyu.hongguo.hooks.Hooks
 import xyz.kejiyu.hongguo.hooks.HostLoader
 import xyz.kejiyu.hongguo.hooks.AutoClose
 import xyz.kejiyu.hongguo.hooks.CloudControlUnlock
+import xyz.kejiyu.hongguo.hooks.BackgroundAudioOnly
+import xyz.kejiyu.hongguo.hooks.ListenModeUnlock
 import xyz.kejiyu.hongguo.hooks.StartupManualPlayback
 import xyz.kejiyu.hongguo.hooks.StartupHistory
 import xyz.kejiyu.hongguo.hooks.StartupNavigation
+import xyz.kejiyu.hongguo.hooks.CouponPopupBlock
 import xyz.kejiyu.hongguo.hooks.PugcFilter
 
 class MainHook : XposedModule() {
@@ -36,13 +39,22 @@ class MainHook : XposedModule() {
         LogUtil.info("════════════════ 模块加载 ════════════════")
         LogUtil.info("阶段=onModuleLoaded | process=${param.processName ?: "(null)"} | systemServer=${param.isSystemServer}")
         LogUtil.info("框架=$frameworkName | frameworkVersion=$frameworkVersion | apiVersion=$apiVersion")
-        LogUtil.info("模块版本=${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE}) | targetPackages=${TARGET_PACKAGES.joinToString()}")
+        LogUtil.info("模块版本=${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE}) | build=${BuildConfig.DIAGNOSTIC_BUILD_ID} | targetPackages=${TARGET_PACKAGES.joinToString()}")
+        LogUtil.info("模块文件=${moduleSource()}")
         LogUtil.info("日志路径=${LogUtil.getFilePath()}")
         LogUtil.info("模块加载回调耗时=${SystemClock.elapsedRealtime() - startedAt}ms")
         LogUtil.info("════════════════ 模块就绪 ════════════════")
         log(Log.INFO, TAG, "模块已加载 | 进程=${param.processName} | API=${apiVersion}")
 
     }
+
+    private fun moduleSource(): String = runCatching {
+        val location = MainHook::class.java.protectionDomain?.codeSource?.location
+        if (location == null) return@runCatching "unknown"
+        val file = java.io.File(location.toURI())
+        val time = java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date(file.lastModified()))
+        "${file.absolutePath} | 大小=${file.length()} | 修改时间=$time"
+    }.getOrElse { "unknown:${it.javaClass.simpleName}" }
 
     override fun onPackageLoaded(param: XposedModuleInterface.PackageLoadedParam) {
         val startedAt = SystemClock.elapsedRealtime()
@@ -97,12 +109,17 @@ class MainHook : XposedModule() {
             try {
                 HostCrashReporter.install(this, pkg, proc)
                 Hooks.gPkg = pkg
+                xyz.kejiyu.hongguo.hooks.LiquidGlassBar.install(this, param.classLoader)
+                xyz.kejiyu.hongguo.hooks.LiquidGlassButtons.install(this)
                 StartupNavigation.install(this, param.classLoader, pkg, proc)
                 PugcFilter.install(this, param.classLoader, pkg)
                 StartupManualPlayback.install(this, param.classLoader, pkg, proc)
                 AutoClose.install(this, pkg, proc)
+                CouponPopupBlock.install(this, param.classLoader, pkg, proc)
                 StartupHistory.install(this, param.classLoader, pkg)
                 CloudControlUnlock.install(this, param.classLoader, pkg, proc)
+                ListenModeUnlock.install(this, param.classLoader, pkg, proc)
+                BackgroundAudioOnly.install(this, param.classLoader, pkg, proc)
                 Hooks.installBusinessHooks(this, param.classLoader, pkg)
                 LogUtil.info("业务Hook安装已提交 | package=$pkg | 等待DEX后台解析/缓存校验 | duration=${SystemClock.elapsedRealtime() - startedAt}ms")
                 LogUtil.diagDump(true)

@@ -46,7 +46,7 @@ class NativeStatusBarOverlayTest {
         content.setPadding(3, 5, 7, 9)
         renderer.translationY = 11f
         Hooks.gPkg = "com.phoenix.read"
-        Hooks.gTargetVersionCode = 75117L
+        Hooks.gTargetVersionCode = 75232L
         Hooks.gCurrentActivity = activity
         Hooks.gMasterOn = true
         Hooks.gStatusOn = true
@@ -248,5 +248,23 @@ class NativeStatusBarOverlayTest {
         assertEquals(Color.WHITE, activity.window.statusBarColor)
         assertEquals(nativeFlags, activity.window.attributes.flags)
         assertEquals(nativeUi, activity.window.decorView.systemUiVisibility)
+    }
+
+    @Test fun showStatusBarWithoutModuleHideLeavesHostWindowAlone() {
+        Hooks.gStatusOn = false
+        Hooks.gStatusPauseShowOn = false
+        Hooks.gVideoPaused = false
+        val other = Robolectric.buildActivity(Activity::class.java).setup().get()
+        try {
+            Hooks.gCurrentActivity = other
+            other.window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            other.window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+            Hooks.showStatusBar(other)
+            other.window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            other.window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+            Hooks.showStatusBar(other)
+            assertEquals(0, other.window.attributes.flags and WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            assertEquals(0, other.window.decorView.systemUiVisibility and View.SYSTEM_UI_FLAG_FULLSCREEN)
+        } finally { other.finish() }
     }
 }

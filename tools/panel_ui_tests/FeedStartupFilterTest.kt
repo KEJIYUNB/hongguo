@@ -5,6 +5,10 @@ import android.os.Looper
 import android.view.View
 import com.dragon.read.component.shortvideo.impl.feedtab.VideoFeedTabFragmentImpl
 import com.dragon.read.component.shortvideo.impl.feedtab.FeedTabDataStrategyAgency
+import com.dragon.read.component.shortvideo.impl.feedtab.VideoFeedTabFragmentImpl75164
+import com.dragon.read.component.shortvideo.impl.feedtab.FeedTabDataStrategyAgency75164
+import com.dragon.read.component.shortvideo.impl.feedtab75232.VideoFeedTabFragmentImpl as VideoFeedTabFragmentImpl75232
+import com.dragon.read.component.shortvideo.impl.feedtab75232.FeedTabDataStrategyAgency as FeedTabDataStrategyAgency75232
 import com.dragon.read.component.shortvideo.data.saas.video.SaasVideoData
 import io.github.libxposed.api.XposedInterface
 import java.time.Duration
@@ -245,6 +249,93 @@ class FeedStartupFilterTest {
         assertSame(input, items)
         assertEquals(2, selected)
         assertEquals(input, fragment.rendered)
+    }
+
+    @Test fun domestic75164SignaturesResolveMoreCompleteSyncAndInfoMethods() {
+        val names = PugcHostContract.feedMethods(
+            VideoFeedTabFragmentImpl75164::class.java,
+            FeedTabDataStrategyAgency75164::class.java,
+            false,
+        )
+        assertEquals("Wi", names.moreName)
+        assertEquals("L4", names.completeRefreshName)
+        assertEquals("N4", names.syncRequestName)
+        assertEquals(listOf("V3", "b4", "X3"), names.requestInfoNames)
+        assertEquals("R3", names.dataSizeName)
+        assertFalse("75164 must not resolve to 75117 M4", names.completeRefreshName == "M4")
+        assertFalse("75164 must not resolve to 75117 O4", names.syncRequestName == "O4")
+        assertFalse("75164 must not hook first-wrapper Vi as more", names.moreName == "Vi")
+    }
+
+    @Test fun domestic75232SignaturesResolveShiftedMoreCompleteSyncAndInfoMethods() {
+        val names = PugcHostContract.feedMethods(
+            VideoFeedTabFragmentImpl75232::class.java,
+            FeedTabDataStrategyAgency75232::class.java,
+            false,
+        )
+        assertEquals("Yi", names.moreName)
+        assertEquals("N4", names.completeRefreshName)
+        assertEquals("O4", names.syncRequestName)
+        assertEquals(listOf("W3", "d4", "Z3"), names.requestInfoNames)
+        assertEquals("R3", names.dataSizeName)
+        assertFalse("75232 must not resolve to the 75117 more-wrapper Vi", names.moreName == "Vi")
+        assertFalse("75232 must not resolve to the 75164 L4", names.completeRefreshName == "L4")
+        assertFalse("75232 must not reuse 75117 request info names", names.requestInfoNames == listOf("V3", "b4", "X3"))
+    }
+
+    @Test fun legacyAnd75164InputsStillResolveTheirOwnMethodsAndNotThe75232Set() {
+        val legacy = PugcHostContract.feedMethods(
+            VideoFeedTabFragmentImpl::class.java,
+            FeedTabDataStrategyAgency::class.java,
+            false,
+        )
+        assertEquals("Vi", legacy.moreName)
+        assertEquals("M4", legacy.completeRefreshName)
+        assertEquals("O4", legacy.syncRequestName)
+        assertEquals(listOf("V3", "b4", "X3"), legacy.requestInfoNames)
+        val is75164 = PugcHostContract.feedMethods(
+            VideoFeedTabFragmentImpl75164::class.java,
+            FeedTabDataStrategyAgency75164::class.java,
+            false,
+        )
+        assertEquals("Wi", is75164.moreName)
+        assertFalse(is75164.requestInfoNames == listOf("W3", "d4", "Z3"))
+    }
+
+    @Test fun domestic75232InstallRegistersEveryFeedHookAndFiltersBeforeFirstRender() {
+        PugcFilter.install(
+            module,
+            javaClass.classLoader!!,
+            Hooks.gPkg,
+            "com.dragon.read.component.shortvideo.impl.feedtab75232.VideoFeedTabFragmentImpl",
+            "com.dragon.read.component.shortvideo.impl.feedtab75232.FeedTabDataStrategyAgency",
+        )
+        assertEquals(setOf("dj", "Yi", "w4", "cj"), module.hooks.keys.map { it.name }.toSet())
+        assertEquals(4, module.hooks.size)
+
+        val host = VideoFeedTabFragmentImpl75232().apply { context = this@FeedStartupFilterTest.context }
+        val source = FeedTabDataStrategyAgency75232().apply { b = host }
+        host.p = source
+
+        val blocked = video(Kind.MotionComic)
+        val allowed = video(Kind.ShortPlay)
+        val input = listOf(blocked, allowed)
+        val target = VideoFeedTabFragmentImpl75232::class.java.getDeclaredMethod("dj", Integer::class.java, List::class.java)
+        var handed: List<Any?> = emptyList()
+        module.hooks.getValue(target).intercept(object : XposedInterface.Chain {
+            override val thisObject: Any = host
+            override val args: List<Any?> = listOf(0, input)
+            override fun proceed(): Any? = proceed(args.toTypedArray())
+            override fun proceed(args: Array<Any?>): Any? {
+                @Suppress("UNCHECKED_CAST")
+                val items = args[1] as List<Any?>
+                handed = items
+                host.dj(args[0] as Int?, items)
+                return null
+            }
+        })
+        assertEquals(listOf(allowed), handed)
+        assertEquals(listOf(allowed), host.rendered)
     }
 
 }

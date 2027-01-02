@@ -19,7 +19,7 @@ internal object StartupPlaybackEditor {
         row.setOnClickListener { toggle.isChecked = !toggle.isChecked }
         sheet.content.addView(row, LinearLayout.LayoutParams(-1, -2))
         sheet.content.addView(PanelUi.text(activity,
-            "需要同时开启模块总开关和“打开后不自动播放”。仅针对模块保持的启动暂停，不是所有手动暂停。为避免首帧播放就入记录，启动保护期间的播放／暂停写入都会拦截；关闭扩展不补写，主动播放后沿用原生记录。已有最近观看条目不会被删除。",
+            "需要开启“打开后不自动播放”。仅针对模块保持的启动暂停，不是所有手动暂停。为避免首帧播放就入记录，启动保护期间的播放／暂停写入都会拦截；关闭扩展不补写，主动播放后沿用原生记录。已有最近观看条目不会被删除。",
             12f, palette.textSecondary).apply {
             setPadding(Hooks.dp(activity, 4f), Hooks.dp(activity, 14f), Hooks.dp(activity, 4f), Hooks.dp(activity, 4f))
         })

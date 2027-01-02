@@ -28,6 +28,12 @@ internal object AutoFullscreen {
     private var sourceOrientation: Int? = null
     private var ownedDirection: RotationPosture? = null
     private var nativeOrientation: Int? = null
+    private var flipPage = WeakReference<Activity>(null)
+    private var flipOriginal: Int? = null
+    private var flipDirection: RotationPosture? = null
+    private var manualSource = WeakReference<Activity>(null)
+    private var manualSourceOrientation: Int? = null
+    private val restoreManualSourceTask = Runnable { restoreManualSource() }
     private val nativeDepth = ThreadLocal<Int>()
     private var attemptedHolder = WeakReference<Any>(null)
     private var attemptedData = WeakReference<Any>(kotlin.run { null })
@@ -97,7 +103,7 @@ internal object AutoFullscreen {
     private fun recover() {
         val direction = recoveryDirection ?: return
         val now = SystemClock.uptimeMillis()
-        if (!enabled() || !listening || now > recoveryUntil || posture.current(now) != direction) {
+        if (!active() || !listening || now > recoveryUntil || posture.current(now) != direction) {
             stopRecovery()
             return
         }
@@ -111,9 +117,22 @@ internal object AutoFullscreen {
         else -> false
     }
 
-    private fun enabled(): Boolean = AutoFullscreenContract.enabled(
+    private fun gravityOn(): Boolean = AutoFullscreenContract.enabled(
         Hooks.gMasterOn, Hooks.gAutoFullscreenOn, supported(),
     )
+
+    private fun flipOn(): Boolean = AutoFullscreenContract.enabled(
+        Hooks.gMasterOn, Hooks.gLandscapeFlipOn, supported(),
+    )
+
+    private fun gravityFeature(): Boolean = gravityOn() && entry != null
+
+    private fun isLandPage(activity: Activity?): Boolean =
+        activity?.javaClass?.name == AutoFullscreenContract.LAND_ACTIVITY
+
+    private fun flipFeature(activity: Activity?): Boolean = flipOn() && isLandPage(activity)
+
+    private fun active(): Boolean = gravityFeature() || flipFeature(current.get())
 
     private fun usable(activity: Activity): Boolean = !activity.isFinishing && !activity.isDestroyed &&
         activity.packageName == Hooks.gPkg && !activity.isInMultiWindowMode && !activity.isInPictureInPictureMode
@@ -133,8 +152,8 @@ internal object AutoFullscreen {
             override fun onLowMemory() {}
         })
         application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
-            override fun onActivityPreCreated(activity: Activity, savedInstanceState: Bundle?) { claim(activity) }
-            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) { claim(activity) }
+            override fun onActivityPreCreated(activity: Activity, savedInstanceState: Bundle?) { claim(activity); preapplyLandscapeFlip(activity) }
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) { claim(activity); preapplyLandscapeFlip(activity) }
             override fun onActivityResumed(activity: Activity) { resume(activity) }
             override fun onActivityPaused(activity: Activity) {
                 if (current.get() === activity) {
@@ -152,6 +171,11 @@ internal object AutoFullscreen {
                         nativeOrientation = null
                     }
                 }
+                if (flipPage.get() === activity) {
+                    flipPage.clear()
+                    flipOriginal = null
+                    flipDirection = null
+                }
                 if (pendingSource.get() === activity && !activity.isChangingConfigurations) clearPending()
             }
             override fun onActivityStarted(activity: Activity) {}
@@ -167,7 +191,7 @@ internal object AutoFullscreen {
         var firstEvent = true
         return AutoFullscreenSensor(context, handler) { orientation ->
             handler.removeCallbacks(settle)
-            if (enabled()) {
+            if (active()) {
                 val now = SystemClock.uptimeMillis()
                 if (firstEvent) {
                     firstEvent = false
@@ -206,8 +230,96 @@ internal object AutoFullscreen {
         }.onFailure { LogUtil.warn("横屏自动全屏：方向切换失败 ${it.javaClass.simpleName}") }
     }
 
+    private fun fixedFlipDirection(): Int? {
+        val direction = Hooks.gLandscapeFlipDirection
+        return direction.takeIf {
+            it == RotationPosture.LANDSCAPE.orientation || it == RotationPosture.REVERSE_LANDSCAPE.orientation
+        }
+    }
+
+    private fun applyLandscapeFlipTarget(activity: Activity, orientation: Int) {
+        val target = when (orientation) {
+            RotationPosture.LANDSCAPE.orientation -> RotationPosture.LANDSCAPE
+            RotationPosture.REVERSE_LANDSCAPE.orientation -> RotationPosture.REVERSE_LANDSCAPE
+            else -> return
+        }
+        runCatching {
+            if (flipPage.get() !== activity) {
+                flipPage = WeakReference(activity)
+                flipOriginal = activity.requestedOrientation
+                flipDirection = null
+            } else if (flipOriginal == null) {
+                flipOriginal = activity.requestedOrientation
+            }
+            flipDirection = target
+            if (activity.requestedOrientation != target.orientation) {
+                val before = activity.requestedOrientation
+                activity.requestedOrientation = target.orientation
+                LogUtil.info("横屏翻转：切换横屏方向 | direction=$target | from=$before | activity=${activity.javaClass.name}")
+            }
+        }.onFailure { LogUtil.warn("横屏翻转：方向切换失败 ${it.javaClass.simpleName}") }
+    }
+
+    private fun applyLandscapeFlip(activity: Activity, direction: RotationPosture) {
+        if (!isLandPage(activity) || !flipOn()) return
+        val fixed = fixedFlipDirection()
+        if (fixed == null && direction == RotationPosture.PORTRAIT) return
+        applyLandscapeFlipTarget(activity, fixed ?: direction.orientation)
+    }
+
+    private fun restoreLandscapeFlip() {
+        val page = flipPage.get()
+        val original = flipOriginal
+        if (page != null && original != null && !page.isFinishing && !page.isDestroyed) runCatching {
+            val currentOrientation = page.requestedOrientation
+            if (currentOrientation == flipDirection?.orientation && currentOrientation != original) page.requestedOrientation = original
+        }.onFailure { LogUtil.warn("横屏翻转：恢复原生方向失败 ${it.javaClass.simpleName}") }
+        flipOriginal = null
+        flipDirection = null
+        flipPage.clear()
+    }
+
+    private fun prepareManualLandscapeFlip(activity: Activity) {
+        if (!flipOn() || isLandPage(activity) || !usable(activity)) return
+        val fixed = fixedFlipDirection() ?: return
+        runCatching {
+            if (manualSource.get() !== activity) {
+                manualSource = WeakReference(activity)
+                manualSourceOrientation = activity.requestedOrientation
+            }
+            val original = manualSourceOrientation
+            if (activity.requestedOrientation != fixed) activity.requestedOrientation = fixed
+            handler.removeCallbacks(restoreManualSourceTask)
+            handler.postDelayed(restoreManualSourceTask, 1_500L)
+            LogUtil.info("横屏翻转：预设来源页方向 | direction=$fixed | original=$original | activity=${activity.javaClass.name}")
+        }.onFailure { LogUtil.warn("横屏翻转：预设来源页方向失败 ${it.javaClass.simpleName}") }
+    }
+
+    private fun preapplyLandscapeFlip(activity: Activity) {
+        if (!isLandPage(activity)) return
+        restoreManualSource()
+        if (!flipOn()) return
+        val fixed = fixedFlipDirection() ?: return
+        if (owned.get() === activity) return
+        applyLandscapeFlipTarget(activity, fixed)
+        LogUtil.info("横屏翻转：横屏页 onCreate 前预设 | direction=$fixed | activity=${activity.javaClass.name}")
+    }
+
+    private fun restoreManualSource() {
+        handler.removeCallbacks(restoreManualSourceTask)
+        val source = manualSource.get()
+        val original = manualSourceOrientation
+        manualSource.clear()
+        manualSourceOrientation = null
+        if (source != null && original != null && !source.isFinishing && !source.isDestroyed) runCatching {
+            val currentOrientation = source.requestedOrientation
+            if (currentOrientation == RotationPosture.LANDSCAPE.orientation || currentOrientation == RotationPosture.REVERSE_LANDSCAPE.orientation)
+                source.requestedOrientation = original
+        }.onFailure { LogUtil.warn("横屏翻转：来源页方向恢复失败 ${it.javaClass.simpleName}") }
+    }
+
     private fun claim(activity: Activity) {
-        if (activity.javaClass.name != AutoFullscreenContract.LAND_ACTIVITY || !enabled()) return
+        if (activity.javaClass.name != AutoFullscreenContract.LAND_ACTIVITY || !gravityOn()) return
         val token = activity.intent?.getStringExtra(REQUEST_TOKEN) ?: return
         if (token == ownedToken && activity.taskId == ownedTask) {
             owned = WeakReference(activity)
@@ -238,9 +350,9 @@ internal object AutoFullscreen {
             return
         }
         val activity = current.get()
-        val feature = Hooks.gMasterOn && Hooks.gAutoFullscreenOn && supported() && entry != null
-        if (!feature) {
-            stopListening()
+        val gravity = gravityFeature()
+        val flip = flipFeature(activity)
+        if (!gravity) {
             clearPending()
             val page = owned.get()
             val original = nativeOrientation
@@ -254,7 +366,14 @@ internal object AutoFullscreen {
             ownedToken = null
             attemptedHolder.clear()
             attemptedData.clear()
-            posture.clear()
+            if (!flip) posture.clear()
+        }
+        if (!flip) restoreLandscapeFlip()
+        val fixed = if (flip) fixedFlipDirection() else null
+        if (flip && activity != null && isLandPage(activity)) restoreManualSource()
+        if (flip && fixed != null && activity != null && usable(activity)) applyLandscapeFlipTarget(activity, fixed)
+        if (!gravity && !(flip && fixed == null)) {
+            stopListening()
             return
         }
         if (activity == null || !usable(activity)) {
@@ -326,7 +445,7 @@ internal object AutoFullscreen {
 
     fun skipNativeRequest(controller: Any, sourceName: String?): Boolean {
         rememberController(controller)
-        if (sourceName != AutoFullscreenContract.SENSOR_SOURCE || !enabled() || invoking) return false
+        if (sourceName != AutoFullscreenContract.SENSOR_SOURCE || !gravityOn() || invoking) return false
         val activity = current.get() ?: return false
         if (!usable(activity) || activity.javaClass.name == AutoFullscreenContract.LAND_ACTIVITY) return false
         if (pendingAt >= 0L && SystemClock.uptimeMillis() - pendingAt < 4_000L) return true
@@ -335,7 +454,7 @@ internal object AutoFullscreen {
     }
 
     fun <T> nativeRequest(sourceName: String?, action: () -> T): T {
-        if (sourceName != AutoFullscreenContract.SENSOR_SOURCE || !enabled()) return action()
+        if (sourceName != AutoFullscreenContract.SENSOR_SOURCE || !gravityOn()) return action()
         val previous = nativeDepth.get() ?: 0
         nativeDepth.set(previous + 1)
         try {
@@ -360,7 +479,8 @@ internal object AutoFullscreen {
     }
 
     fun markLaunch(activity: Activity, intent: Intent?) {
-        if (!enabled() || pendingSource.get() !== activity || (nativeDepth.get() ?: 0) <= 0 && !invoking) return
+        if (intent?.component?.className == AutoFullscreenContract.LAND_ACTIVITY && pendingAt < 0L) prepareManualLandscapeFlip(activity)
+        if (!gravityOn() || pendingSource.get() !== activity || (nativeDepth.get() ?: 0) <= 0 && !invoking) return
         if (intent?.component?.className != AutoFullscreenContract.LAND_ACTIVITY) return
         val token = pendingToken ?: return
         intent.putExtra(REQUEST_TOKEN, token)
@@ -375,7 +495,7 @@ internal object AutoFullscreen {
     }
 
     private fun applyPosture(direction: RotationPosture) {
-        if (!enabled()) return stopFor("feature_disabled")
+        if (!active()) return stopFor("feature_disabled")
         val activity = current.get() ?: return stopFor("activity_missing")
         if (!usable(activity)) return stopFor("activity_unusable")
         if (!activity.hasWindowFocus()) return deferRecovery("window_focus")
@@ -396,8 +516,9 @@ internal object AutoFullscreen {
             }
             return
         }
-        if (activity.javaClass.name == AutoFullscreenContract.LAND_ACTIVITY) {
-            orientOwned(activity, direction)
+        if (isLandPage(activity)) {
+            if (owned.get() === activity) orientOwned(activity, direction)
+            else if (flipOn()) applyLandscapeFlip(activity, direction)
             return stopRecovery()
         }
         if (pendingAt >= 0L) return deferRecovery("request_pending")

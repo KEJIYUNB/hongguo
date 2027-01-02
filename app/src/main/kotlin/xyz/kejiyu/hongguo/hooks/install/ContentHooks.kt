@@ -111,7 +111,7 @@ internal fun Hooks.installContentHooks(module: MainHook, classLoader: ClassLoade
 
     try { var rc: Class<*>? = null; try { rc = Class.forName("com.dragon.read.component.biz.impl.bookmall.holder.video.VideoRedPacketHolder", false, classLoader) } catch (_: Exception) {}; if (rc != null) { hac(rc, "rp") { chain -> if (!gMasterOn || !gAdOn) chain.proceed() else { val r = chain.proceed(); try { val iv = chain.thisObject.javaClass.getField("itemView").get(chain.thisObject) as? View; iv?.visibility = View.GONE; iv?.layoutParams = ViewGroup.LayoutParams(0, 0) } catch (_: Exception) {}; r } }; LogUtil.info("  ✓ redPack") } } catch (e: Exception) { LogUtil.warn("redPack: $e") }
 
-    try { val c = Class.forName(gNames.shortHolder, false, classLoader); module.hook(Class.forName(gNames.holderBaseS1, false, classLoader).getDeclaredMethod(gNames.shortLandscapeMethod, Boolean::class.java)).setId("fb").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> if (!gMasterOn || !gControlOn || gAutoFullscreenOn || (pauseRestoreActive())) chain.proceed() else try { if (chain.getArg(0) as? Boolean == true) { val na = (chain.args as Array<Any?>).copyOf(); na[0] = false; chain.proceed(na) } else chain.proceed() } catch (_: Exception) { chain.proceed() } }); LogUtil.info("  ✓ ${gNames.shortHolder}.${gNames.shortLandscapeMethod}") } catch (e: Exception) { LogUtil.warn("  ${gNames.shortHolder} 未找到") }
+    try { val c = Class.forName(gNames.shortHolder, false, classLoader); module.hook(Class.forName(gNames.holderBaseS1, false, classLoader).getDeclaredMethod(gNames.shortLandscapeMethod, Boolean::class.java)).setId("fb").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(Hooker { chain -> if (!gMasterOn || !gControlOn || gAutoFullscreenOn || gLandscapeFlipOn || (pauseRestoreActive())) chain.proceed() else try { if (chain.getArg(0) as? Boolean == true) { val na = (chain.args as Array<Any?>).copyOf(); na[0] = false; chain.proceed(na) } else chain.proceed() } catch (_: Exception) { chain.proceed() } }); LogUtil.info("  ✓ ${gNames.shortHolder}.${gNames.shortLandscapeMethod}") } catch (e: Exception) { LogUtil.warn("  ${gNames.shortHolder} 未找到") }
 
     try {
         val c = Class.forName("android.view.LayoutInflater", false, classLoader)
@@ -135,12 +135,19 @@ internal fun Hooks.installContentHooks(module: MainHook, classLoader: ClassLoade
                     return@Hooker result
                 }
                 val requested = chain.getArg(0) as? Int ?: return@Hooker chain.proceed()
+                if (requested == View.VISIBLE && LiquidGlassBar.blockOverseaReshow(view)) {
+                    val args = chain.args.toTypedArray()
+                    args[0] = View.INVISIBLE
+                    return@Hooker chain.proceed(args)
+                }
                 HomeChannelControls.visibility(view, requested)?.let { desired ->
+                    if (desired == requested) return@Hooker chain.proceed()
                     val args = chain.args.toTypedArray()
                     args[0] = desired
                     return@Hooker chain.proceed(args)
                 }
                 BottomTabControls.visibility(view, requested)?.let { desired ->
+                    if (desired == requested) return@Hooker chain.proceed()
                     val args = chain.args.toTypedArray()
                     args[0] = desired
                     return@Hooker chain.proceed(args)
@@ -203,16 +210,18 @@ internal fun Hooks.installContentHooks(module: MainHook, classLoader: ClassLoade
                 val view = chain.thisObject as? View ?: return@Hooker chain.proceed()
                 val channelAlpha = chain.getArg(0) as? Float
                 if (channelAlpha != null) HomeChannelControls.alpha(view, channelAlpha)?.let { desired ->
+                    if (desired == channelAlpha) return@Hooker chain.proceed()
                     val args = chain.args.toTypedArray()
                     args[0] = desired
                     return@Hooker chain.proceed(args)
                 }
                 if (channelAlpha != null) BottomTabControls.alpha(view, channelAlpha)?.let { desired ->
+                    if (desired == channelAlpha) return@Hooker chain.proceed()
                     val args = chain.args.toTypedArray()
                     args[0] = desired
                     return@Hooker chain.proceed(args)
                 }
-                (chain.getArg(0) as? Float)?.let { recordConditionalNativeAlpha(view, it) }
+                if (channelAlpha != null) recordConditionalNativeAlpha(view, channelAlpha)
                 if (!gMasterOn || allowRightNativeBind(view)) return@Hooker chain.proceed()
                 val control = opacityControlForView(view) ?: return@Hooker chain.proceed()
                 if (!opacityEnabled(control)) {
@@ -242,6 +251,7 @@ internal fun Hooks.installContentHooks(module: MainHook, classLoader: ClassLoade
             .intercept(Hooker { chain ->
                 val result = chain.proceed()
                 if (uiFeaturesEnabled() && Looper.myLooper() == Looper.getMainLooper()) {
+                    markStartupTreeDirty()
                     val parent = chain.thisObject as? View
                     val child = chain.getArg(0) as? View
                     if (gPlayerOn && isSeriesCornerSlot(parent)) {
@@ -272,6 +282,7 @@ internal fun Hooks.installContentHooks(module: MainHook, classLoader: ClassLoade
             .intercept(Hooker { chain ->
                 val result = chain.proceed()
                 val instance = chain.getArg(0)
+                if (instance?.javaClass?.name == gNames.shortHolder) registerShortVideoHolder(instance)
                 val root = instance?.let { itemView.get(it) as? View }
                 if (root != null && (chain.thisObject.javaClass.name.startsWith("com.dragon.read.component.shortvideo.") ||
                         instance.javaClass.name.startsWith("com.dragon.read.component.shortvideo.") ||
@@ -375,16 +386,7 @@ internal fun Hooks.installContentHooks(module: MainHook, classLoader: ClassLoade
             val result = chain.proceed()
             try {
                 val view = chain.getArg(0) as? View
-                if (view != null && gMasterOn && (gControlOn || gPlayerOn) &&
-                    !(gControlOn && opacityEnabled(OpacityControl.BASIC)) &&
-                    !(gPlayerOn && opacityEnabled(OpacityControl.PLAYER)) &&
-                    viewEntryName(view) == (if (gPkg == TargetNames.CN_PACKAGE) "arx" else "bottom_tab_mask") && view.visibility != View.GONE) {
-                    rememberViewState(view)
-                    setModuleVisibility(view, View.GONE)
-                    view.requestLayout()
-                    LogUtil.info("底部遮罩残条已 GONE(源头) | h=${view.height}px")
-                    LogUtil.incr("arcResidueGone")
-                }
+                if (view != null && isNativeVideoFeedBottomMask(view)) collapseNativeVideoFeedBottomMask(view)
             } catch (_: Throwable) {}
             result
         }
@@ -401,11 +403,9 @@ internal fun Hooks.installContentHooks(module: MainHook, classLoader: ClassLoade
                     val r = chain.proceed()
 
                     val ri = (r as? Int) ?: 0
-                    if (isCnHomeHeightRequest()) return@Hooker r
                     if (ri > gOriginalMainBottomHeightPx) gOriginalMainBottomHeightPx = ri
-
-                    val collapseBottom = bottomTabsHidden()
-                    if (collapseBottom && !isOversea74332()) 0 else ri
+                    if (!gMasterOn || !gBottomTabsOn || isOversea74332() || isCnLegacy63599() || pauseRestoreActive()) return@Hooker ri
+                    if (!bottomTabsHidden() || isCnHomeHeightRequest()) r else 0
                 })
                 hooked++
             } catch (_: Exception) {}

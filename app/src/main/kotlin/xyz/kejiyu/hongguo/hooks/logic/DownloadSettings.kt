@@ -61,11 +61,8 @@ internal fun Hooks.readIntPrefFromDisk(key: String, defaultValue: Int): Int {
     return defaultValue
 }
 
-internal fun Hooks.downloadUnlimitEnabledNow(): Boolean {
-    val master = readBooleanPrefFromDisk("master_on", gMasterOn)
-    val feature = readBooleanPrefFromDisk(DOWNLOAD_LIMIT_PREF, gDownloadLimitUnlimitOn)
-    return master && feature
-}
+internal fun Hooks.downloadUnlimitEnabledNow(): Boolean =
+    readBooleanPrefFromDisk(DOWNLOAD_LIMIT_PREF, gDownloadLimitUnlimitOn)
 
 internal fun Hooks.currentDownloadLimitValues(): Triple<Int, Int, Int> {
     fun clean(v: Int): Int = v.coerceIn(1, 999_999_999)

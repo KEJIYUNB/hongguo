@@ -187,6 +187,7 @@ internal object FullscreenComment {
     }
 
     fun open(): Boolean {
+        if (PlayerLayoutEditor.blocksPlaybackGestures()) return false
         if (Looper.myLooper() != Looper.getMainLooper() || Hooks.gRightControlGesture) return false
         Hooks.refreshCommentDialogState()
         if (Hooks.gCommentDialogShowing) return false

@@ -18,6 +18,7 @@ internal fun Hooks.clearNativeSpeedHold() {
     nativeSpeedRelease = null
     gNativeSpeedHold = false
     nativeSpeedHoldUntil = 0L
+    LiquidGlassBar.onSpeedSource("PLAYER_RESTORE")
     speedUiRecovery.clear()
 }
 
@@ -71,6 +72,7 @@ internal fun Hooks.onNativeSpeedSource(source: String, before: Boolean = false) 
         mainHandler.post { if (owner.get() === gCurrentActivity) onNativeSpeedSource(source, before) }
         return
     }
+    LiquidGlassBar.onSpeedSource(source, before)
     val manual = source == "LONG_PRESS" || source == "HORIZONTAL_DRAG" || source == "SPEED_LOCK"
     val release = source == "LONG_PRESS_RELEASE" || source == "PLAYER_RESTORE" || source == "SPEED_LOCK"
     if (!manual && !release) return

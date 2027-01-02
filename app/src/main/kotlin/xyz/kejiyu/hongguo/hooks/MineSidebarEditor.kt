@@ -72,7 +72,7 @@ internal object MineSidebarEditor {
                 setOnClickListener { populate() }
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             body.addView(PanelUi.text(act,
-                "这里只控制“我的”页面右侧侧栏，不影响首页左侧菜单、底部 Tab 或其他页面。名单来自宿主实际加载的数据，不预设按钮名称或位置。\n\n隐藏的是整行入口，不会保留图标、箭头或空白占位；不删除对应功能。新入口默认显示，暂时消失的入口保留原屏蔽设置。取消勾选、关闭逐项屏蔽或关闭模块总开关后恢复原生列表。\n\n底部隐私协议链接不属于功能列表，本次保持原样。可从宿主原生设置页的模块入口恢复名单。",
+                "这里只控制“我的”页面右侧侧栏，不影响首页左侧菜单、底部 Tab 或其他页面。名单来自宿主实际加载的数据，不预设按钮名称或位置。\n\n隐藏的是整行入口，不会保留图标、箭头或空白占位；不删除对应功能。新入口默认显示，暂时消失的入口保留原屏蔽设置。取消勾选或关闭逐项屏蔽后恢复原生列表。\n\n底部隐私协议链接不属于功能列表，本次保持原样。可从宿主原生设置页的模块入口恢复名单。",
                 12f, p.textSecondary).apply {
                 setPadding(Hooks.dp(act, 4f), Hooks.dp(act, 14f), Hooks.dp(act, 4f), Hooks.dp(act, 4f))
             })

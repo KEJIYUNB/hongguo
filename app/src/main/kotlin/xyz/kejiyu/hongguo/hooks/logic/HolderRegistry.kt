@@ -8,6 +8,7 @@ internal fun Hooks.registerShortVideoHolder(holder: Any?, playbackState: Int? = 
     if (holder == null) return
     if (player != null && player !is Number && player !is Boolean && player !is String) {
         holderPlayers[holder] = java.lang.ref.WeakReference(player)
+        if (player.javaClass.name == gNames.speedPlayer) gKnownPercentSpeedPlayers[player] = true
     }
     val now = android.os.SystemClock.uptimeMillis()
     synchronized(gShortVideoHolders) {
@@ -43,11 +44,20 @@ internal fun Hooks.shortVideoHolderSnapshot(): List<Pair<Any, Int>> = synchroniz
     result
 }
 
+private val holderFields = java.util.concurrent.ConcurrentHashMap<Class<*>, java.util.concurrent.ConcurrentHashMap<String, java.lang.reflect.Field>>()
+
 internal fun Hooks.findFieldValue(instance: Any, fieldName: String): Any? {
+    val fields = holderFields.computeIfAbsent(instance.javaClass) { java.util.concurrent.ConcurrentHashMap() }
+    fields[fieldName]?.let { field ->
+        try { return field.get(instance) } catch (_: Throwable) { fields.remove(fieldName, field) }
+    }
     var clazz: Class<*>? = instance.javaClass
     while (clazz != null) {
         try {
-            return clazz.getDeclaredField(fieldName).apply { isAccessible = true }.get(instance)
+            val field = clazz.getDeclaredField(fieldName).apply { isAccessible = true }
+            val value = field.get(instance)
+            fields[fieldName] = field
+            return value
         } catch (_: Throwable) {}
         clazz = clazz.superclass
     }

@@ -51,7 +51,18 @@ internal fun Hooks.installSpeedHooks(module: MainHook, classLoader: ClassLoader,
                 .intercept(Hooker { chain ->
                     val source = (chain.args.firstOrNull { sourceClass.isInstance(it) } as? Enum<*>)?.name.orEmpty()
                     if (reportsUi && source in setOf("LONG_PRESS", "HORIZONTAL_DRAG", "SPEED_LOCK")) onNativeSpeedSource(source, before = true)
-                    val result = withSpeedSource(chain.thisObject, source) { chain.proceed() }
+                    if (source == "LONG_PRESS_RELEASE" || source == "PLAYER_RESTORE") clearLongPressSpeedUi()
+                    val fixedPercent = longPressSpeedOverride(source)
+                    val hostPercent = chain.args.firstOrNull() as? Int
+                    val result = if (fixedPercent != null && hostPercent != null) {
+                        recordLongPressSpeedOverride(hostPercent, fixedPercent)
+                        val args = chain.args.toTypedArray()
+                        args[0] = fixedPercent
+                        LogUtil.incr("longPressSpeedOverride")
+                        withSpeedSource(chain.thisObject, source) { chain.proceed(args) }
+                    } else {
+                        withSpeedSource(chain.thisObject, source) { chain.proceed() }
+                    }
                     if (reportsUi && source in setOf("LONG_PRESS_RELEASE", "PLAYER_RESTORE", "SPEED_LOCK")) onNativeSpeedSource(source)
                     result
                 })
@@ -62,12 +73,7 @@ internal fun Hooks.installSpeedHooks(module: MainHook, classLoader: ClassLoader,
     }
 
     try {
-        val isOversea = gPkg == TargetNames.OVERSEA_PACKAGE
         val percentPlayerClassName = gNames.speedPlayer.ifBlank { throw ClassNotFoundException("speedPlayer not resolved") }
-        val controllerClassName = gNames.speedController
-        val controllerSetMethod = gNames.speedControllerSetMethod
-        val controllerCacheMethod = gNames.speedControllerCacheMethod
-
         val playerClass = Class.forName(percentPlayerClassName, false, classLoader)
         hac(playerClass, "defaultSpeedPlayerCtor") { chain ->
             val result = chain.proceed()
@@ -80,11 +86,16 @@ internal fun Hooks.installSpeedHooks(module: MainHook, classLoader: ClassLoader,
             } catch (_: Throwable) {}
             result
         }
-        val setPlaySpeed = playerClass.getDeclaredMethod("setPlaySpeed", Integer.TYPE)
+        val setPlaySpeed = playerClass.getDeclaredMethod(gNames.playerSpeedMethod.ifBlank { "setPlaySpeed" }, Integer.TYPE)
         module.hook(setPlaySpeed).setId("defaultSpeedPercentPlayer")
             .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
             .intercept(Hooker { chain ->
                 try { gKnownPercentSpeedPlayers[chain.thisObject] = true } catch (_: Throwable) {}
+                if (gNames.playerSpeedMethod.isNotBlank() && gNames.playerSpeedMethod != "setPlaySpeed" &&
+                    gMasterOn && gDefaultSpeedOn && gManualSpeedPriority) {
+                    NativeSpeedPolicy.observe(chain.thisObject, nativePlayerMediaKey(chain.thisObject), true)
+                    return@Hooker chain.proceed()
+                }
                 if (!defaultSpeedEnabledNow()) return@Hooker chain.proceed()
                 val wanted = defaultSpeedPercent()
                 val requested = try { chain.getArg(0) as? Int } catch (_: Throwable) { null }
@@ -99,6 +110,7 @@ internal fun Hooks.installSpeedHooks(module: MainHook, classLoader: ClassLoader,
             ham(playerClass, methodName, "defaultSpeedPlayerLifecycle_$methodName") { chain ->
                 val result = chain.proceed()
                 try {
+                    if (methodName == "onPrepared") NativeSpeedPolicy.clear(chain.thisObject)
                     gKnownPercentSpeedPlayers[chain.thisObject] = true
                     if (defaultSpeedEnabledNow()) {
                         applySpeedToPercentPlayer(chain.thisObject, "player-$methodName")
@@ -108,8 +120,15 @@ internal fun Hooks.installSpeedHooks(module: MainHook, classLoader: ClassLoader,
             }
         }
 
-    
+        LogUtil.info("原生播放器倍速入口已安装 | $percentPlayerClassName.${setPlaySpeed.name}")
+    } catch (e: Throwable) {
+        LogUtil.warn("原生播放器倍速入口未安装: $e")
+    }
 
+    try {
+        val controllerClassName = gNames.speedController
+        val controllerSetMethod = gNames.speedControllerSetMethod
+        val controllerCacheMethod = gNames.speedControllerCacheMethod
         val controllerClass = Class.forName(controllerClassName, false, classLoader)
         hac(controllerClass, "defaultSpeedControllerCtor") { chain ->
             val result = chain.proceed()
@@ -152,9 +171,33 @@ internal fun Hooks.installSpeedHooks(module: MainHook, classLoader: ClassLoader,
             .intercept(Hooker { chain ->
                 if (defaultSpeedEnabledNow()) defaultSpeedPercent() else chain.proceed()
             })
+        try {
+            val uiSpeedSetter = controllerClass.getDeclaredMethod(
+                gNames.speedControllerUiMethod,
+                java.lang.Float.TYPE,
+                Boolean::class.javaPrimitiveType,
+            )
+            module.hook(uiSpeedSetter).setId("longPressSpeedUi")
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .intercept(Hooker { chain ->
+                    val shown = longPressSpeedUiValue(chain.getArg(0) as? Float)
+                    if (shown == null) return@Hooker chain.proceed()
+                    val args = chain.args.toTypedArray()
+                    args[0] = shown
+                    LogUtil.incr("longPressSpeedUiSync")
+                    chain.proceed(args)
+                })
+            LogUtil.info("  ✓ 长按倍速显示同步")
+        } catch (e: Throwable) {
+            LogUtil.warn("长按倍速显示同步未安装: $e")
+        }
 
-    
+        LogUtil.info("倍速控制器入口已安装 | $controllerClassName.$controllerSetMethod")
+    } catch (e: Throwable) {
+        LogUtil.warn("倍速控制器入口未安装: $e")
+    }
 
+    try {
         val autoplayClass = Class.forName(gNames.autoplayPlayer, false, classLoader)
         hac(autoplayClass, "defaultSpeedAutoplayCtor") { chain ->
             val result = chain.proceed()
@@ -181,14 +224,14 @@ internal fun Hooks.installSpeedHooks(module: MainHook, classLoader: ClassLoader,
                 chain.proceed(args)
             })
 
-        LogUtil.info("  ✓ 默认倍速 | profile=${gNames.profileId} | player=$percentPlayerClassName.setPlaySpeed | controller=$controllerClassName.$controllerSetMethod/$controllerCacheMethod | autoplay=setSpeed")
+        LogUtil.info("自动播放浮点倍速入口已安装 | ${autoplayClass.name}.setSpeed")
     } catch (e: Throwable) {
         LogUtil.warn("  默认倍速 Hook 失败 | profile=${gNames.profileId}: $e")
     }
 
     try {
         val speedLayoutClass = Class.forName(
-            "com.dragon.read.component.seriessdk.ui.titlebar.VideoSpeedLayout",
+            gNames.speedLayoutClass.ifBlank { throw ClassNotFoundException("speedLayoutClass not resolved") },
             false,
             classLoader,
         )
@@ -237,5 +280,32 @@ internal fun Hooks.installSpeedHooks(module: MainHook, classLoader: ClassLoader,
         LogUtil.info("  ✓ 默认倍速标题显示同步")
     } catch (e: Throwable) {
         LogUtil.warn("  默认倍速标题显示 Hook 未命中: $e")
+    }
+
+    try {
+        val tipsClass = Class.forName("com.dragon.read.component.seriessdk.ui.speed.SpeedTipsView", false, classLoader)
+        val updateTips = tipsClass.getDeclaredMethod("T1", java.lang.Float.TYPE)
+        val applyTips = tipsClass.getDeclaredMethod("a", java.lang.Float.TYPE, java.lang.Boolean::class.java)
+        val abClass = Class.forName(
+            "com.dragon.read.component.shortvideo.api.config.ssconfig.ShortVideoPlaySpeedOptABValue\$a",
+            false,
+            classLoader,
+        )
+        val horizonSlide = abClass.getMethod("b")
+        module.hook(updateTips).setId("longPressSpeedTips")
+            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+            .intercept(Hooker { chain ->
+                if (!longPressSpeedSelected()) return@Hooker chain.proceed()
+                val speed = chain.getArg(0) as? Float ?: return@Hooker chain.proceed()
+                if (speed == 1.0f) return@Hooker chain.proceed()
+                val hostHandles = try { horizonSlide.invoke(null) as? Boolean ?: false } catch (_: Throwable) { false }
+                if (hostHandles) return@Hooker chain.proceed()
+                applyTips.invoke(chain.thisObject, speed, null)
+                LogUtil.incr("longPressSpeedTipsSync")
+                null
+            })
+        LogUtil.info("  ✓ 长按倍速底部提示跟随实际速度")
+    } catch (e: Throwable) {
+        LogUtil.warn("长按倍速底部提示 Hook 未命中: $e")
     }
 }

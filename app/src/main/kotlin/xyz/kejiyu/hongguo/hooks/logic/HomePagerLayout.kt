@@ -16,9 +16,11 @@ internal fun Hooks.isNativeMainBottomFrame(v: View?): Boolean =
     v is ViewGroup && v.javaClass.name == "com.dragon.read.widget.BottomTabFrameLayout"
 
 internal fun Hooks.isNativeVideoFeedBottomMask(v: View?): Boolean {
-    if (gPkg !in setOf(TargetNames.CN_PACKAGE, TargetNames.OVERSEA_PACKAGE) || v == null) return false
+    if (v == null || gPkg != TargetNames.CN_PACKAGE && gPkg != TargetNames.OVERSEA_PACKAGE) return false
     return try {
         val idName = viewEntryName(v)
+        if (isCnLegacy63599()) return v.javaClass == View::class.java && idName == "adv" &&
+            v.parent?.javaClass?.name == "com.dragon.read.component.biz.impl.bookmall.widge.PageEdgeOverTouchLayout"
         (idName == if (gPkg == TargetNames.CN_PACKAGE) "arx" else "bottom_tab_mask") ||
             (isCnPlayerLayout() && idName == "aso" && v.javaClass == View::class.java &&
                 v.parent?.javaClass?.name == "com.dragon.read.component.biz.impl.bookmall.widge.PageEdgeOverTouchLayout")
@@ -54,9 +56,13 @@ internal fun Hooks.restoreNativeBottomWindowColor(act: Activity?) {
 
 private fun Hooks.applyHomeControlInset(layer: View, state: HomeControlInset, inset: Int) {
     val lp = layer.layoutParams as? ViewGroup.MarginLayoutParams ?: return
-    if (lp.bottomMargin != state.base + state.applied) state.base = lp.bottomMargin
-    val wanted = state.base + inset
-    state.applied = inset
+    val previous = state.base + state.applied
+    val retained = !gAppForeground && homeControlInsets[layer] === state &&
+        state.owner.get()?.let { LiquidGlassBar.reclaimsReserve(it) } == true &&
+        LiquidGlassBar.retainingDock(layer.rootView)
+    if (lp.bottomMargin != previous) state.base = lp.bottomMargin
+    val wanted = if (retained) previous else state.base + inset
+    state.applied = wanted - state.base
     if (lp.bottomMargin != wanted) {
         lp.bottomMargin = wanted
         layer.layoutParams = lp
@@ -121,29 +127,65 @@ private fun Hooks.cnPlayingGap(pager: View, tab: View?, native: Int): Int {
 }
 
 internal fun Hooks.syncCnHomeVisibility(v: View) {
-    if (!isCnPlayerLayout() || Looper.myLooper() != Looper.getMainLooper() || homeTabReserves.isEmpty()) return
+    if ((!isCnPlayerLayout() && !isCnLegacy63599() && !isOversea74332()) || Looper.myLooper() != Looper.getMainLooper() || homeTabReserves.isEmpty()) return
     if (isNativeMainBottomFrame(v)) updateHomeTabReserves(v)
     else homeControlInsets[v.parent as? View]?.let { state ->
-        if (viewEntryName(v) == "bottom_relate_series_container" || viewEntryName(v) == "i_s") state.owner.get()?.let { syncHomeTabReserve(it) }
+        val entry = viewEntryName(v)
+        if (entry == "bottom_relate_series_container" || entry == "i_s" ||
+            isOversea74332() && entry == "short_series_seek_bar_view") state.owner.get()?.let { syncHomeTabReserve(it) }
     }
 }
 
 internal fun Hooks.forgetHomeControl(layer: View) {
     val state = homeControlInsets.remove(layer) ?: return
     if (isCnPlayerLayout() && layer is ViewGroup) {
-        layer.removeOnLayoutChangeListener(cnGapLayout)
         applyCnHomeGap(layer, state, 0)
     }
     applyHomeControlInset(layer, state, 0)
+    layer.removeOnLayoutChangeListener(cnGapLayout)
     layer.removeOnAttachStateChangeListener(homeControlDetach)
+}
+
+private fun Hooks.homeControlBottomInset(layer: View, owner: View): Int {
+    val native = if (isCnLegacy63599()) generateSequence(layer.parent as? View) { it.parent as? View }
+        .sumOf { homeTabReserves[it]?.inset ?: 0 }
+    else homeTabReserves[owner]?.inset ?: 0
+    return LiquidGlassBar.controlInset(layer, owner, native)
+}
+
+private fun Hooks.trackHomeControl(layer: View, pager: View, lp: ViewGroup.MarginLayoutParams): HomeControlInset {
+    val state = homeControlInsets.getOrPut(layer) {
+        if (isCnPlayerLayout() || isCnLegacy63599() || isOversea74332()) layer.addOnLayoutChangeListener(cnGapLayout)
+        layer.addOnAttachStateChangeListener(homeControlDetach)
+        HomeControlInset(java.lang.ref.WeakReference(pager), lp.bottomMargin)
+    }
+    if (state.owner.get() !== pager) state.owner = java.lang.ref.WeakReference(pager)
+    return state
+}
+
+private fun Hooks.syncCnDragPanel(panel: ViewGroup, pager: View? = null) {
+    val drag = panel.parent as? FrameLayout ?: return
+    val overlay = drag.parent as? RelativeLayout ?: return
+    if (viewEntryName(overlay) != "i5b" || direct(panel, "htw") == null || direct(panel, "j52") == null) return
+    val holder = overlay.parent as? FrameLayout ?: return
+    if (!holder.javaClass.name.endsWith(".ExpandSeekBarDragFrameLayout")) return
+    val lp = drag.layoutParams as? RelativeLayout.LayoutParams ?: return
+    if (lp.getRule(RelativeLayout.ALIGN_PARENT_BOTTOM) == 0) return
+    val owner = pager ?: generateSequence(holder.parent as? View) { it.parent as? View }.firstOrNull(::isCnHomePager) ?: return
+    val state = trackHomeControl(drag, owner, lp)
+    applyHomeControlInset(drag, state, homeControlBottomInset(drag, owner))
 }
 
 internal fun Hooks.syncHomeControlLayer(layer: View) {
     if (layer !is ViewGroup || layer.id <= 0) return
+    val id = viewEntryName(layer)
     when {
-        isCnPlayerLayout() -> if (viewEntryName(layer) != CnHost.CONTROLS || layer.javaClass.name != "androidx.constraintlayout.widget.ConstraintLayout") return
+        isCnLegacy63599() -> if (id != "f2p" || layer !is RelativeLayout) return
+        isCnPlayerLayout() -> {
+            if (CnHost.supportsFeedViewport(gTargetVersionCode) && id == "th") return syncCnDragPanel(layer)
+            if (id != CnHost.CONTROLS || layer.javaClass.name != "androidx.constraintlayout.widget.ConstraintLayout") return
+        }
         isOversea74332() -> {
-            val id = viewEntryName(layer)
             if (id != "series_controller_content_new" && id != "series_controller_content") return
         }
         else -> return
@@ -153,15 +195,51 @@ internal fun Hooks.syncHomeControlLayer(layer: View) {
     val pager = generateSequence(holder.parent as? View) { it.parent as? View }.firstOrNull(::isAdaptedHomePager) ?: return
     val lp = layer.layoutParams as? FrameLayout.LayoutParams ?: return
     if (lp.height != ViewGroup.LayoutParams.MATCH_PARENT) return
-    val state = homeControlInsets.getOrPut(layer) {
-        if (isCnPlayerLayout()) layer.addOnLayoutChangeListener(cnGapLayout)
-        layer.addOnAttachStateChangeListener(homeControlDetach)
-        HomeControlInset(java.lang.ref.WeakReference(pager), lp.bottomMargin)
+    val state = trackHomeControl(layer, pager, lp)
+    if (isCnLegacy63599()) {
+        syncLegacyHomeGradient(layer)
+        generateSequence(holder.parent as? View) { it.parent as? View }
+            .filter(::isAdaptedHomePager).forEach { syncHomeTabReserve(it) }
+    } else if (isCnPlayerLayout() || isOversea74332()) {
+        syncHomeTabReserve(pager)
+        if (isCnPlayerLayout() && CnHost.supportsFeedViewport(gTargetVersionCode)) {
+            val overlay = direct(holder, "i5b") as? RelativeLayout
+            if (overlay != null) for (i in 0 until overlay.childCount) {
+                val drag = overlay.getChildAt(i) as? FrameLayout ?: continue
+                val panel = direct(drag, "th") as? ViewGroup ?: continue
+                syncCnDragPanel(panel, pager)
+            }
+        }
     }
-    if (state.owner.get() !== pager) state.owner = java.lang.ref.WeakReference(pager)
-    if (isCnPlayerLayout()) syncHomeTabReserve(pager)
-    applyHomeControlInset(layer, state, homeTabReserves[pager]?.inset ?: 0)
+    applyHomeControlInset(layer, state, homeControlBottomInset(layer, pager))
     if (isCnPlayerLayout()) applyCnHomeGap(layer, state, homeTabReserves[pager]?.gap ?: 0)
+}
+
+internal fun Hooks.isLegacyHomePager(view: View?): Boolean {
+    if (!isCnLegacy63599() || view !is FrameLayout || viewEntryName(view) != "gyq" ||
+        view.javaClass != FrameLayout::class.java ||
+        view.parent?.javaClass?.name != "com.dragon.read.component.shortvideo.impl.v2.widget.PullToRefreshDetectLayout") return false
+    val pager = direct(view, "l9") ?: return false
+    return pager.javaClass.name == "androidx.viewpager2.widget.ViewPager2" &&
+        generateSequence(view.parent as? View) { it.parent as? View }.any {
+            it.javaClass.name == "com.dragon.read.component.biz.impl.bookmall.widge.PageEdgeOverTouchLayout"
+        }
+}
+
+internal fun Hooks.isLegacyHomeOuter(view: View?): Boolean {
+    if (!isCnLegacy63599() || view !is FrameLayout || view.javaClass != FrameLayout::class.java) return false
+    fun ownsPager(container: ViewGroup): Boolean = (0 until container.childCount).any {
+        container.getChildAt(it).javaClass.name == "com.dragon.read.widget.viewpager.CustomScrollViewPager"
+    }
+    if (viewEntryName(view) == "gyr") return ownsPager(view)
+    if (view.id == View.NO_ID && direct(view, "a_a")?.javaClass?.name == "com.dragon.read.widget.viewpager.CustomScrollViewPager") {
+        val content = view.parent as? FrameLayout ?: return false
+        return viewEntryName(content) == "cd3"
+    }
+    if (viewEntryName(view) != "a4q") return false
+    val coordinator = direct(view, "ddm") as? ViewGroup ?: return false
+    val content = direct(coordinator, "gyr") as? FrameLayout ?: return false
+    return ownsPager(content)
 }
 
 internal fun Hooks.isCnHomePager(view: View?): Boolean = isCnPlayerLayout() && view is FrameLayout &&
@@ -169,47 +247,78 @@ internal fun Hooks.isCnHomePager(view: View?): Boolean = isCnPlayerLayout() && v
     viewEntryName(view) == CnHost.PAGER && viewEntryName(view.parent as? View) == "jdb" &&
     view.parent?.javaClass?.name == "com.dragon.read.component.shortvideo.impl.view.ContainerTouchListenView"
 
-internal fun Hooks.inCnHomeFeed(view: View?): Boolean = isCnPlayerLayout() &&
-    generateSequence(view) { it.parent as? View }.any(::isCnHomePager)
+internal fun Hooks.inCnHomeFeed(view: View?): Boolean = (isCnPlayerLayout() || isCnLegacy63599()) &&
+    generateSequence(view) { it.parent as? View }.any { isCnHomePager(it) || isLegacyHomePager(it) || isLegacyHomeOuter(it) }
 
-internal fun Hooks.isAdaptedHomePager(view: View?): Boolean = isCnHomePager(view) || isOverseaHomePager(view)
+internal fun Hooks.isAdaptedHomePager(view: View?): Boolean = isCnHomePager(view) || isLegacyHomePager(view) || isLegacyHomeOuter(view) || isOverseaHomePager(view)
 
-private fun Hooks.isOverseaHomePager(view: View?): Boolean = isOversea74332() && view is FrameLayout &&
+internal fun Hooks.isOverseaHomePager(view: View?): Boolean = isOversea74332() && view is FrameLayout &&
     view.javaClass.name == "com.dragon.read.component.shortvideo.impl.v2.SingleViewPager2Container" &&
     viewEntryName(view) == "view_pager_container" && viewEntryName(view.parent as? View) == "touch_listen_view"
 
 private fun Hooks.shouldReleaseHomeTabReserve(tab: View?): Boolean {
-    if (tab == null || !gMasterOn || !gBottomTabsOn || !isInsideCurrentActivityDecor(tab) ||
-        currentShortVideoHolder() == null) return false
+    if (tab == null || !gMasterOn || !gBottomTabsOn || !isInsideCurrentActivityDecor(tab)) return false
+    val legacyFeed = isCnLegacy63599() && bottomTabsHidden() &&
+        (homeFeedPageVisible() || android.os.SystemClock.uptimeMillis() <= gStartupGraceUntil)
+    if (currentShortVideoHolder() == null && !legacyFeed) return false
     val native = gSavedViewStates[tab]?.visibility ?: gPauseForcedStates[tab]?.nativeVisibility ?: tab.visibility
-    return native != View.GONE && (!isCnPlayerLayout() || viewEntryName(tab) == "apm")
+    return native != View.GONE && when {
+        isCnLegacy63599() -> viewEntryName(tab) == "ac6"
+        isCnPlayerLayout() -> viewEntryName(tab) == "apm"
+        else -> true
+    }
 }
 
 internal fun Hooks.syncHomeTabReserve(view: View, hostMargin: Int? = null) {
     val tab = findNativeMainBottomFrame(gCurrentActivity)?.takeIf { it.rootView === view.rootView }
-    if (isCnPlayerLayout() && view.layoutParams is ViewGroup.MarginLayoutParams && !homeTabReserves.containsKey(view)) {
+    if ((isCnPlayerLayout() || isCnLegacy63599()) && view.layoutParams is ViewGroup.MarginLayoutParams && !homeTabReserves.containsKey(view)) {
         view.addOnAttachStateChangeListener(homePagerDetach)
     }
     applyHomeTabReserve(view, shouldReleaseHomeTabReserve(tab), hostMargin, tab)
+}
+
+private fun Hooks.cnControlReserve(tab: View?, native: Int): Int {
+    val height = tab?.height?.takeIf { it > 0 } ?: gOriginalMainBottomHeightPx
+    if (height <= 0 || native < 0) return native
+    return if (native < height / 2) native + height else maxOf(native, height)
 }
 
 internal fun Hooks.applyHomeTabReserve(view: View, release: Boolean, hostMargin: Int?, tab: View? = null) {
     val lp = view.layoutParams as? ViewGroup.MarginLayoutParams ?: return
     val old = homeTabReserves[view]
     val native = hostMargin ?: old?.takeIf { lp.bottomMargin == it.pager }?.native ?: lp.bottomMargin
-    val retained = !gAppForeground && gMasterOn && gBottomTabsOn && old?.pager == 0 &&
-        tab != null && tab.rootView === view.rootView && isInsideCurrentActivityDecor(view)
-    val expanded = release || retained
+    val retained = gMasterOn && gBottomTabsOn && old?.pager == 0 && tab != null &&
+        tab.rootView === view.rootView && isInsideCurrentActivityDecor(view) &&
+        when {
+            isCnLegacy63599() -> LegacySwipeViewport.keepExpanded(view, tab)
+            !gAppForeground -> true
+            isCnPlayerLayout() && CnHost.supportsFeedViewport(gTargetVersionCode) ->
+                gVideoScrolling.keys.any { it.isAttachedToWindow && isDescendantOf(it, view) }
+            else -> false
+        }
+    val hiddenFeed = !release && !retained && gMasterOn && gBottomTabsOn && gAppForeground &&
+        CnHost.supportsFeedViewport(gTargetVersionCode) && isCnHomePager(view) && view.isShown &&
+        tab != null && tab.rootView === view.rootView && viewEntryName(tab) == "apm" &&
+        tab.visibility == View.GONE && gUiHiddenTargets[tab] == View.GONE &&
+        gSavedViewStates[tab]?.visibility == View.VISIBLE && isInsideCurrentActivityDecor(view)
+    val expanded = release || retained || hiddenFeed
     val gap = if (expanded) 0 else cnPlayingGap(view, tab, native)
-    val next = when {
-        expanded && (native >= 0 || isCnPlayerLayout()) -> HomeReserve(native, 0, native, 0)
+    val inset = if (expanded && isCnPlayerLayout() && CnHost.supportsFeedViewport(gTargetVersionCode)) {
+        cnControlReserve(tab, native)
+    } else native
+    val base = when {
+        expanded && (native >= 0 || isCnPlayerLayout()) -> HomeReserve(native, 0, inset, 0)
         gap > 0 -> HomeReserve(native, native, 0, gap)
         else -> null
     }
+    val next = if (LiquidGlassBar.reclaimsReserve(view)) {
+        HomeReserve(base?.native ?: native, 0, base?.inset ?: inset, base?.gap ?: gap)
+    } else base
     homeTabReserves[view] = next
-    if (old != next) for ((layer, state) in homeControlInsets.entries.toList()) {
-        if (state.owner.get() !== view) continue
-        applyHomeControlInset(layer, state, next?.inset ?: 0)
+    for ((layer, state) in homeControlInsets.entries.toList()) {
+        val owner = state.owner.get() ?: continue
+        if (owner !== view && (!isCnLegacy63599() || !isDescendantOf(layer, view))) continue
+        applyHomeControlInset(layer, state, homeControlBottomInset(layer, owner))
         if (isCnPlayerLayout() && layer is ViewGroup) applyCnHomeGap(layer, state, next?.gap ?: 0)
     }
     val wanted = next?.pager ?: native
@@ -217,10 +326,11 @@ internal fun Hooks.applyHomeTabReserve(view: View, release: Boolean, hostMargin:
 }
 
 internal fun Hooks.updateHomeTabReserves(tab: View?) {
-    if ((!isOversea74332() && !isCnPlayerLayout()) || homeTabReserves.isEmpty()) return
+    if ((!isOversea74332() && !isCnPlayerLayout() && !isCnLegacy63599()) || homeTabReserves.isEmpty()) return
+    if (isCnPlayerLayout() && CnHost.supportsFeedViewport(gTargetVersionCode) && tab != null && viewEntryName(tab) != "apm") return
     val release = shouldReleaseHomeTabReserve(tab)
     for (pager in homeTabReserves.keys.toList()) {
-        if (isCnPlayerLayout() && tab != null && pager.rootView !== tab.rootView) continue
+        if ((isCnPlayerLayout() || isCnLegacy63599()) && tab != null && pager.rootView !== tab.rootView) continue
         applyHomeTabReserve(pager, release && pager.rootView === tab?.rootView, null, tab)
     }
 }

@@ -128,7 +128,7 @@ internal class DexScanDialog(private val onClosed: () -> Unit) {
         title?.text = state.title
         detail?.text = when {
             restartError.isNotBlank() -> restartError
-            success -> "已保存命中的适配结果，建议重启红果。未命中的入口不代表功能已生效。\n${state.detail}"
+            success -> "已保存当前宿主的识别结果，重启后使用本次结果。\n${state.detail}"
             state.phase == DexScanPhase.FAILED -> "未保存新的完整适配表，下次启动将重新查询。\n${state.detail}"
             else -> state.detail.ifBlank { "正在查询适配入口，请稍候…" }
         }

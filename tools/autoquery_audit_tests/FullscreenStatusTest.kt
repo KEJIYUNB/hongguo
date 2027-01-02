@@ -9,15 +9,10 @@ fun main() {
     for (master in listOf(false, true)) {
         for (manual in listOf(false, true)) {
             for (windowed in listOf(false, true)) {
-                for (playback in listOf(false, true)) {
-                    for (landscape in listOf(false, true)) {
-                        val expected = !windowed && (playback || master && manual || landscape)
-                        verify(FullscreenStatusPolicy.shouldHide(master, manual, windowed, playback, landscape) == expected,
-                            "international policy changed: $master/$manual/$windowed/$playback/$landscape")
-                        val domesticExpected = !windowed && (master && manual || landscape)
-                        verify(FullscreenStatusPolicy.shouldHide(master, manual, windowed, playback, landscape, true) == domesticExpected,
-                            "domestic policy mismatch: $master/$manual/$windowed/$playback/$landscape")
-                    }
+                for (landscape in listOf(false, true)) {
+                    val expected = !windowed && (master && manual || landscape)
+                    verify(FullscreenStatusPolicy.shouldHide(master, manual, windowed, landscape) == expected,
+                        "status hide policy mismatch: $master/$manual/$windowed/$landscape")
                 }
             }
         }
@@ -29,20 +24,26 @@ fun main() {
     )) {
         verify(FullscreenStatusPolicy.knownPlaybackActivity(name), "known playback activity lost: $name")
         for (manual in listOf(false, true, false, true, false)) {
-            verify(FullscreenStatusPolicy.shouldHide(true, manual, false, true, false, true) == manual,
-                "domestic portrait switch ignored: $name/$manual")
+            verify(FullscreenStatusPolicy.shouldHide(true, manual, false, false) == manual,
+                "portrait switch ignored: $name/$manual")
+            verify(FullscreenStatusPolicy.shouldHide(true, manual, false, true),
+                "landscape no longer fullscreen: $name/$manual")
         }
     }
     for (manual in listOf(false, true)) {
-        verify(FullscreenStatusPolicy.shouldHide(true, manual, false, true, true, true),
-            "domestic landscape no longer fullscreen: $manual")
-        verify(!FullscreenStatusPolicy.shouldHide(true, manual, true, true, true, true),
-            "domestic split screen forced fullscreen: $manual")
-        verify(FullscreenStatusPolicy.shouldHide(true, manual, false, false, false, true) == manual,
-            "domestic home switch ignored: $manual")
+        verify(!FullscreenStatusPolicy.shouldHide(true, manual, true, true),
+            "split screen forced fullscreen: $manual")
+        verify(FullscreenStatusPolicy.shouldHide(true, manual, false, true),
+            "landscape fullscreen stopped hiding: $manual")
+        verify(FullscreenStatusPolicy.shouldHide(true, manual, false, false) == manual,
+            "portrait switch ignored: $manual")
+        verify(!FullscreenStatusPolicy.shouldHide(false, manual, false, false),
+            "master off hides portrait: $manual")
     }
-    verify(!FullscreenStatusPolicy.shouldHide(true, false, false, true, false, true),
-        "domestic portrait remains hidden after leaving landscape")
+    verify(!FullscreenStatusPolicy.shouldHide(true, false, false, false),
+        "manual off hides portrait playback")
+    verify(FullscreenStatusPolicy.shouldHide(true, true, false, false),
+        "manual on no longer hides portrait playback")
     verify(!FullscreenStatusPolicy.knownPlaybackActivity("com.dragon.read.pages.main.MainFragmentActivity"),
         "home incorrectly treated as playback activity")
     for (mask in 0 until 64) {
@@ -56,13 +57,11 @@ fun main() {
         verify(FullscreenStatusPolicy.shouldShowOnPause(master, manual, showOnPause, paused, playback, windowed) == expected,
             "pause status bar policy mismatch: $mask")
     }
-    for (domestic in listOf(false, true)) {
-        for (landscape in listOf(false, true)) {
-            for (paused in listOf(false, true, false, true, false)) {
-                val show = FullscreenStatusPolicy.shouldShowOnPause(true, true, true, paused, true, false)
-                val hide = !show && FullscreenStatusPolicy.shouldHide(true, true, false, true, landscape, domestic)
-                verify(show == paused && hide != paused, "pause/resume priority mismatch: $domestic/$landscape/$paused")
-            }
+    for (landscape in listOf(false, true)) {
+        for (paused in listOf(false, true, false, true, false)) {
+            val show = FullscreenStatusPolicy.shouldShowOnPause(true, true, true, paused, true, false)
+            val hide = !show && FullscreenStatusPolicy.shouldHide(true, true, false, landscape)
+            verify(show == paused && hide != paused, "pause/resume priority mismatch: $landscape/$paused")
         }
     }
     println("ALL $count STATUS BAR POLICY TESTS PASSED")

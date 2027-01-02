@@ -61,7 +61,7 @@ class HomeChannelSourceTest {
             val module = MainHook()
             HomeChannelSource.install(module, javaClass.classLoader)
             val fragment = com.dragon.read.component.biz.impl.seriesmall.SeriesMallFragment(activity)
-            val method = fragment.javaClass.getDeclaredMethod(if (oversea) "Mh" else "Hj", BookMallDefaultTabData::class.java)
+            val method = fragment.javaClass.getDeclaredMethod(if (oversea) "Mh" else "Ij", BookMallDefaultTabData::class.java)
             val source = model()
             var passed: BookMallDefaultTabData? = null
             var calls = 0
@@ -119,7 +119,7 @@ class HomeChannelSourceTest {
         val module = MainHook()
         HomeChannelSource.install(module, javaClass.classLoader)
         val fragment = com.dragon.read.component.biz.impl.seriesmall.SeriesMallFragment(activity)
-        val builder = fragment.javaClass.getDeclaredMethod("Hj", BookMallDefaultTabData::class.java)
+        val builder = fragment.javaClass.getDeclaredMethod("Ij", BookMallDefaultTabData::class.java)
         val helper = com.dragon.read.component.shortvideo.impl.landingcache.VideoFeedLandingCacheHelperV2()
         val setter = helper.javaClass.getDeclaredMethod("n", VideoFeedLandingCacheTabData::class.java)
         var saved: VideoFeedLandingCacheTabData? = null
@@ -164,7 +164,7 @@ class HomeChannelSourceTest {
         val module = MainHook()
         HomeChannelSource.install(module, javaClass.classLoader)
         val fragment = com.dragon.read.component.biz.impl.NewVideoMallFragment(activity)
-        val method = fragment.javaClass.getDeclaredMethod("lj", BookMallDefaultTabData::class.java)
+        val method = fragment.javaClass.getDeclaredMethod("mj", BookMallDefaultTabData::class.java)
         val source = model()
         var passed: Any? = null
         call(module, method, fragment, listOf(source)) { args -> passed = args[0]; null }
@@ -182,7 +182,7 @@ class HomeChannelSourceTest {
         val module = MainHook()
         HomeChannelSource.install(module, javaClass.classLoader)
         val fragment = com.dragon.read.component.biz.impl.seriesmall.SeriesMallFragment(host)
-        val method = fragment.javaClass.getDeclaredMethod("Hj", BookMallDefaultTabData::class.java)
+        val method = fragment.javaClass.getDeclaredMethod("Ij", BookMallDefaultTabData::class.java)
         call(module, method, fragment, listOf(model())) { null }
         StartupDestinationStore.choose(prefs, StartupDestinationMode.CHANNEL, "title:漫剧", "漫剧")
         assertTrue(Hooks.gHiddenHomeChannels.isEmpty())
@@ -208,7 +208,7 @@ class HomeChannelSourceTest {
         val module = MainHook()
         HomeChannelSource.install(module, javaClass.classLoader)
         val fragment = com.dragon.read.component.biz.impl.seriesmall.SeriesMallFragment(activity)
-        val method = fragment.javaClass.getDeclaredMethod("Hj", BookMallDefaultTabData::class.java)
+        val method = fragment.javaClass.getDeclaredMethod("Ij", BookMallDefaultTabData::class.java)
         call(module, method, fragment, listOf(model())) { null }
         Hooks.gHiddenHomeChannels = emptySet()
         HomeChannelSource.editing = true

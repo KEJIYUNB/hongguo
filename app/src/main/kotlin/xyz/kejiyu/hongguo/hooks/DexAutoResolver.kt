@@ -39,6 +39,13 @@ internal object DexAutoResolver {
                 progress.finishFromCache("已命中已保存的适配表")
                 return fromCache
             }
+            val partialProblems = DexTargetStore.partialProblems(context, pkg, versionCode)
+            if (AdaptiveUiContracts.mayReusePartial(partialProblems, problems)) {
+                val coverage = cached.coverageReport(pkg, versionCode)
+                LogUtil.warn("DEX自动适配：命中已保存的部分适配表 | pkg=$pkg | version=$detected($versionCode) | 结构问题=$partialProblems | 未命中=${coverage.unresolved.sorted()}")
+                progress.finishFromCache("已使用上次保存的部分适配结果")
+                return fromCache
+            }
             LogUtil.warn("DEX自动适配：缓存结构失效，清除旧查询缓存后重新查询 | problems=$problems")
             if (Application.getProcessName() == pkg) DexTargetStore.clear(context, pkg)
             else return base
@@ -97,8 +104,17 @@ internal object DexAutoResolver {
             else LogUtil.info("DEX自动适配：全屏观看按钮 | class=${resolved.fullscreenWatchClass} | 未命中时只关闭独立隐藏功能")
             LogUtil.info("DEX自动适配：完整性 | 结构问题=$problems | 未命中=$missing | 分数不是功能通过率")
             if (problems.isNotEmpty()) {
-                LogUtil.warn("DEX自动适配：关键入口未通过结构校验，不保存适配表 | problems=$problems")
-                progress.fail("关键入口未通过结构校验，下次启动重查：${problems.joinToString()}")
+                LogUtil.warn("DEX自动适配：关键入口未通过结构校验，改存部分适配表 | problems=$problems")
+                val savedPartial = runCatching { DexTargetStore.save(context, pkg, versionCode, result.override, problems) }
+                    .onSuccess { LogUtil.info("DEX自动适配：部分适配表已保存 | pkg=$pkg | version=$versionCode | problems=$problems") }
+                    .onFailure { LogUtil.error("DEX自动适配：部分适配表保存失败", it) }
+                if (savedPartial.isFailure) {
+                    val error = savedPartial.exceptionOrNull()
+                    progress.fail("部分适配表保存失败，下次启动重查：${error?.javaClass?.simpleName}: ${error?.message}")
+                    return resolved
+                }
+                progress.finish()
+                runCatching { progress.succeed("部分已识别入口仍未通过校验，相关功能尚待适配。\n" + result.override.hostSummary(pkg, versionCode), true) }
                 return resolved
             }
             val saved = runCatching { DexTargetStore.save(context, pkg, versionCode, result.override) }
@@ -113,7 +129,7 @@ internal object DexAutoResolver {
             }
             progress.finish()
             runCatching {
-                progress.succeed(coverage.summary(), missing.isNotEmpty())
+                progress.succeed(result.override.hostSummary(pkg, versionCode), missing.isNotEmpty())
             }
             resolved
         } catch (e: Throwable) {
@@ -123,8 +139,8 @@ internal object DexAutoResolver {
     }
 
     private fun commentPromotionRequired(o: TargetOverride): List<String> = buildList {
-        if (o.commentPromotionStateClass.isNullOrBlank()) add("commentPromotionStateClass")
-        if (o.commentPromotionTextFields?.size != 3) add("commentPromotionTextFields")
+        if (!o.commentPromotionStateClass.isNullOrBlank() && o.commentPromotionTextFields?.size != 3)
+            add("commentPromotionTextFields")
     }
 
     private fun safeScore(names: TargetNames.Names, loader: ClassLoader): Int =

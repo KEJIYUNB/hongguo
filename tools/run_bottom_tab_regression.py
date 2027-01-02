@@ -44,12 +44,12 @@ internal object TargetNames {const val OVERSEA_PACKAGE="com.phoenix.read.oversea
     bridge = bridge.replace('    fun isNativeVideoFeedBottomMask(view:View?)=false',
         '    fun isNativeVideoFeedBottomMask(view:View?)=view?.nativeBottomMask==true')
     bridge = bridge.replace('    fun opacityControlForView(view:View):OpacityControl?=',
-        '    fun opacityControlForView(view:View):OpacityControl?=if(isMainBottomNavContainer(view)||isNativeVideoFeedBottomMask(view)) null else ')
+        '    fun opacityControlForView(view:View):OpacityControl?=if(gUiProgressTargets.containsKey(view)) OpacityControl.PROGRESS else if(isMainBottomNavContainer(view)||isNativeVideoFeedBottomMask(view)) null else ')
     bridge = bridge.replace('    fun setModuleVisibility(view:View,visibility:Int) { internalViewMutation { view.visibility=visibility } }', '')
     bridge = bridge.replace('    fun cachedUiVisibility(view:View):Int? {',
         '    fun cachedUiVisibility(view:View):Int? {\n        if(isMainBottomNavContainer(view)||isNativeVideoFeedBottomMask(view)) return if(bottomTabsHidden()) View.GONE else null')
     bridge = bridge.replace('    fun opacityHideEnabled(control:OpacityControl)=gHomeTabsOn',
-        '    fun opacityHideEnabled(control:OpacityControl)=if(control==OpacityControl.BASIC) gControlOn else gHomeTabsOn')
+        '    fun opacityHideEnabled(control:OpacityControl)=if(control==OpacityControl.PROGRESS) gProgressOff else if(control==OpacityControl.BASIC) gControlOn else gHomeTabsOn')
     bridge = bridge.replace('    fun opacityEnabled(control:OpacityControl)=gMasterOn&&gHomeTabsOn&&transparent&&!(gRestoreControlsOnPause&&gVideoPaused)',
         '    fun opacityEnabled(control:OpacityControl)=gMasterOn&&opacityHideEnabled(control)&&transparent&&!(gRestoreControlsOnPause&&gVideoPaused)')
     bridge = bridge.replace('    val homeHeaders=HashSet<View>()', """    val homeHeaders=HashSet<View>()
@@ -75,9 +75,13 @@ internal object TargetNames {const val OVERSEA_PACKAGE="com.phoenix.read.oversea
     val gUiResourcesReady=true
     val gUiVideoRoots=java.util.WeakHashMap<View,Boolean>()
     val gHomeMenuOn=false;val gHomeSearchOn=false;val gDanmakuOn=false;val gFullscreenWatchHideOn=false
-    val gProgressOff=false;val gRefreshOff=false
+    var gProgressOff=false;val gRefreshOff=false
     object VideoBackgroundStore {val enabled=false}
     object VideoBackground {fun refresh(view:View){}}
+    val View.rootView:View get()=generateSequence(this){it.parent}.last()
+    object PlayerLayoutEditor {fun attach(view:View){};fun hasSaved()=false}
+    object LiquidGlassBar {const val enabled=false;fun sync(view:View){};fun blockOverseaReshow(view:View)=false}
+    object LiquidGlassButtons {const val enabled=false;fun scan(view:View){}}
     fun uiFeaturesEnabled()=gMasterOn&&(gControlOn||gPlayerOn||gBottomTabsOn)
     fun resolveUiResources(root:View){}
     fun enqueueUiRoot(root:View){}
@@ -88,20 +92,21 @@ internal object TargetNames {const val OVERSEA_PACKAGE="com.phoenix.read.oversea
     fun scanTreeRefreshAccessory(root:View){}
     fun scanRightControlRoots(root:View){}
     fun reapplyOpacityTargets(){}
-    var gTargetVersionCode=75117L
+    var gTargetVersionCode=75232L
     var gPlayerOn=false
     var inHome=false
     object gNames {val shortMaskField="mask"}
     var maskHolder:View?=kotlin.run { null }
     fun shortVideoHolderSnapshot()=listOfNotNull(maskHolder?.let{it to 1})
     fun findFieldValue(holder:Any,field:String)=holder as? View
+    fun shortVideoHolderRoot(holder:Any)=holder as? View
     fun direct(root:ViewGroup,name:String)=root.children.firstOrNull{it.entry==name}
     fun inCnHomeFeed(view:View)=inHome
     fun inOverseaHomeFeed(view:View)=inHome
     fun viewEntryName(view:View)=view.entry.ifBlank{"native-bottom"}
     fun isNativeMainBottomFrame(view:View?)=view?.javaClass?.name=="com.dragon.read.widget.BottomTabFrameLayout"
     fun findNativeMainBottomFrame(activity:Activity?):View?=activity?.frame
-    fun isCnHomeHeightRequest()=false
+    fun isCnPlayerLayout()=gPkg==TargetNames.CN_PACKAGE && !isCnLegacy63599()
     fun isModulePanelView(view:View)=false
     fun isAdaptedHomePager(view:View)=false
     fun syncHomeTabReserve(view:View) {}
@@ -137,6 +142,13 @@ __PRODUCTION_NATIVE_HEIGHT__
 import io.github.libxposed.api.Registry
 class NsCommonDependImpl {
     fun getMainBottomHeight():Int=Registry.call(this,"getMainBottomHeight",emptyArray(),original={148}) as Int
+}
+"""
+    files['FeedHeight.kt'] = """package com.dragon.read.component.biz.impl.bookmall
+class zc(private val height:com.dragon.read.component.NsCommonDependImpl) {
+    fun pb()=height.getMainBottomHeight()
+    fun wb()=height.getMainBottomHeight()
+    fun Bb()=height.getMainBottomHeight()
 }
 """
     files['MainLifecycle.kt'] = """package com.dragon.read.pages.main
@@ -451,7 +463,7 @@ fun main() {
     Hooks.gBottomTabsOn=false
     Hooks.collapseNativeVideoFeedBottomMask(mask)
     verify(mask.visibility==View.VISIBLE,"whole-bar off restores only module-owned mask")
-    for ((pkg,version,entry) in listOf(Triple(TargetNames.CN_PACKAGE,75117L,"i_q"),Triple(TargetNames.OVERSEA_PACKAGE,74332L,"short_series_player_mask"))) {
+    for ((pkg,version,entry) in listOf(Triple(TargetNames.CN_PACKAGE,75164L,"i_q"),Triple(TargetNames.CN_PACKAGE,75232L,"i_q"),Triple(TargetNames.OVERSEA_PACKAGE,74332L,"short_series_player_mask"))) {
         Hooks.gPkg=pkg;Hooks.gTargetVersionCode=version
         val layer=android.widget.FrameLayout()
         val gradient=android.view.ViewGroup().apply {this.entry=entry;background=android.graphics.drawable.GradientDrawable()}
@@ -531,7 +543,7 @@ fun main() {
         verify(gradient.visibility==View.VISIBLE,"never hide a layer with content")
         Hooks.maskHolder=null
     }
-    Hooks.gPkg=TargetNames.CN_PACKAGE;Hooks.gTargetVersionCode=75117L
+    Hooks.gPkg=TargetNames.CN_PACKAGE;Hooks.gTargetVersionCode=75232L
     Hooks.blindView(shell)
     verify(shell.visibility==View.VISIBLE,"generic blind cannot take over independent bottom frame")
     for(master in listOf(false,true)) for(whole in listOf(false,true))
@@ -543,6 +555,32 @@ fun main() {
             verify((shell.visibility==View.GONE)==expected,"whole bar only follows its own switches $master/$whole/$pause/$restore")
             verify(height.getMainBottomHeight()==if(expected)0 else 148,"native height matches independent whole-bar switch")
         }
+    Hooks.gVideoPaused=false
+    val feedHeight=com.dragon.read.component.biz.impl.bookmall.zc(height)
+    Hooks.gTargetVersionCode=75164L
+    verify(feedHeight.pb()==148,"75164 feed must read the real tab height before adding the gap")
+    verify(height.getMainBottomHeight()==0,"75164 non-feed callers retain whole-bar collapse")
+    Hooks.gTargetVersionCode=75232L
+    verify(feedHeight.wb()==148,"75232 feed must read the real tab height before adding the gap")
+    verify(feedHeight.pb()==148,"previous 75232 compatibility entry stays available")
+    verify(feedHeight.Bb()==148,"old feed path still receives the host height")
+    verify(height.getMainBottomHeight()==0,"non-feed callers retain whole-bar collapse")
+    val thin=View()
+    Hooks.gUiProgressTargets[thin]=true
+    Hooks.rememberViewState(thin)
+    Hooks.transparent=true
+    Hooks.gProgressOff=true
+    thin.visibility=View.GONE
+    verify(thin.visibility==View.GONE,"host drag immediately hides the thin bar")
+    verify(Hooks.preserveHostVisibility(OpacityControl.PROGRESS,thin),"opacity must not force the thin bar visible during drag")
+    Hooks.applyOpacity(thin,OpacityControl.PROGRESS)
+    verify(thin.visibility==View.GONE,"refresh must not resurrect a dragging page's thin bar")
+    thin.visibility=View.VISIBLE
+    verify(thin.visibility==View.VISIBLE,"drag end restores the native thin track")
+    Hooks.gUiProgressTargets.clear()
+    Hooks.gProgressOff=false
+    Hooks.gSavedViewStates.remove(thin)
+    Hooks.transparent=false
     Hooks.gMasterOn=true;Hooks.gBottomTabsOn=false;Hooks.gVideoPaused=false;Hooks.gRestoreControlsOnPause=true
     Hooks.enforceNativeMainBottomHidden(activity)
     shell.visibility=View.INVISIBLE
@@ -737,7 +775,7 @@ fun main() {
         verify(active.all {it.root.visibility==View.VISIBLE}&&retained.listeners.isEmpty()&&retained.attachListeners.isEmpty(),"$pkg window exit releases rebuilt entries and listeners")
         verify(Handler.tasks.isEmpty(),"$pkg rebuild does not start polling")
     }
-    Hooks.gPkg=TargetNames.CN_PACKAGE;Hooks.gTargetVersionCode=75117L
+    Hooks.gPkg=TargetNames.CN_PACKAGE;Hooks.gTargetVersionCode=75232L
     Hooks.gMasterOn=true;Hooks.gBottomTabsIndividual=true
     Hooks.gHiddenBottomTabs=setOf("type:LuckyBenefit");Hooks.gBottomTabsOn=false
     Hooks.gRestoreControlsOnPause=true;Hooks.gVideoPaused=false
@@ -747,41 +785,41 @@ fun main() {
     val composeProfile=ComposeTab(Type.MyProfile,"我的")
     val composeTabs=listOf(composeHome,composeWelfare,composeProfile)
     composeBar.replace(composeTabs);composeBar.onMeasure(500,50);Handler.drain()
-    verify(BottomTabControls.choices().map {it.title}==listOf("首页","福利","我的"),"75117 KMP native readback discovers titles with null TextView")
-    verify(composeWelfare.root.visibility==View.GONE&&composeHome.root.visibility==View.VISIBLE,"75117 KMP blocks wrapper without blocking home")
-    verify(composeBar.childCount==3&&composeBar.buttons.size==3,"75117 KMP keeps native buttons and pages")
+    verify(BottomTabControls.choices().map {it.title}==listOf("首页","福利","我的"),"75164 KMP native readback discovers titles with null TextView")
+    verify(composeWelfare.root.visibility==View.GONE&&composeHome.root.visibility==View.VISIBLE,"75164 KMP blocks wrapper without blocking home")
+    verify(composeBar.childCount==3&&composeBar.buttons.size==3,"75164 KMP keeps native buttons and pages")
     composeWelfare.root.visibility=View.VISIBLE
-    verify(composeWelfare.root.visibility==View.GONE,"75117 KMP native visibility cannot reveal blocked entry")
+    verify(composeWelfare.root.visibility==View.GONE,"75164 KMP native visibility cannot reveal blocked entry")
     Hooks.gVideoPaused=true;BottomTabControls.refresh()
-    verify(composeWelfare.root.visibility==View.GONE&&composeProfile.root.visibility==View.VISIBLE,"75117 KMP pause preserves individual blocks")
+    verify(composeWelfare.root.visibility==View.GONE&&composeProfile.root.visibility==View.VISIBLE,"75164 KMP pause preserves individual blocks")
     composeWelfare.setText("领福利");composeBar.onMeasure(500,50)
-    verify(BottomTabControls.choices().single {it.key=="type:LuckyBenefit"}.title=="领福利","75117 KMP rename preserves enum identity")
-    verify(BottomTabControls.choices().none {it.title=="签到"},"75117 KMP badge is not main title")
+    verify(BottomTabControls.choices().single {it.key=="type:LuckyBenefit"}.title=="领福利","75164 KMP rename preserves enum identity")
+    verify(BottomTabControls.choices().none {it.title=="签到"},"75164 KMP badge is not main title")
     composeBar.rebuild(listOf(composeProfile,composeWelfare,composeHome));composeBar.onMeasure(500,50);Handler.drain()
-    verify(BottomTabControls.choices().map {it.title}==listOf("我的","领福利","首页")&&composeWelfare.root.visibility==View.GONE,"75117 KMP retained historical objects and reordered children")
+    verify(BottomTabControls.choices().map {it.title}==listOf("我的","领福利","首页")&&composeWelfare.root.visibility==View.GONE,"75164 KMP retained historical objects and reordered children")
     composeWelfare.setText("");composeBar.onMeasure(500,50)
-    verify(BottomTabControls.choices().any {it.title=="领福利"}&&composeWelfare.root.visibility==View.GONE,"75117 KMP unbound title retains last confirmed menu and block")
+    verify(BottomTabControls.choices().any {it.title=="领福利"}&&composeWelfare.root.visibility==View.GONE,"75164 KMP unbound title retains last confirmed menu and block")
     composeWelfare.setText("福利");composeBar.onMeasure(500,50)
     Hooks.gBottomTabsIndividual=false;BottomTabControls.refresh()
-    verify(composeWelfare.root.visibility==View.VISIBLE,"75117 KMP disabling individual mode restores native wrapper")
+    verify(composeWelfare.root.visibility==View.VISIBLE,"75164 KMP disabling individual mode restores native wrapper")
     Hooks.gBottomTabsIndividual=true;BottomTabControls.refresh()
     composeProfile.root.visibility=View.INVISIBLE;composeProfile.root.alpha=0.35f
     Hooks.gMasterOn=false;BottomTabControls.refresh()
-    verify(composeWelfare.root.visibility==View.VISIBLE&&composeProfile.root.visibility==View.INVISIBLE&&composeProfile.root.alpha==0.35f,"75117 KMP master off preserves native hidden values")
+    verify(composeWelfare.root.visibility==View.VISIBLE&&composeProfile.root.visibility==View.INVISIBLE&&composeProfile.root.alpha==0.35f,"75164 KMP master off preserves native hidden values")
     Hooks.gMasterOn=true;Hooks.gHiddenBottomTabs=emptySet();BottomTabControls.refresh()
-    verify(composeWelfare.root.visibility==View.VISIBLE,"75117 KMP unchecking restores entry")
+    verify(composeWelfare.root.visibility==View.VISIBLE,"75164 KMP unchecking restores entry")
     val composeFrame=BottomTabFrameLayout().apply {add(composeBar)}
     val composeActivity=com.dragon.read.pages.main.MainFragmentActivity(composeFrame)
     Hooks.gCurrentActivity=composeActivity;Hooks.visibleVideo=true;Hooks.inHome=true
     Hooks.gBottomTabsOn=true;Hooks.gVideoPaused=false
     Hooks.scanTreeBottomTabs(composeFrame)
-    verify(composeFrame.visibility==View.GONE,"75117 KMP whole bar switch hides frame")
+    verify(composeFrame.visibility==View.GONE,"75164 KMP whole bar switch hides frame")
     Hooks.gVideoPaused=true;Hooks.scanTreeBottomTabs(composeFrame)
-    verify(composeFrame.visibility==View.VISIBLE,"75117 KMP pause restores whole bar")
+    verify(composeFrame.visibility==View.VISIBLE,"75164 KMP pause restores whole bar")
     Hooks.gVideoPaused=false;Hooks.gBottomTabsOn=false
     composeBar.inCurrentWindow=false;BottomTabControls.refresh();Handler.drain()
-    verify(composeTabs.all {!BottomTabControls.contains(it.root)},"75117 KMP old window releases ownership")
-    for ((pkg,version,enabled) in listOf(Triple(TargetNames.OVERSEA_PACKAGE,75117L,true),Triple(TargetNames.CN_PACKAGE,75118L,true),Triple(TargetNames.CN_PACKAGE,75117L,false))) {
+    verify(composeTabs.all {!BottomTabControls.contains(it.root)},"75164 KMP old window releases ownership")
+    for ((pkg,version,enabled) in listOf(Triple(TargetNames.OVERSEA_PACKAGE,75232L,true),Triple(TargetNames.CN_PACKAGE,75118L,true),Triple(TargetNames.CN_PACKAGE,75232L,false))) {
         Hooks.gPkg=pkg;Hooks.gTargetVersionCode=version
         val rejected=BottomTabBarLayout().apply {compose=enabled}
         val tab=ComposeTab(Type.Future,"不应读取")
@@ -789,18 +827,66 @@ fun main() {
         verify(!BottomTabControls.contains(tab.root)&&BottomTabControls.choices().none {it.title=="不应读取"},"KMP readback rejects unverified package/version/mode $pkg/$version/$enabled")
         rejected.inCurrentWindow=false;BottomTabControls.refresh();Handler.drain()
     }
-    verify(Handler.tasks.isEmpty(),"75117 KMP does not start polling")
+    verify(Handler.tasks.isEmpty(),"75164 KMP does not start polling")
+    Hooks.gPkg=TargetNames.CN_PACKAGE
+    Hooks.gTargetVersionCode=63599L
+    Hooks.gMasterOn=true
+    Hooks.gBottomTabsOn=true
+    Hooks.gRestoreControlsOnPause=true
+    Hooks.visibleVideo=true
+    Hooks.gCurrentActivity=activity
+    Hooks.gSavedViewStates.clear()
+    Hooks.gPauseForcedStates.clear()
+    val legacyMask=View().apply {nativeBottomMask=true;inCurrentWindow=true}
+    for(paused in listOf(false,true,false,true)) {
+        Hooks.gVideoPaused=paused
+        Hooks.scanTreeBottomTabs(legacyMask)
+        val expected=if(paused) View.VISIBLE else View.GONE
+        verify(legacyMask.visibility==expected,"63599 real bottom mask follows whole-bar hide and pause restore paused=$paused")
+        Hooks.forceOnePauseRestoreView(legacyMask)
+        verify(legacyMask.visibility==expected,"63599 pause restoration keeps bottom mask visible while paused paused=$paused")
+    }
+    Hooks.gRestoreControlsOnPause=false
+    Hooks.gVideoPaused=true
+    Hooks.scanTreeBottomTabs(legacyMask)
+    verify(legacyMask.visibility==View.GONE,"63599 pause keeps bottom mask hidden when restore-on-pause is off")
+    Hooks.gRestoreControlsOnPause=true
+    Hooks.gVideoPaused=false
+    Hooks.scanTreeBottomTabs(legacyMask)
+    verify(legacyMask.visibility==View.GONE,"63599 resume hides bottom mask again")
+    Hooks.gBottomTabsOn=false
+    Hooks.scanTreeBottomTabs(legacyMask)
+    verify(legacyMask.visibility==View.VISIBLE,"63599 turning whole-bar hide off restores native mask")
+    Hooks.gBottomTabsOn=true
+    Hooks.gMasterOn=false
+    Hooks.scanTreeBottomTabs(legacyMask)
+    verify(legacyMask.visibility==View.VISIBLE,"63599 master off leaves native mask visible")
+    Hooks.gMasterOn=true
+    Hooks.visibleVideo=false
+    Hooks.inHome=false
+    Hooks.gStartupGraceUntil=0L
+    Hooks.gVideoPaused=false
+    Hooks.gCurrentActivity=com.dragon.read.pages.main.MainFragmentActivity(shell)
+    Hooks.scanTreeBottomTabs(legacyMask)
+    verify(legacyMask.visibility==View.VISIBLE,"63599 non-video history page does not keep video bottom mask hidden")
+    Hooks.gTargetVersionCode=75232L
     println("ALL $count PRODUCTION BOTTOM TAB DISCOVERY/VIEW/SETTER/PAUSE/IDENTITY/LIFECYCLE TESTS PASSED")
 }
 '''
     source = root / 'app/src/main/kotlin/xyz/kejiyu/hongguo/hooks'
     hooks = read_hooks(source)
-    names = ['rememberViewState', 'recordConditionalNativeVisibility', 'recordConditionalNativeAlpha',
+    files['TextView.kt'] += '\nclass ImageView:android.view.View()\n'
+    files['Hooks.kt'] = files['Hooks.kt'].replace('    fun isNativeConditionalView(view:View)=false', '''    val gUiProgressTargets=HashMap<View,Boolean>()
+    enum class RightControlKind { AUTHOR, RELATED }
+    val gKnownRightControlViews=HashMap<View,RightControlKind>()''').replace('import android.view.ViewGroup', 'import android.view.ViewGroup\nimport android.widget.ImageView')
+    files['Hooks.kt'] = files['Hooks.kt'].replace('    var gTargetVersionCode=75232L', '    fun isCnLegacy63599()=gPkg==TargetNames.CN_PACKAGE&&gTargetVersionCode==63599L\n    var gTargetVersionCode=75232L')
+    names = ['isCnHomeHeightRequest', 'rememberViewState', 'recordConditionalNativeVisibility', 'recordConditionalNativeAlpha',
              'applyOpacity', 'clearOpacity', 'applyOptionalHide', 'restoreView', 'forceOnePauseRestoreView',
              'initializeHomeChannelSelection', 'syncHomeChannelRoot', 'collapseNativeMainBottomFrame',
              'collapseNativeVideoFeedBottomMask', 'enforceNativeMainBottomHidden', 'scanTreeBottomTabs',
              'setModuleVisibility', 'blindView', 'scanTreeQuick', 'bottomTabsHidden', 'restorePauseForcedViews', 'isDescendantOf', 'isVideoEventView', 'applyUiSubtree']
     production = '\n'.join(base.method(hooks, name) for name in names)
+    production += hooks[hooks.index('    internal fun isNativeConditionalView('):hooks.index('    internal fun recordConditionalNativeVisibility(')]
     production += next(line for line in hooks.splitlines() if 'internal fun pauseRestoreActive()' in line) + '\n'
     production += hooks[hooks.index('    internal fun syncShortVideoMask('):hooks.index('    internal fun registerCnHomeFragment(')]
     start = hooks.index('    internal inline fun <T> internalViewMutation(')

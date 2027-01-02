@@ -18,7 +18,7 @@ internal fun Hooks.shortSeriesFragmentSnapshot(): List<Any> = synchronized(gShor
 internal fun Hooks.activityFromFragment(fragment: Any?): Activity? {
     if (fragment == null) return null
     return try {
-        fragment.javaClass.getMethod("getActivity").invoke(fragment) as? Activity
+        playbackValue(fragment, "getActivity") as? Activity
     } catch (_: Throwable) { null }
 }
 
@@ -72,7 +72,7 @@ internal fun Hooks.currentShortVideoHolder(): Pair<Any, Int>? {
 internal fun Hooks.liveHolderPaused(holder: Any): Boolean? {
     val player = holderPlayers[holder]?.get()
     if (player != null) {
-        val engine = playbackValue(player, "getTTVideoEngine")
+        val engine = PlaybackReflectionCache.engine(player)
         val state = engine?.let { playbackValue(it, "getPlaybackState") as? Int }
         if (state == 1) return false
         if (state == 2) return true
@@ -124,6 +124,7 @@ internal fun Hooks.onPlaybackSignal(source: Any?, paused: Boolean, reason: Strin
     if (owners.isNotEmpty() && !ownsPlayer) return
     val hasFallback = ownsVisiblePage || ownsPlayer || current == null && root?.isShown == true
     refreshVideoPauseState(reason, paused.takeIf { hasFallback }, current?.first)
+    AutoClose.onVideoPlayback(paused)
 }
 
 internal fun Hooks.shouldForceShortVideoCleanMask(): Boolean {

@@ -40,6 +40,7 @@ internal fun Hooks.isRightContainer(v: View?): Boolean {
     if (synchronized(gKnownRightRoots) { gKnownRightRoots.containsKey(v) }) return true
     val className = try { v.javaClass.name } catch (_: Throwable) { "" }
     if (className == "com.dragon.read.component.shortvideo.impl.rightview.LimitHeightByChildrenConstraintLayout") return true
+    if (className == "com.dragon.read.component.shortvideo.impl.rightview.c") return true
     return try { v.id > 0 && gRightContainerIdSet.contains(v.id) } catch (_: Throwable) { false }
 }
 
@@ -113,6 +114,10 @@ internal fun Hooks.rightKindByClassName(clazz: Class<*>): RightControlKind? {
         name.contains("seriesfollowview") -> RightControlKind.FAVORITE
         clazz.name == "com.dragon.read.component.shortvideo.impl.rightview.b" -> RightControlKind.COMMENT
         clazz.name == "com.dragon.read.component.shortvideo.impl.rightview.c" -> RightControlKind.SHARE
+        clazz.name == "com.dragon.read.component.shortvideo.impl.rightview.SeriesDiggView" -> RightControlKind.LIKE
+        clazz.name == "com.dragon.read.component.shortvideo.impl.rightview.SeriesCommentView" -> RightControlKind.COMMENT
+        clazz.name == "com.dragon.read.component.shortvideo.impl.rightview.SeriesShareView" -> RightControlKind.SHARE
+        clazz.name == "com.dragon.read.component.shortvideo.impl.rightview.SeriesFollowButton" -> RightControlKind.FAVORITE
         else -> null
     }
     rightKindClassCache[clazz] = kind
@@ -217,7 +222,9 @@ internal fun Hooks.discoverRightControlViews(root: View) {
                 field.isAccessible = true
                 val view = field.get(root) as? View ?: continue
                 if (!isDescendantOf(view, root)) continue
-                val kind = rightKindForView(view, field.type.name + " " + field.name) ?: continue
+                val legacyAuthor = root.javaClass.name == "com.dragon.read.component.shortvideo.impl.rightview.c" &&
+                    view.javaClass.name == "com.facebook.drawee.view.SimpleDraweeView"
+                val kind = if (legacyAuthor) RightControlKind.AUTHOR else rightKindForView(view, field.type.name + " " + field.name) ?: continue
                 registerRightControlView(view, root, kind)
             } catch (_: Throwable) {}
         }
@@ -277,7 +284,9 @@ internal fun Hooks.applyRightControlRoot(root: View?) {
 
 internal fun Hooks.scanRightControlRoots(view: View?) {
     if (view == null) return
-    if (view is ViewGroup && anyRightControlEnabled() && !isRightContainer(view)) {
+    if (view !is ViewGroup) return
+    val container = isRightContainer(view)
+    if (!container && anyRightControlEnabled()) {
         val kind = rightKindByClassName(view.javaClass)
         if ((kind == RightControlKind.LIKE || kind == RightControlKind.FAVORITE) &&
             isVideoEventView(view) && isIndependentRightControl(view, kind)) {
@@ -288,13 +297,11 @@ internal fun Hooks.scanRightControlRoots(view: View?) {
             }
         }
     }
-    if (isRightContainer(view)) {
+    if (container) {
         applyRightControlRoot(view)
         return
     }
-    if (view is ViewGroup) {
-        for (i in 0 until view.childCount) scanRightControlRoots(view.getChildAt(i))
-    }
+    for (i in 0 until view.childCount) scanRightControlRoots(view.getChildAt(i))
 }
 
 internal fun Hooks.refreshRightControlVisibility() {

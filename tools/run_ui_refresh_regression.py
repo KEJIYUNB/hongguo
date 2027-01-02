@@ -288,11 +288,13 @@ import android.view.View
 import android.os.Looper
 import xyz.kejiyu.hongguo.LogUtil
 internal object PreplayOverlayRecovery {fun schedule(){}}
+internal object LegacySwipeViewport {fun update(view:View,state:Int) {}}
 internal object ProgressPin {
  var active:View? = null
  var pins=0
  fun start(view:View){pins++;active=view}
  fun stop(view:View){if(active===view)active=null}
+ fun idle(view:View){if(active===view)active=null}
 }
 internal object Hooks {
  var starts=0;var idleRuns=0;var gVideoPaused=false;var gVideoTransitionUntil=0L
@@ -339,6 +341,15 @@ internal object Hooks {
  fun reset(activity:Activity){starts=0;idleRuns=0;clear();gCurrentActivity=activity;gUiActive=true;fullRuns=0;activity.window.decorView.tasks.clear()}
  fun enqueue(view:View):Boolean {val accepted=gUiPendingRoots.offer(view);if(!accepted)gUiFullRefresh=true;scheduleUiFrame();return accepted}
 ''' + events + drain + schedule + '\n}\n'
+    assert 'LegacySwipeViewport.update(view, state)' in helper.method(hooks, 'onVideoScroll')
+    assert 'LegacySwipeViewport.stop()' in helper.method(hooks, 'stopPeriodicScan')
+    assert 'LegacySwipeViewport.stop()' in helper.method(hooks, 'applyToCurrent')
+    assert 'LegacySwipeViewport.update(' not in helper.method(hooks, 'applyHomeTabReserve')
+    assert 'LegacySwipeViewport.keepExpanded(' in helper.method(hooks, 'applyHomeTabReserve')
+    source_text = (source / 'install/ContentHooks.kt').read_text()
+    section = source_text[source_text.index('.setId("uiVideoScrollState")'):source_text.index('.setId("uiVideoHolderAttached")')]
+    assert section.index('onVideoScroll(view, state)') < section.index('chain.proceed()')
+    print('PASS swipe viewport drag/settle/idle, stop, toggle, native-margin refresh and before-native-scroll wiring')
     cache = args.gradle_cache / 'caches/modules-2/files-2.1'
 
     def jar(group, artifact, version):

@@ -172,8 +172,11 @@ internal object HomeChannelSource {
 
     private fun invoke(owner: Any, name: String): Any? = owner.javaClass.getMethod(name).invoke(owner)
 
-    private fun titles(tab: Any): List<String>? = (invoke(tab, "getTitles") as? List<*>)?.map {
-        it as? String ?: return null
+    private fun titles(tab: Any): List<String>? {
+        val raw = (invoke(tab, "getTitles") as? List<*>) ?: runCatching {
+            tab.javaClass.getDeclaredField("o").apply { isAccessible = true }.get(tab) as? List<*>
+        }.getOrNull() ?: return null
+        return raw.map { it as? String ?: return null }
     }
 
     private fun scopeTab(tab: Any): BuildScope? {
@@ -195,9 +198,9 @@ internal object HomeChannelSource {
 
     private fun installDefaultData(module: MainHook, loader: ClassLoader, oversea: Boolean) {
         val base = Class.forName("com.dragon.read.feed.bookmall.subtab.BaseBookMallFragment", false, loader)
-        val type = base.getDeclaredMethod(if (oversea) "w" else "A")
-        val mark = base.getDeclaredMethod(if (oversea) "th" else "hj", Boolean::class.javaPrimitiveType)
-        val factory = Class.forName(if (oversea) "av3.b" else "j44.b", false, loader).declaredMethods.single {
+        val type = base.getDeclaredMethod(if (oversea) "w" else "B")
+        val mark = base.getDeclaredMethod(if (oversea) "th" else "kj", Boolean::class.javaPrimitiveType)
+        val factory = Class.forName(if (oversea) "av3.b" else "d44.b", false, loader).declaredMethods.single {
             Modifier.isStatic(it.modifiers) && it.name == "a" && it.parameterCount == 6 && it.returnType == base
         }
         module.hook(factory).setId("homeChannelDefaultDataProvider").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
@@ -228,7 +231,7 @@ internal object HomeChannelSource {
 
     private fun installResponseDispatch(module: MainHook, loader: ClassLoader, oversea: Boolean) {
         val receiving = ThreadLocal<Any>()
-        val observer = Class.forName(if (oversea) "ed4.q2" else "nn4.d3", false, loader)
+        val observer = Class.forName(if (oversea) "ed4.q2" else "in4.d3", false, loader)
         val changed = observer.getDeclaredMethod("onChanged", Any::class.java)
         val options = Class.forName("com.dragon.read.base.ssconfig.settings.template.SeriesLaunchOptV709", false, loader)
         val defer = options.getDeclaredMethod("b", String::class.java)
@@ -259,7 +262,7 @@ internal object HomeChannelSource {
         val tab = Class.forName("com.dragon.read.widget.tab.SlidingTabLayout", false, loader)
         val callType = Class.forName("com.dragon.read.widget.tab.CallType", false, loader)
         val source = Class.forName("com.dragon.read.component.biz.impl.seriesmall.pagecomponent.action.SeriesMallTopTabCommitSource", false, loader)
-        val commit = series.getDeclaredMethod(if (oversea) "bh" else "Si", source, List::class.java, Integer.TYPE,
+        val commit = series.getDeclaredMethod(if (oversea) "bh" else "Ti", source, List::class.java, Integer.TYPE,
             String::class.java, String::class.java, String::class.java, Class.forName(TAB_DATA, false, loader))
         val select = tab.getDeclaredMethod("u", Integer.TYPE, java.lang.Boolean.TYPE, java.lang.Boolean.TYPE, callType)
         module.hook(select).setId("startupChannelNativeSelect").setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
@@ -317,7 +320,7 @@ internal object HomeChannelSource {
                 }
             })
         val tabCallers = tab.declaredMethods.filter { it.name in setOf("setCurrentTab", "t", "u", "z") }
-        val callers = listOf(create, commit, series.getDeclaredMethod(if (oversea) "Mh" else "Hj", Class.forName(TAB_DATA, false, loader))) + tabCallers
+        val callers = listOf(create, commit, series.getDeclaredMethod(if (oversea) "Mh" else "Ij", Class.forName(TAB_DATA, false, loader))) + tabCallers
         for (caller in callers) {
             runCatching { module.deoptimize(caller) }.onFailure { LogUtil.warn("启动频道调用方去优化未完成 | ${caller.name}") }
         }
@@ -336,8 +339,8 @@ internal object HomeChannelSource {
             LogUtil.error("启动频道最终分页监听未安装", it)
         }
         val builders = listOf(
-            "com.dragon.read.component.biz.impl.seriesmall.SeriesMallFragment" to if (oversea) "Mh" else "Hj",
-            "com.dragon.read.component.biz.impl.NewVideoMallFragment" to if (oversea) "Kh" else "lj",
+            "com.dragon.read.component.biz.impl.seriesmall.SeriesMallFragment" to if (oversea) "Mh" else "Ij",
+            "com.dragon.read.component.biz.impl.NewVideoMallFragment" to if (oversea) "Kh" else "mj",
         )
         for ((index, target) in builders.withIndex()) {
             runCatching {
@@ -384,7 +387,7 @@ internal object HomeChannelSource {
         val helpers = if (oversea) listOf("vu4.k2", "ww4.a", "ww4.b", "ww4.t", "ww4.u") else {
             listOf("VideoFeedLandingCacheHelperV2", "a", "b", "e").map {
                 "com.dragon.read.component.shortvideo.impl.landingcache.$it"
-            } + listOf("u65.l2", "w85.j")
+            } + listOf("p65.l2", "r85.j")
         }
         for ((index, name) in helpers.withIndex()) {
             runCatching {

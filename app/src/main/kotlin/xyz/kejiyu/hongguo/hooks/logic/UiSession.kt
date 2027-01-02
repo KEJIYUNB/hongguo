@@ -4,7 +4,8 @@ import android.app.Activity
 import android.view.View
 
 internal fun Hooks.onVideoScroll(view: View, state: Int) {
-    if (state == 0) ProgressPin.stop(view)
+    LegacySwipeViewport.update(view, state)
+    if (state == 0) ProgressPin.idle(view)
     if ((state != 0) == gVideoScrolling.containsKey(view)) return
     if (!isVideoEventView(view)) return
     var parent = view.parent as? View
@@ -94,6 +95,7 @@ internal fun Hooks.startPeriodicScan() {
 internal fun Hooks.keepPausedViewport(activity: Activity?): Boolean {
     if (activity == null || activity !== gCurrentActivity || !gMasterOn || activity.isFinishing ||
         activity.isDestroyed || activity.isChangingConfigurations) return false
+    if (LiquidGlassBar.retainingDock(activity.window.decorView)) return true
     return VideoBackground.hasCurrentBackdrop() || gBottomTabsOn && homeTabReserves.any { (pager, reserve) ->
         reserve?.pager == 0 && isInsideCurrentActivityDecor(pager)
     }
@@ -104,13 +106,15 @@ internal fun Hooks.stopPlaybackViewport(pausing: Activity?) {
     VideoBackground.restore()
     updateHomeTabReserves(null)
     for (layer in homeControlInsets.keys.toList()) forgetHomeControl(layer)
-    if (isCnPlayerLayout()) for (pager in homeTabReserves.keys.toList()) pager.removeOnAttachStateChangeListener(homePagerDetach)
+    for (pager in homeTabReserves.keys.toList()) pager.removeOnAttachStateChangeListener(homePagerDetach)
     homeTabReserves.clear()
 }
 
 internal fun Hooks.stopPeriodicScan(pausing: Activity? = null) {
+    removeStartupDrawGuard()
+    LegacySwipeViewport.stop()
     ProgressPin.stop()
-    PauseTopInsets.stop()
+    PauseTopInsets.stop(pausing)
     StatusBarContrast.stop()
     StartupPlaybackBlock.onUiStopped()
     PreplayOverlayRecovery.onUiStopped()
@@ -173,6 +177,12 @@ internal fun Hooks.reapplyOpacityTargets() {
 }
 
 internal fun Hooks.applyToCurrent() {
+    gCurrentActivity?.window?.decorView?.let { PlayerLayoutEditor.attach(it) }
+    LiquidGlassButtons.refresh()
+    if (LiquidGlassBar.enabled) LiquidGlassBar.sync(findNativeMainBottomFrame(gCurrentActivity))
+    else LiquidGlassBar.restoreAll()
+    LiquidGlassBar.refreshReserve()
+    if (!gMasterOn || !gBottomTabsOn) LegacySwipeViewport.stop()
     ProgressPin.stop()
     VideoBackground.refresh()
     StatusBarContrast.refresh(invalidate = true)

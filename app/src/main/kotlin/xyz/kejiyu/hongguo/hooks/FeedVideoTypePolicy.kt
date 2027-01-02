@@ -25,6 +25,7 @@ object FeedVideoTypePolicy {
         "FAMOUSSCENEVIDEO" to 1005, "UGCPOSTVIDEO" to 1006, "UNREALMOTIONCOMIC" to 1007,
         "COMMERCEVIDEOSLICE" to 1008, "AIRewriteDRAFT".uppercase(Locale.ROOT) to 1009,
         "VIDEO1COLPUSHBOOKVIDEO" to 1010, "FAMOUSSCENETTV" to 1011, "ADREPLACEPLAY" to 1012,
+        "NEWYEARVIDEO" to 1013, "PAIDMOVIE" to 1014,
     )
     private val enumNames = mapOf(
         "1" to "ShortSeriesPlay", "2" to "ScenePlay", "3" to "ExpertRecommendBook",
@@ -33,7 +34,7 @@ object FeedVideoTypePolicy {
         "1003" to "Album", "1004" to "MotionComic", "1005" to "FamousSceneVideo",
         "1006" to "UgcPostVideo", "1007" to "UnrealMotionComic", "1008" to "CommerceVideoSlice",
         "1009" to "AIRewriteDraft", "1010" to "Video1ColPushBookVideo", "1011" to "FamousSceneTtv",
-        "1012" to "AdReplacePlay",
+        "1012" to "AdReplacePlay", "1013" to "NewYearVideo", "1014" to "PaidMovie",
     )
     private val friendly = mapOf(
         "1" to "短剧连播", "2" to "场景片段", "3" to "达人荐书", "4" to "图文荐书",
@@ -41,7 +42,7 @@ object FeedVideoTypePolicy {
         "1001" to "个人上传视频", "1002" to "动态短剧", "1003" to "合集", "1004" to "漫剧",
         "1005" to "名场面视频", "1006" to "UGC 视频", "1007" to "动态漫剧",
         "1008" to "带货切片", "1009" to "AI 改编草稿", "1010" to "单列推书视频",
-        "1011" to "名场面切片", "1012" to "广告替换视频",
+        "1011" to "名场面切片", "1012" to "广告替换视频", "1013" to "新年视频", "1014" to "付费电影",
     )
 
     

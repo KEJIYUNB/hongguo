@@ -61,9 +61,11 @@ internal object PreplayOverlayRecovery {
         return (call(engine, "getCurrentPlayPath") as? String)?.takeIf { it.isNotBlank() }?.let { "path:$it" }
     }
 
-    private fun progressed(engine: Any): Boolean = call(engine, "isPrepared") == true &&
-        (call(engine, "getPlaybackState") as? Int) in listOf(1, 2) &&
-        (call(engine, "getCurrentPlaybackTime") as? Int ?: 0) > 0
+    private fun progressed(engine: Any): Boolean {
+        if (call(engine, "isPrepared") != true) return false
+        val state = call(engine, "getPlaybackState") as? Int
+        return (state == 1 || state == 2) && (call(engine, "getCurrentPlaybackTime") as? Int ?: 0) > 0
+    }
 
     private fun reset() {
         pending.values.toList().forEach { it.close() }
@@ -73,7 +75,7 @@ internal object PreplayOverlayRecovery {
 
     fun install(module: MainHook, loader: ClassLoader, playerName: String) {
         val domestic = Hooks.gPkg == "com.phoenix.read" && Hooks.gTargetVersionCode == CnHost.CODE
-        if (!domestic && !Hooks.isOversea74332()) return
+        if (!domestic && !Hooks.isOversea74332() && !Hooks.isCnLegacy63599()) return
         runCatching {
             val api = Class.forName("com.dragon.read.component.shortvideo.api.NsShortVideoApi", false, loader)
             val instance = api.getField("IMPL").get(null) ?: error("短视频服务未初始化")
@@ -115,7 +117,7 @@ internal object PreplayOverlayRecovery {
                             if (Looper.myLooper() == Looper.getMainLooper()) invalidate.run() else main.post(invalidate)
                         } else {
                             val frame = runCatching {
-                                if (method.parameterCount == 2 && (target == null || !progressed(target))) null
+                                if (!Hooks.gMasterOn || method.parameterCount == 2 && (target == null || !progressed(target))) null
                                 else capture(owner, target)
                             }.onFailure { LogUtil.warn("首帧预播证据采集跳过: ${it.javaClass.simpleName}: ${it.message}") }.getOrNull()
                             if (frame != null) {
@@ -183,7 +185,17 @@ internal object PreplayOverlayRecovery {
         val decor = activity.window.decorView
         val known = if (overseas) preview?.get()?.takeIf { it.rootView === decor && isPreviewSlot(it) } else null
         if (known != null) return listOfNotNull(known.takeIf { PreplayOverlayOwnership.hasPreview(it, true) })
-        val candidates = PlaybackReflectionCache.weakReferenceFields(native.javaClass).mapNotNull { field ->
+        val fields = PlaybackReflectionCache.weakReferenceFields(native.javaClass)
+        if (!overseas && fields.size == 1) {
+            val field = fields.single()
+            val container = runCatching {
+                field.isAccessible = true
+                (field.get(native) as? WeakReference<*>)?.get() as? FrameLayout
+            }.getOrNull() ?: return emptyList()
+            return if (container.rootView === decor && PreplayOverlayOwnership.hasPreview(container, false))
+                listOf(container) else emptyList()
+        }
+        val candidates = fields.mapNotNull { field ->
             runCatching {
                 field.isAccessible = true
                 ((field.get(if (Modifier.isStatic(field.modifiers)) null else native) as? WeakReference<*>)?.get() as? FrameLayout)

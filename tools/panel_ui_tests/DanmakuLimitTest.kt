@@ -20,9 +20,9 @@ import com.dragon.community.kmp_video_danmaku.publish.a as Model
 @Config(sdk = [29, 34], manifest = Config.NONE)
 class DanmakuLimitTest {
     private lateinit var module: MainHook
-    private val getter = gx2.d1::class.java.getDeclaredMethod("k")
+    private val getter = bx2.d1::class.java.getDeclaredMethod("k")
     private val constructor = Model::class.java.declaredConstructors.single()
-    private val factory = rp2.a::class.java.getDeclaredMethod("a")
+    private val factory = mp2.a::class.java.getDeclaredMethod("a")
 
     @Before fun setup() {
         Hooks.gPkg = TargetNames.CN_PACKAGE
@@ -75,8 +75,8 @@ class DanmakuLimitTest {
     @Test fun unrelatedReadersMinLengthAndLazyConfigurationRemainUntouched() {
         install()
         assertEquals(30, maximum())
-        assertEquals(1, gx2.d1.l())
-        assertEquals(30, gx2.d1.F.value)
+        assertEquals(1, bx2.d1.l())
+        assertEquals(30, bx2.d1.F.value)
         assertEquals(30, com.dragon.community.kmp.publish.ui.l3().b)
     }
 
@@ -149,7 +149,7 @@ class DanmakuLimitTest {
     @Test fun missingKmpContractAndRejectedRegistrationStayNative() {
         val loader = object : ClassLoader(javaClass.classLoader) {
             override fun loadClass(name: String, resolve: Boolean): Class<*> {
-                if (name == "gx2.d1") throw ClassNotFoundException(name)
+                if (name == "bx2.d1") throw ClassNotFoundException(name)
                 return super.loadClass(name, resolve)
             }
         }

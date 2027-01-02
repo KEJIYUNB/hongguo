@@ -17,17 +17,17 @@ internal object ProfileInspector {
             m.name == names.shortControlsMethod && m.returnType == Void.TYPE &&
                 m.parameterTypes.contentEquals(arrayOf(java.lang.Boolean.TYPE, java.lang.Boolean.TYPE))
         }
-        if (!controls) problems += "shortControlsMethod"
+        if (names.shortControlsMethod.isNotBlank() && !controls) problems += "shortControlsMethod"
         val controller = load(names.resolutionController, loader)
         val engine = controller?.let(::fields).orEmpty().any {
             it.name == names.resolutionEngineField && it.type.name == "com.ss.ttvideoengine.TTVideoEngine"
         }
-        if (!engine) problems += "resolutionEngineField"
+        if (names.resolutionController.isNotBlank() && !engine) problems += "resolutionEngineField"
         val modelEntries = controller?.let(::declaredMethods).orEmpty().filter { m ->
             m.name in names.resolutionModelMethods && m.returnType == Void.TYPE &&
                 m.parameterTypes.singleOrNull()?.name == "com.ss.ttvideoengine.model.VideoModel"
         }
-        if (modelEntries.isEmpty() || names.resolutionModelMethods.any { name -> modelEntries.none { it.name == name } }) {
+        if (names.resolutionController.isNotBlank() && (modelEntries.isEmpty() || names.resolutionModelMethods.any { name -> modelEntries.none { it.name == name } })) {
             problems += "resolutionModelMethods"
         }
         if (names.resolutionApplyMethod.isNotBlank() && controller?.let(::declaredMethods).orEmpty().none { m ->
@@ -38,12 +38,11 @@ internal object ProfileInspector {
             val preference = load(names.resolutionPreferenceClass, loader)
             if (preference == null) problems += "resolutionPreferenceClass"
             if (preference?.let(::declaredMethods).orEmpty().none { m ->
-                m.name == names.resolutionPreferenceMethod && Modifier.isStatic(m.modifiers) &&
-                    m.returnType.name == "com.ss.ttvideoengine.Resolution" &&
-                    m.parameterTypes.contentEquals(arrayOf(String::class.java))
+                m.name == names.resolutionPreferenceMethod &&
+                    AdaptiveUiContracts.preference(m, names.resolutionPreferenceMode)
             }) problems += "resolutionPreferenceMethod"
         }
-        if (names.packageName == TargetNames.CN_PACKAGE) {
+        if (names.packageName == TargetNames.CN_PACKAGE && names.qualityCapsule.isNotBlank()) {
             val capsule = load(names.qualityCapsule, loader)
             val toast = load(names.qualityToast, loader)
             val capsuleFields = capsule?.declaredFields.orEmpty().filter { Modifier.isStatic(it.modifiers) }
@@ -53,16 +52,10 @@ internal object ProfileInspector {
                 capsuleFields.none { it.name == names.qualityTextField && it.type == TextView::class.java }
             ) problems += "qualityCapsule"
             val helper = load(names.qualityHelperClass, loader)
-            if (helper?.let(::declaredMethods).orEmpty().none {
-                it.name == names.qualityCapsuleFinishMethod && Modifier.isStatic(it.modifiers) &&
-                    it.returnType == Void.TYPE && it.parameterTypes.contentEquals(
-                        arrayOf(String::class.java, String::class.java, Integer.TYPE, Integer.TYPE),
-                    )
-            }) problems += "qualityCapsuleFinishMethod"
-            if (helper?.let(::declaredMethods).orEmpty().count {
-                Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE &&
-                    it.parameterTypes.contentEquals(arrayOf(Integer.TYPE))
-            } != 1) problems += "qualityCapsuleCreateMethod"
+            val finish = helper?.let { AdaptiveUiContracts.qualityFinish(it, names.qualityCapsuleFinishMethod) }
+            if (finish == null) problems += "qualityCapsuleFinishMethod"
+            if (helper == null || AdaptiveUiContracts.qualityCreate(helper, finish) == null)
+                problems += "qualityCapsuleCreateMethod"
             if (toast?.let(::declaredMethods).orEmpty().none {
                 it.name == "show" && it.parameterCount == 0 && it.returnType == Void.TYPE
             }) problems += "qualityToast"
@@ -213,6 +206,27 @@ internal object ProfileInspector {
             if (oldTail.takeLastWhile { it.isDigit() } == newTail.takeLastWhile { it.isDigit() }) score += 1
         }
         return score
+    }
+
+    fun validRecordModel(model: Class<*>): Boolean {
+        if (model.isInterface || Modifier.isAbstract(model.modifiers)) return false
+        if (runCatching { model.getDeclaredConstructor() }.isFailure) return false
+        val declared = model.declaredFields
+        return listOf("q", "n", "o").all { name ->
+            declared.any { it.name == name && it.type == String::class.java && !Modifier.isStatic(it.modifiers) }
+        }
+    }
+
+    fun uploadRecordModel(method: Method): Class<*>? {
+        if (Modifier.isStatic(method.modifiers)) return null
+        if (method.parameterCount != 1 || method.parameterTypes[0] != java.util.List::class.java) return null
+        val declared = runCatching { method.genericParameterTypes.single().typeName }.getOrNull() ?: return null
+        val inner = declared.substringAfter('<', "").substringBefore('>', "").trim()
+        if (inner.isEmpty()) return null
+        val name = inner.substringAfterLast(' ').trim().removePrefix("?").substringBefore('<').trim()
+        if (name.isEmpty() || '?' in name) return null
+        val model = runCatching { Class.forName(name, false, method.declaringClass.classLoader) }.getOrNull() ?: return null
+        return model.takeIf { validRecordModel(it) }
     }
 
     fun isConcrete(clazz: Class<*>): Boolean {

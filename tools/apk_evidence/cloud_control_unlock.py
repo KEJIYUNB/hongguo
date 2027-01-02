@@ -10,7 +10,7 @@ logger.remove()
 ROOT = Path(__file__).resolve().parents[2]
 COMMENT = 'Lcom/dragon/read/component/biz/impl/community/service/r0;'
 SERVICE = 'Lcom/dragon/read/component/biz/impl/community/service/o1;'
-PUBLISH = 'Lb67/i;'
+PUBLISH = 'Lu57/i;'
 DANMAKU = 'Lcom/dragon/read/video/danmaku/i;'
 STATE = 'Lcom/dragon/read/social/seriescomment/t;'
 CONTENT = 'Lseriessdk/com/dragon/read/saas/rpc/model/VideoContentType;'
@@ -21,7 +21,7 @@ def verify():
     target = next(item for item in json.loads((ROOT / 'analysis-targets.json').read_text())['targets'] if item['edition'] == 'cn')
     source = Path(target['sourcePath'])
     assert hashlib.sha256(source.read_bytes()).hexdigest() == target['sourceSha256']
-    assert target['versionCode'] == 75117
+    assert target['versionCode'] == 75232
     found = {}
     with zipfile.ZipFile(source) as archive:
         for name in archive.namelist():
@@ -56,11 +56,11 @@ def verify():
     for key in ('series_comment_ab_config_key_comment_open', 'series_comment_ab_config_key_publish_open',
                 'series_comment_ab_config_key_support_all'):
         assert any('"' + key + '"' in line for line in update)
-    for name, field_name in [('f', 'i'), ('s', 'l'), ('h', 'j')]:
+    for name, field_name in [('d', 'i'), ('t', 'l'), ('g', 'j')]:
         item = method(COMMENT, name, '()Z')
         assert not item.get_access_flags() & 8
         assert any(STATE + '->' + field_name + ' Z' in line for line in code(item))
-    for name in ('C', 'H'):
+    for name in ('c0', 'h0'):
         item = method(PUBLISH, name, '()Z')
         lines = code(item)
         assert not item.get_access_flags() & 8
@@ -92,8 +92,8 @@ def verify():
     assert {'ShortSeriesPlay', 'MotionComic', 'PUGC', 'TelePlay', 'Movie'} <= kinds
     print(json.dumps({'result': 'PASS', 'package': target['packageName'], 'version': target['versionName'],
         'sourceSha256': target['sourceSha256'], 'gates': 8,
-        'comment': 'r0.f/s + danmaku a/k/j + b67.i C/H + o1.P',
-        'publishFlags': 'C/H return !seriescomment.t.k; force false only when enabled',
+        'comment': 'r0.d/t + danmaku a/k/j + i67.i D/I + o1.P',
+        'publishFlags': 'D/I return !seriescomment.t.k; force false only when enabled',
         'danmaku': 'a(String) and k() bypass AB value; j() honors explicit user preference',
         'scope': 'Current CN original APK static contracts; not device acceptance or server permission verification'},
         ensure_ascii=False, indent=2))

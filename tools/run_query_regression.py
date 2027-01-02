@@ -47,12 +47,21 @@ def main():
         work = Path(temp)
         target = work / 'Targets.kt'
         target.write_text('package xyz.kejiyu.hongguo.hooks\n\n' + declarations[begin:end], encoding='utf-8')
-        sources = [str(target)] + [str(path) for path in sorted(fixtures.glob('*.kt'))]
-        sources += [str(source / name) for name in ['CnHost.kt', 'DexQueryCoverage.kt', 'DexScanProgress.kt', 'DownloadLimitSchema.kt', 'DexCacheStore.kt', 'DexTargetValidation.kt', 'DexMethodContracts.kt', 'FullscreenStatusPolicy.kt', 'PullRefreshPolicy.kt', 'PugcFilterPolicy.kt', 'PugcHostContract.kt', 'PlaybackRecoveryState.kt', 'RightBindingRecovery.kt', 'CommentTargetPolicy.kt', 'PlaybackReflectionCache.kt', 'PauseRestorePolicy.kt', 'SpeedUiRecovery.kt', 'NativeContentLoadScope.kt', 'NavigationBarPolicy.kt', 'FeedContentFilterPolicy.kt', 'FeedTagPolicy.kt', 'FeedTagRegistry.kt', 'FeedVideoTypePolicy.kt', 'HomeChannelPolicy.kt', 'CommentPromotionContract.kt', 'CommentPromotionHooks.kt', 'QueryCandidateContracts.kt', 'DexCoverageReport.kt', 'NativeAccountBridgeProtection.kt']]
+        sources = [str(target)] + [str(path) for path in sorted(fixtures.glob('*.kt')) if path.name not in {"ProfileInspector.kt", "TargetNames.kt"}]
+        sources += [str(source / name) for name in ['NewFeatureContracts.kt', 'ProfileInspector.kt', 'TargetNames.kt', 'NativeSpeedPolicy.kt', 'AdaptiveUiContracts.kt', 'CnHost.kt', 'DexQueryCoverage.kt', 'DexScanProgress.kt', 'DownloadLimitSchema.kt', 'DexCacheStore.kt', 'DexTargetValidation.kt', 'DexMethodContracts.kt', 'FullscreenStatusPolicy.kt', 'PullRefreshPolicy.kt', 'PugcFilterPolicy.kt', 'PugcHostContract.kt', 'PlaybackRecoveryState.kt', 'RightBindingRecovery.kt', 'CommentTargetPolicy.kt', 'PlaybackReflectionCache.kt', 'PauseRestorePolicy.kt', 'SpeedUiRecovery.kt', 'NativeContentLoadScope.kt', 'NavigationBarPolicy.kt', 'FeedContentFilterPolicy.kt', 'FeedTagPolicy.kt', 'FeedTagRegistry.kt', 'FeedVideoTypePolicy.kt', 'HomeChannelPolicy.kt', 'CommentPromotionContract.kt', 'CommentPromotionHooks.kt', 'QueryCandidateContracts.kt', 'DexCoverageReport.kt', 'NativeAccountBridgeProtection.kt']]
         subprocess.run([
             args.java, '-cp', classpath, 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
             '-no-stdlib', '-no-reflect', '-classpath', stdlib, '-d', str(work / 'classes'),
         ] + sources, check=True)
+        subprocess.run([
+            args.java, '-cp', str(work / 'classes') + ':' + stdlib, 'xyz.kejiyu.hongguo.hooks.AdaptiveUiContractTestKt',
+        ], check=True)
+        subprocess.run([
+            args.java, '-cp', str(work / 'classes') + ':' + stdlib, 'xyz.kejiyu.hongguo.hooks.NativeSpeedPolicyTestKt',
+        ], check=True)
+        subprocess.run([
+            args.java, '-cp', str(work / 'classes') + ':' + stdlib, 'xyz.kejiyu.hongguo.hooks.CurrentHostPolicyTestKt',
+        ], check=True)
         subprocess.run([
             args.java, '-cp', str(work / 'classes') + ':' + stdlib, 'xyz.kejiyu.hongguo.hooks.TestKt',
         ], check=True)

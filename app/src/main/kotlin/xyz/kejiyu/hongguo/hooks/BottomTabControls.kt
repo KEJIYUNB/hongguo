@@ -47,10 +47,12 @@ internal object BottomTabControls {
     private fun composeTitle(bar: ViewGroup, button: Any): String? {
         if (Hooks.gPkg != TargetNames.CN_PACKAGE || Hooks.gTargetVersionCode != CnHost.CODE ||
             value(bar, "getMainTabKmpUiEnabled") != true) return null
-        val renderer = value(button, "B")?.takeIf { it.javaClass.name == "z08.a0" } ?: return null
-        val state = value(renderer, "f")?.takeIf {
-            it.javaClass.name == "com.dragon.read.kmp.mainbar.z0"
+        val renderer = value(button, "B") ?: return null
+        val readback = renderer.javaClass.methods.singleOrNull {
+            !java.lang.reflect.Modifier.isStatic(it.modifiers) && it.name == "f" && it.parameterCount == 0 &&
+                it.returnType.name == "com.dragon.read.kmp.mainbar.z0"
         } ?: return null
+        val state = runCatching { readback.isAccessible = true; readback.invoke(renderer) }.getOrNull() ?: return null
         return runCatching {
             state.javaClass.getField("a").apply { isAccessible = true }.get(state) as? String
         }.getOrNull()
@@ -61,7 +63,15 @@ internal object BottomTabControls {
         val text = getter?.let {
             runCatching { it.isAccessible = true; (it.invoke(button) as? TextView)?.text?.toString() }.getOrNull()
         }
-        return text?.trim()?.takeIf(String::isNotEmpty) ?: composeTitle(bar, button)?.trim().orEmpty()
+        text?.trim()?.takeIf(String::isNotEmpty)?.let { return it }
+        val candidates = (methods + runCatching { button.javaClass.methods.toList() }.getOrDefault(emptyList()))
+            .distinctBy { it.name + it.parameterTypes.joinToString(",") { type -> type.name } }
+            .filter { it.parameterCount == 0 && it.returnType == String::class.java && it.name !in setOf("getBubbleText", "toString") }
+        for (method in candidates) {
+            val value = runCatching { method.isAccessible = true; (method.invoke(button) as? String)?.trim() }.getOrNull()
+            if (!value.isNullOrEmpty()) return value
+        }
+        return composeTitle(bar, button)?.trim().orEmpty()
     }
 
     private fun unavailable(bar: ViewGroup, reason: String): Snapshot? {

@@ -80,29 +80,48 @@
                 <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:background="@drawable/bg_badge_green"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingStart="10dp"
-                    android:paddingTop="6dp"
-                    android:paddingEnd="10dp"
-                    android:paddingBottom="6dp">
+                    android:gravity="end"
+                    android:orientation="vertical">
 
-                    <View
-                        android:layout_width="5dp"
-                        android:layout_height="5dp"
-                        android:background="@drawable/bg_dot_small" />
-
-                    <TextView
+                    <LinearLayout
+                        android:id="@+id/badge_xposed"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
+                        android:background="@drawable/bg_badge_red"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingStart="10dp"
+                        android:paddingTop="6dp"
+                        android:paddingEnd="10dp"
+                        android:paddingBottom="6dp">
+
+                        <View
+                            android:id="@+id/badge_xposed_dot"
+                            android:layout_width="5dp"
+                            android:layout_height="5dp"
+                            android:background="@drawable/bg_dot_small_red" />
+
+                        <TextView
+                            android:id="@+id/tv_xposed_status"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:includeFontPadding="false"
+                            android:text="未启用"
+                            android:textColor="@color/danger"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/tv_lsposed_status"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
                         android:includeFontPadding="false"
-                        android:letterSpacing="0.08"
-                        android:text="ACTIVE"
-                        android:textColor="@color/success"
-                        android:textSize="10sp"
-                        android:textStyle="bold" />
+                        android:text="未安装LSPosed"
+                        android:textColor="@color/text_tertiary"
+                        android:textSize="10sp" />
                 </LinearLayout>
             </LinearLayout>
 

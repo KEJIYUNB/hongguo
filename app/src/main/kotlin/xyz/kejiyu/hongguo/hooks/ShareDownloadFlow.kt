@@ -37,8 +37,8 @@ import xyz.kejiyu.hongguo.LogUtil
 internal object ShareDownloadFlow {
     private const val DETAIL = "com.dragon.read.component.shortvideo.data.saas.video.SaasVideoDetailModel"
     private const val VIDEO = "com.dragon.read.component.shortvideo.data.saas.video.SaasVideoData"
-    private fun fetcher(): String = if (Hooks.isOversea74332()) "b85.v" else "n95.f0"
-    private const val DATA = "com.dragon.read.component.shortvideo.impl.v2.data.b"
+    private fun fetcher(): String = if (Hooks.isOversea74332()) "b85.v" else "i95.f0"
+    private fun data(): String = if (Hooks.isOversea74332()) "com.dragon.read.component.shortvideo.impl.v2.data.b" else "com.dragon.read.component.shortvideo.impl.v2.data.b"
     private const val LIMIT = 300
     private const val REFERER = "https://novelquickapp.com/"
     private const val DIR_KEY = "downloadSaveDir"
@@ -150,15 +150,18 @@ internal object ShareDownloadFlow {
             put("videoSeriesIdType", value(episode.data, "videoSeriesIdType"))
             put("contentType", value(episode.data, "contentType") ?: value(detail, "videoContentType"))
             runCatching { videoClass.getField("isRelatedMaterialId").setBoolean(request, false) }
-            val factory = Class.forName(if (Hooks.isOversea74332()) "xx4.f\$a" else "cz4.f\$a", false, loader)
-            val build = factory.declaredMethods.firstOrNull { it.name == "b" && it.parameterCount == 3 }
-                ?: throw IllegalStateException("未找到视频模型请求")
+            val oversea = Hooks.isOversea74332()
+            val factory = Class.forName(if (oversea) "xx4.f\$a" else "xy4.f\$a", false, loader)
+            val build = factory.declaredMethods.firstOrNull {
+                it.parameterCount == 3 && it.parameterTypes[0].name == VIDEO &&
+                    it.parameterTypes[1].name == "java.lang.String" && it.parameterTypes[2] == Integer.TYPE
+            } ?: throw IllegalStateException("未找到视频模型请求")
             build.isAccessible = true
             val modelRequest = build.invoke(null, request, currentVid.ifBlank { episode.vid }, 0)
-            val dataClass = Class.forName(DATA, false, loader)
+            val dataClass = Class.forName(data(), false, loader)
             val companion = dataClass.getField("d").get(null)
             val service = companion.javaClass.getMethod("b").invoke(companion)
-            val loadName = if (Hooks.isOversea74332()) "d" else "e"
+            val loadName = if (oversea) "d" else "j"
             val load = dataClass.declaredMethods.firstOrNull { it.name == loadName && it.parameterCount == 3 }
                 ?: throw IllegalStateException("未找到视频模型服务")
             load.isAccessible = true

@@ -102,6 +102,20 @@ internal object HomeChannelControls {
     private fun blocked(state: Item): Boolean = active() && state.channel.key in Hooks.gHiddenHomeChannels &&
         state.owner.get()?.let { roots[it]?.blocked?.contains(state.channel.key) } == true
 
+    private fun titles(view: View): List<String>? {
+        val getter = value(view, "getTitles") as? List<*>
+        val values = getter ?: runCatching {
+            view.javaClass.getDeclaredField("o").apply { isAccessible = true }.get(view) as? List<*>
+        }.getOrNull() ?: return null
+        return values.map { it as? String ?: return null }
+    }
+
+    private fun tags(view: View): List<*> {
+        return (value(view, "getTagList") as? List<*>) ?: runCatching {
+            view.javaClass.getDeclaredField("p").apply { isAccessible = true }.get(view) as? List<*>
+        }.getOrNull().orEmpty()
+    }
+
     private fun applyItem(view: View, state: Item) {
         val hidden = blocked(state)
         if (view.visibility != (if (hidden) View.GONE else state.visibility) || view.alpha != state.alpha) {
@@ -113,7 +127,7 @@ internal object HomeChannelControls {
 
     private fun update(view: ViewGroup) {
         val container = value(view, "getTabContainer") as? ViewGroup ?: return
-        val titles = (value(view, "getTitles") as? List<*>)?.map { it as? String ?: "" } ?: return
+        val titles = titles(view) ?: return
         val state = roots.getOrPut(view) { Root(view).also { view.addOnLayoutChangeListener(it.layout) } }
         val issue = when {
             titles.isEmpty() -> "list_empty"
@@ -132,7 +146,7 @@ internal object HomeChannelControls {
             indicator(state, false)
             return
         }
-        val ids = value(view, "getTagList") as? List<*> ?: emptyList<Any>()
+        val ids = tags(view)
         val channels = HomeChannelPolicy.discover(titles, ids)
         Hooks.initializeHomeChannelSelection(channels.filterNotNull())
         val plan = HomeChannelPolicy.plan(titles, ids, Hooks.gHiddenHomeChannels, active(),

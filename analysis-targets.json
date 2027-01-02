@@ -9,12 +9,12 @@
   "targets": [
     {
       "edition": "cn",
-      "sourcePath": "analysis-apks/com.phoenix.read-7.5.1.17.apk",
+      "sourcePath": "analysis-apks/com.phoenix.read-7.5.2.32.apk",
       "sourceType": "apk",
-      "sourceSha256": "4ff72f272044729bdbeb87071f362927d41b58850ad641007da852ef063c43f3",
+      "sourceSha256": "91df6bbce6e4af8110787acf00cd74ebba44668ceb47b1c8e399f3e0b53d9ac0",
       "packageName": "com.phoenix.read",
-      "versionName": "7.5.1.17",
-      "versionCode": 75117
+      "versionName": "7.5.2.32",
+      "versionCode": 75232
     },
     {
       "edition": "oversea",
@@ -24,6 +24,15 @@
       "packageName": "com.phoenix.read.oversea.gp",
       "versionName": "7.4.3.32",
       "versionCode": 74332
+    },
+    {
+      "edition": "cn_legacy",
+      "sourcePath": "analysis-apks/com.phoenix.read-6.3.5.99.apk",
+      "sourceType": "apk",
+      "sourceSha256": "316b9ba04b4cb590af3540ac6e2e176f4b5dd7586fbafb3bdb31aaec7b95f050",
+      "packageName": "com.phoenix.read",
+      "versionName": "6.3.5.99",
+      "versionCode": 63599
     }
   ]
 }

@@ -26,10 +26,16 @@ internal object DexTargetValidation {
         }
         fun field(key: String, owner: Class<*>?, name: String?, expected: String? = null): Class<*>? {
             if (name.isNullOrBlank()) return null
-            val found = owner?.let(ProfileInspector::fields).orEmpty().filter { it.name == name && (expected == null || it.type.name == expected) }.singleOrNull()
+            val nearest = owner?.let(ProfileInspector::fields).orEmpty().firstOrNull { it.name == name }
+            val found = nearest?.takeIf { expected == null || it.type.name == expected }
             if (found == null) failures += key
             return found?.type
         }
+        val featureNames = TargetNames.applyOverride(TargetNames.CN, o, "query-validation")
+        val glassFields = listOf(o.glassFrameClass, o.glassBarClass, o.glassTabListMethod, o.glassItemClass,
+            o.glassTypeMethod, o.glassTextMethod, o.glassActivityClass, o.glassSelectedField, o.glassNavigateMethod)
+        if (glassFields.any { !it.isNullOrBlank() } && !NewFeatureContracts.validGlass(listOf(featureNames.glassFrameClass,featureNames.glassBarClass,featureNames.glassTabListMethod,featureNames.glassItemClass,featureNames.glassTypeMethod,featureNames.glassTextMethod,featureNames.glassActivityClass,featureNames.glassSelectedField,featureNames.glassNavigateMethod), loader))
+            failures += "glassNavigationContract"
         val holder = load("shortHolder", o.shortHolder)
         val base = load("holderBaseS1", o.holderBaseS1)
         if (holder != null && base != null && !base.isAssignableFrom(holder)) failures += "holderBaseS1"
@@ -42,10 +48,25 @@ internal object DexTargetValidation {
             "shortMultiSpeedMethod" to (o.shortMultiSpeedMethod to emptyList()),
         )
         for ((key, value) in holderMethods) method(key, holder, value.first, value.second, "void")
-        method("shortStateMethod", holder, o.shortStateMethod, result = "void")
+        if (!o.shortStateMethod.isNullOrBlank() && holder?.let(ProfileInspector::allMethods).orEmpty().none {
+                AdaptiveUiContracts.matchesState(it, o.shortStateMethod)
+            }) failures += "shortStateMethod"
         field("shortMaskField", holder, o.shortMaskField)?.let { if (!View::class.java.isAssignableFrom(it)) failures += "shortMaskField" }
         val clean = field("shortCleanManagerField", holder, o.shortCleanManagerField)
-        method("shortCleanManagerMethod", clean, o.shortCleanManagerMethod, listOf("boolean"), "void")
+        if (!o.shortCleanManagerMethod.isNullOrBlank() && (clean == null ||
+                AdaptiveUiContracts.clearMethod(clean, o.shortCleanManagerMethod) == null)) failures += "shortCleanManagerMethod"
+        field("fullscreenWatchField", holder, o.fullscreenWatchField, "android.widget.TextView")
+        if (o.hostUiFamily != null && o.hostUiFamily !in setOf("native_views", "unknown")) failures += "hostUiFamily"
+        if (o.hostUiFamily == "native_views") {
+            val panel = ProfileInspector.load(o.videoInfoHeaderClass.orEmpty(), loader)
+            val fragment = ProfileInspector.load("com.dragon.read.component.shortvideo.impl.v2.ShortSeriesSingleFragment", loader)
+            if (panel == null || holder == null || !View::class.java.isAssignableFrom(panel) ||
+                ProfileInspector.fields(holder).none { it.type == panel } ||
+                panel.declaredConstructors.none { it.parameterTypes.map { p -> p.name } == listOf("android.content.Context", "int") } ||
+                fragment?.declaredMethods.orEmpty().none { it.returnType.name == "android.app.Dialog" &&
+                    it.parameterTypes.map { p -> p.name } == listOf("android.content.Context", "com.dragon.read.component.shortvideo.api.model.CommentLaunchArgs") })
+                failures += "hostUiFamily"
+        }
         field("fullscreenDataField", holder, o.fullscreenDataField, AutoFullscreenContract.DATA_CLASS)
         val likeView = load("doubleTapLikeView", o.doubleTapLikeView)
         if (likeView != null && QueryCandidateContracts.pairAction(likeView) == null) failures += "doubleTapLikeView"
@@ -71,11 +92,11 @@ internal object DexTargetValidation {
         method("resolutionPreferenceMethod", preference, o.resolutionPreferenceMethod,
             listOf("java.lang.String"), "com.ss.ttvideoengine.Resolution")
         if (!o.resolutionPreferenceMethod.isNullOrBlank() && preference != null &&
-            preference.declaredMethods.none {
-                it.name == o.resolutionPreferenceMethod && java.lang.reflect.Modifier.isStatic(it.modifiers) &&
-                    it.returnType.name == "com.ss.ttvideoengine.Resolution" &&
-                    it.parameterTypes.contentEquals(arrayOf(String::class.java))
-            }) failures += "resolutionPreferenceMethod"
+            preference.declaredMethods.none { it.name == o.resolutionPreferenceMethod &&
+                AdaptiveUiContracts.preference(it, o.resolutionPreferenceMode.orEmpty()) }) failures += "resolutionPreferenceMethod"
+        val player = load("shortPlayerClass", o.shortPlayerClass)
+        method("playerSpeedMethod", player, o.playerSpeedMethod, listOf("int"), "void")
+        method("playerMediaKeyMethod", player, o.playerMediaKeyMethod, emptyList(), "java.lang.String")
         val home = ProfileInspector.load("com.dragon.read.component.shortvideo.impl.v2.SeriesBookMallTabFragment", loader)
         method("homeFragmentMaskMethod", home, o.homeFragmentMaskMethod, listOf("boolean"), "void")
         field("homeFragmentMaskField", home, o.homeFragmentMaskField)
@@ -104,7 +125,7 @@ internal object DexTargetValidation {
         method("pauseAdEntryMethod", pauseAd, o.pauseAdEntryMethod, result = "void")
         val oled = load("oledBright", o.oledBright)
         method("oledApplyMethod", oled, o.oledApplyMethod, listOf("java.util.List"), "void")
-        val adEnd = ProfileInspector.load("com.dragon.read.pages.video.layers.advideoendlayer.AdVideoEndLayer", loader)
+        val adEnd = load("adVideoEndClass", o.adVideoEndClass) ?: ProfileInspector.load("com.dragon.read.pages.video.layers.advideoendlayer.AdVideoEndLayer", loader)
         method("adVideoEndShowMethod", adEnd, o.adVideoEndShowMethod, emptyList(), "void")
         val series = ProfileInspector.load("com.dragon.read.component.shortvideo.impl.v2.ShortSeriesSingleFragment", loader)
         method("seriesFragmentRefreshMethod", series, o.seriesFragmentRefreshMethod, listOf("boolean", "boolean"), "void")
@@ -116,7 +137,12 @@ internal object DexTargetValidation {
         field("qualityToastField", capsule, o.qualityToastField)
         field("qualitySpinnerField", capsule, o.qualitySpinnerField, "android.view.View")
         field("qualityTextField", capsule, o.qualityTextField, "android.widget.TextView")
-        method("qualityCapsuleFinishMethod", helper, o.qualityCapsuleFinishMethod, listOf("java.lang.String", "java.lang.String", "int", "int"), "void")
+        if (!o.qualityCapsuleFinishMethod.isNullOrBlank()) {
+            val finish = helper?.let { AdaptiveUiContracts.qualityFinish(it, o.qualityCapsuleFinishMethod) }
+            if (finish == null) failures += "qualityCapsuleFinishMethod"
+            if (helper == null || AdaptiveUiContracts.qualityCreate(helper, finish) == null)
+                failures += "qualityCapsuleCreateMethod"
+        }
         val notice = load("qualityNoticeClass", o.qualityNoticeClass)
         field("qualityNoticeViewField", notice, o.qualityNoticeViewField)
         if (notice != null && !o.qualityNoticeViewField.isNullOrBlank() &&
@@ -129,7 +155,7 @@ internal object DexTargetValidation {
         field("playTipTextField", tip, o.playTipTextField)
         method("playTipShowMethod", tip, o.playTipShowMethod, listOf("java.lang.CharSequence"), "void")
         method("playTipHideMethod", tip, o.playTipHideMethod, emptyList(), "void")
-        val speedLayout = ProfileInspector.load("com.dragon.read.component.seriessdk.ui.titlebar.VideoSpeedLayout", loader)
+        val speedLayout = load("speedLayoutClass", o.speedLayoutClass)
         method("speedLayoutTextMethod", speedLayout, o.speedLayoutTextMethod, listOf("float"), "void")
         val download = load("downloadConfigClass", o.downloadConfigClass)
         if (!o.downloadLimitFields.isNullOrEmpty()) {
@@ -154,6 +180,46 @@ internal object DexTargetValidation {
             val parts = encoded.split('|')
             if (parts.size != 4) failures += "rightBindingMethods" else
                 method("rightBindingMethods", load("rightBindingMethods", parts[1]), parts[2], listOf(parts[3]), "void")
+        }
+        if (!o.watchStatRecordModel.isNullOrBlank()) {
+            val model = ProfileInspector.load(o.watchStatRecordModel, loader)
+            val owner = ProfileInspector.load("com.dragon.read.component.biz.impl.record.VideoRecordImpl", loader)
+            if (model == null || !ProfileInspector.validRecordModel(model) || owner == null ||
+                ProfileInspector.declaredMethods(owner).none { ProfileInspector.uploadRecordModel(it) == model }) {
+                failures += "watchStatRecordModel"
+            }
+        }
+        if (!o.listenModeConfigHost.isNullOrBlank() || !o.listenModeConfigGetter.isNullOrBlank()) {
+            val config = ProfileInspector.load("com.dragon.read.component.shortvideo.config.VideoListenModeConfig", loader)
+            val host = load("listenModeConfigHost", o.listenModeConfigHost)
+            val ok = config != null && host != null && !o.listenModeConfigGetter.isNullOrBlank() &&
+                ProfileInspector.declaredMethods(host).any {
+                    it.name == o.listenModeConfigGetter &&
+                        it.parameterCount == 0 && it.returnType == config
+                }
+            if (!ok) failures += "listenModeConfigGetter"
+        }
+        if (!o.listenModeEntryClass.isNullOrBlank() || !o.listenModeEntryMethod.isNullOrBlank()) {
+            val video = ProfileInspector.load("com.dragon.read.component.shortvideo.data.saas.video.SaasVideoData", loader)
+            val detail = ProfileInspector.load("com.dragon.read.component.shortvideo.data.saas.video.SaasVideoDetailModel", loader)
+            val entry = load("listenModeEntryClass", o.listenModeEntryClass)
+            val ok = video != null && detail != null && entry != null && !o.listenModeEntryMethod.isNullOrBlank() &&
+                ProfileInspector.declaredMethods(entry).any {
+                    Modifier.isStatic(it.modifiers) && it.name == o.listenModeEntryMethod &&
+                        it.returnType == Boolean::class.javaPrimitiveType &&
+                        it.parameterTypes.contentEquals(arrayOf(video, detail))
+                }
+            if (!ok) failures += "listenModeEntryMethod"
+        }
+        if (!o.danmakuFactoryClass.isNullOrBlank() || !o.danmakuFactoryMethod.isNullOrBlank()) {
+            val factory = load("danmakuFactoryClass", o.danmakuFactoryClass)
+            val ok = factory != null && !o.danmakuFactoryMethod.isNullOrBlank() &&
+                ProfileInspector.declaredMethods(factory).any {
+                    Modifier.isStatic(it.modifiers) && it.name == o.danmakuFactoryMethod &&
+                        it.parameterCount == 0 &&
+                        it.returnType.name == "com.dragon.community.kmp_video_danmaku.publish.k"
+                }
+            if (!ok) failures += "danmakuFactoryMethod"
         }
         return failures.toList()
     }

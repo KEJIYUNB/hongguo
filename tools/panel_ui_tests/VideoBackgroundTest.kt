@@ -34,7 +34,7 @@ class VideoBackgroundTest {
     @Before fun setup() {
         activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         Hooks.gPkg = "com.phoenix.read"
-        Hooks.gTargetVersionCode = 75117L
+        Hooks.gTargetVersionCode = 75232L
         Hooks.gMasterOn = true
         Hooks.gCurrentActivity = activity
         Hooks.gPrefs = activity.getSharedPreferences("solid-test", 0).apply { edit().clear().commit() }
@@ -129,6 +129,50 @@ class VideoBackgroundTest {
         assertNull(parent.background)
     }
 
+    @Test fun solidBackdropRemovesOnlyEmptyPlayerGradientEvenWhenPaused() {
+        val controls=android.widget.RelativeLayout(activity)
+        val wrapper=FrameLayout(activity)
+        val mask=androidx.constraintlayout.widget.ConstraintLayout(activity)
+        val other=androidx.constraintlayout.widget.ConstraintLayout(activity)
+        parent.addView(controls)
+        controls.addView(wrapper)
+        wrapper.addView(mask)
+        wrapper.addView(other)
+        val native=android.graphics.drawable.GradientDrawable()
+        val unrelated=android.graphics.drawable.GradientDrawable()
+        mask.background=native
+        other.background=unrelated
+        Hooks.topNames[other]="different_mask"
+        val paused=Hooks.gVideoPaused
+        try {
+            Hooks.gVideoPaused=true
+            for ((version,shade) in listOf(75232L to Color.WHITE,75164L to Color.LTGRAY,74332L to 0xffff9797.toInt())) {
+                Hooks.gPkg=if (version==74332L) TargetNames.OVERSEA_PACKAGE else TargetNames.CN_PACKAGE
+                Hooks.gTargetVersionCode=version
+                Hooks.topNames[controls]=if (version==74332L) "series_controller_content" else "i5b"
+                Hooks.topNames[mask]=if (version==74332L) "short_series_player_mask" else "i_q"
+                enable(shade)
+                assertEquals(shade,(round.background as ColorDrawable).color)
+                assertTrue("gradient survived on $version",mask.background == null || (mask.background as? ColorDrawable)?.color==Color.TRANSPARENT)
+                assertSame(unrelated,other.background)
+                assertEquals(View.VISIBLE,mask.visibility)
+                mask.addView(TextView(activity))
+                VideoBackground.refresh(parent)
+                assertSame(native,mask.background)
+                mask.removeAllViews()
+                VideoBackground.refresh(mask)
+                assertNotSame(native,mask.background)
+                VideoBackgroundStore.setEnabled(Hooks.gPrefs,false)
+                VideoBackground.refresh()
+                assertSame(native,mask.background)
+            }
+        } finally {
+            Hooks.gVideoPaused=paused
+            Hooks.gPkg=TargetNames.CN_PACKAGE
+            Hooks.gTargetVersionCode=CnHost.CODE
+        }
+    }
+
     @Test fun overseasWhitelistedVersionUsesSameNativeRoundContract() {
         Hooks.gPkg = "com.phoenix.read.oversea.gp"
         Hooks.gTargetVersionCode = 74332L
@@ -190,6 +234,35 @@ class VideoBackgroundTest {
         assertSame(native, other.background)
         VideoBackground.restore()
         assertNull(parent.background)
+    }
+
+    @Test fun legacyCommonBindAcceptsVideoDataAndNotAPlayerStateCallback() {
+        Hooks.gTargetVersionCode = 63599L
+        val saved = Hooks.gNames
+        try {
+            val holder = com.dragon.read.component.shortvideo.impl.v2.view.holder.c(parent)
+            Hooks.gNames = Hooks.Names(holder.javaClass.name, hostUiFamily = "native_views")
+            module = MainHook()
+            VideoBackground.install(module, holder.javaClass.classLoader!!)
+            val bind = module.hooks.keys.single { it.name == "a" }
+            assertEquals(3, bind.parameterCount)
+            assertTrue(module.hooks.keys.any { it.name == "setBackgroundDrawable" })
+            assertTrue(module.hooks.keys.any { it.name == "setBackgroundColor" })
+            VideoBackgroundStore.setEnabled(Hooks.gPrefs, true)
+            var calls = 0
+            invoke(bind, holder, listOf(com.dragon.read.video.VideoData(), com.dragon.read.component.shortvideo.api.model.m(), com.dragon.read.pages.video.a.a())) {
+                calls++
+                parent.setBackgroundColor(Color.RED)
+                null
+            }
+            assertEquals(1, calls)
+            assertEquals(Color.BLACK, (parent.background as ColorDrawable).color)
+            VideoBackground.restore()
+            assertEquals(Color.RED, (parent.background as ColorDrawable).color)
+        } finally {
+            Hooks.gNames = saved
+            Hooks.gTargetVersionCode = 75232L
+        }
     }
 
     @Test fun nativeBindStillExecutesOnceAndAppliesAfterRebinding() {

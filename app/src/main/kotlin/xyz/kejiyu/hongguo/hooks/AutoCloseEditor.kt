@@ -10,6 +10,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
+import xyz.kejiyu.hongguo.LogUtil
 import xyz.kejiyu.hongguo.SmoothDialog
 
 internal object AutoCloseEditor {
@@ -81,6 +82,54 @@ internal object AutoCloseEditor {
             }, LinearLayout.LayoutParams(-1, -2))
         }
         sheet.content.addView(actions)
+        sheet.content.addView(PanelUi.text(act, "提前提醒样式", 14f, p.text, true).apply { isAccessibilityHeading = true })
+        val endStyles = RadioGroup(act).apply {
+            orientation = RadioGroup.VERTICAL
+            tag = "KEJIYU_AUTO_CLOSE_END_STYLE"
+        }
+        for (style in AutoCloseEndStyle.entries) {
+            endStyles.addView(RadioButton(act).apply {
+                id = View.generateViewId()
+                tag = style.value
+                text = style.title
+                textSize = 14f
+                setTextColor(p.text)
+                buttonTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                    intArrayOf(p.accent, p.textSecondary))
+                minimumHeight = Hooks.dp(act, 48f)
+                isChecked = AutoCloseStore.endStyle(timed) == style
+            }, LinearLayout.LayoutParams(-1, -2))
+        }
+        sheet.content.addView(endStyles)
+        sheet.content.addView(PanelUi.text(act,
+            "“提前提醒样式”只决定提前 N 秒那次提醒长什么样：选“toast 样式”显示底部提示条（没有当前页面时退化为 toast），选“弹窗”在正在播放视频的页面弹一个窗口，里面写“还有 xx 秒”。两个是独立的：提前提醒和到点执行互不影响，到点按“到时执行”动作执行。推荐流正在播视频、剧集播放页、全屏播放页都算播放视频页面；提醒时不在播放视频的页面就等回到播放视频页面再弹。",
+            12f, p.textSecondary).apply {
+            setPadding(Hooks.dp(act, 4f), Hooks.dp(act, 4f), Hooks.dp(act, 4f), Hooks.dp(act, 8f))
+        })
+        sheet.content.addView(PanelUi.text(act, "提醒时暂停视频", 14f, p.text, true).apply { isAccessibilityHeading = true })
+        val pauseModes = RadioGroup(act).apply {
+            orientation = RadioGroup.VERTICAL
+            tag = "KEJIYU_AUTO_CLOSE_PAUSE_MODE"
+        }
+        for (mode in AutoClosePauseMode.entries) {
+            pauseModes.addView(RadioButton(act).apply {
+                id = View.generateViewId()
+                tag = mode.value
+                text = mode.title
+                textSize = 14f
+                setTextColor(p.text)
+                buttonTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                    intArrayOf(p.accent, p.textSecondary))
+                minimumHeight = Hooks.dp(act, 48f)
+                isChecked = AutoCloseStore.pauseMode(timed) == mode
+            }, LinearLayout.LayoutParams(-1, -2))
+        }
+        sheet.content.addView(pauseModes)
+        sheet.content.addView(PanelUi.text(act,
+            "关闭前提醒或到点弹窗出现时暂停视频。“停止计时”会冻结本轮到时时间，视频恢复播放后继续计时；“不停止计时”只暂停视频，倒计时继续。默认不停止计时。",
+            12f, p.textSecondary).apply {
+            setPadding(Hooks.dp(act, 4f), Hooks.dp(act, 4f), Hooks.dp(act, 4f), Hooks.dp(act, 8f))
+        })
         val reminder = PanelUi.text(act, "", 14f, p.accent, true).apply {
             tag = "KEJIYU_AUTO_CLOSE_REMINDER_MENU"
             gravity = Gravity.CENTER_VERTICAL
@@ -91,20 +140,35 @@ internal object AutoCloseEditor {
         }
         fun refreshReminder() {
             val seconds = AutoCloseStore.reminderSeconds(timed)
-            reminder.text = "关闭前提醒 · " + if (seconds == 0) "未开启 ›" else "剩余 $seconds 秒时提醒 ›"
+            reminder.text = "关闭前提醒 · " + if (seconds == 0) "未开启 ›"
+                else "剩余 $seconds 秒时提醒，显示 ${AutoCloseStore.reminderDisplaySeconds(timed)} 秒 ›"
         }
         refreshReminder()
         reminder.setOnClickListener { showReminder(act, p, timed) { refreshReminder(); onSaved() } }
         sheet.content.addView(reminder, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Hooks.dp(act, 8f) })
         sheet.content.addView(PanelUi.text(act,
-            "直接结束进程：关闭红果页面并结束主进程播放。退出到桌面：保留进程和页面，不主动停止后台播放。两个定时条件同时开启时，按先到期条件的选择执行。执行关闭后再次进入红果，开始新一轮计时。需要开启模块总开关和对应开关。",
+            "直接结束进程：关闭红果页面并结束主进程播放。退出到桌面：保留进程和页面，不主动停止后台播放。两个定时条件同时开启时，按先到期条件的选择执行。执行关闭后再次进入红果，开始新一轮计时。需要开启对应开关。",
             12f, p.textSecondary).apply {
             setPadding(Hooks.dp(act, 4f), Hooks.dp(act, 4f), Hooks.dp(act, 4f), Hooks.dp(act, 16f))
         })
+        fun checkedTag(group: RadioGroup): String? {
+            val selected = group.findViewById<RadioButton>(group.checkedRadioButtonId)
+            if (selected != null) return selected.tag as? String
+            for (index in 0 until group.childCount) {
+                val child = group.getChildAt(index)
+                if (child is RadioButton && child.isChecked) return child.tag as? String
+            }
+            return null
+        }
         sheet.setAction("保存设置") {
             val minutes = validate() ?: return@setAction
-            val action = AutoCloseAction.parse(actions.findViewById<RadioButton>(actions.checkedRadioButtonId)?.tag as? String)
+            val action = checkedTag(actions)?.let { AutoCloseAction.parse(it) } ?: AutoCloseStore.action(timed)
+            val pauseMode = checkedTag(pauseModes)?.let { AutoClosePauseMode.parse(it) } ?: AutoCloseStore.pauseMode(timed)
+            val endStyle = checkedTag(endStyles)?.let { AutoCloseEndStyle.parse(it) } ?: AutoCloseStore.endStyle(timed)
+            AutoCloseStore.setEndStyle(Hooks.gPrefs, timed, endStyle)
+            AutoCloseStore.setPauseMode(Hooks.gPrefs, timed, pauseMode)
             AutoCloseStore.setMinutes(Hooks.gPrefs, timed, minutes, action)
+            LogUtil.info("自动关闭设置已保存 | timed=$timed | minutes=$minutes | action=${action.value} | endStyle=${endStyle.value} | pauseMode=${pauseMode.value}")
             onSaved()
             dialog.dismiss()
         }
@@ -165,9 +229,34 @@ internal object AutoCloseEditor {
         sheet.content.addView(PanelUi.text(act,
             "例如填写 10，会在剩余 10 秒时提示“剩余 10 秒，即将结束红果进程”或“即将退出到桌面”。每轮只提醒一次，切到后台暂停。当前剩余时间不足设定秒数时立即提醒实际剩余秒数。两个条件同时开启时，只提醒先到期的条件。保存提醒不会重置倒计时，也不会开启定时功能。",
             13f, p.textSecondary))
+        val displayInput = EditText(act).apply {
+            id = View.generateViewId()
+            tag = "KEJIYU_AUTO_CLOSE_DISPLAY_SECONDS"
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setSingleLine(true)
+            setTextColor(p.text)
+            setHintTextColor(p.textSecondary)
+            backgroundTintList = ColorStateList.valueOf(p.accent)
+            minimumHeight = Hooks.dp(act, 56f)
+            setText(AutoCloseStore.reminderDisplaySeconds(timed).toString())
+            setSelectAllOnFocus(true)
+        }
+        sheet.content.addView(PanelUi.text(act, "提示显示时长（秒，1～60）", 14f, p.text, true).apply {
+            labelFor = displayInput.id
+        })
+        sheet.content.addView(displayInput, LinearLayout.LayoutParams(-1, -2))
+        fun validateDisplay(): Int? {
+            val seconds = AutoClosePolicy.parseDisplaySeconds(displayInput.text.toString())
+            displayInput.error = if (seconds == null) "请输入 1～60 的整数秒" else null
+            return seconds
+        }
+        displayInput.setOnFocusChangeListener { _, focused -> if (!focused) validateDisplay() }
+        sheet.content.addView(PanelUi.text(act, "显示时长仅控制提示卡片，不改变关闭倒计时；到时执行关闭仍会立即收起。",
+            12f, p.textSecondary))
         sheet.setAction("保存提醒") {
             val seconds = validate() ?: return@setAction
-            AutoCloseStore.setReminderSeconds(Hooks.gPrefs, timed, seconds)
+            val displaySeconds = validateDisplay() ?: return@setAction
+            AutoCloseStore.setReminderSeconds(Hooks.gPrefs, timed, seconds, displaySeconds)
             onSaved()
             dialog.dismiss()
         }
@@ -179,7 +268,7 @@ internal object AutoCloseEditor {
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Hooks.dp(act, 8f) })
         dialog.setContentView(sheet)
         dialog.setCanceledOnTouchOutside(true)
-        dialog.configureWindow(widthFraction = 0.90f, heightFraction = 0.78f, dimAmount = 0.35f,
+        dialog.configureWindow(widthFraction = 0.90f, heightFraction = 0.84f, dimAmount = 0.35f,
             softInputMode = android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         dialog.show()
     }

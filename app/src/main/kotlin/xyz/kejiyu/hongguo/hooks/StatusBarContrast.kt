@@ -67,6 +67,7 @@ internal object StatusBarContrast {
         var nativeAppearance = if (Build.VERSION.SDK_INT >= 30)
             activity.window.decorView.windowInsetsController?.systemBarsAppearance?.and(MODERN) ?: 0 else 0
         var dark: Boolean? = null
+        var loggedDark: Boolean? = null
         var sampledColor: Int? = null
         var sampledWidth = -1
         var sampledHeight = -1
@@ -96,6 +97,12 @@ internal object StatusBarContrast {
         val decor = current.decor.get() ?: return
         val dark = current.dark ?: return
         if (state !== current || !enabled(owner)) return
+        if (current.loggedDark != dark) {
+            current.loggedDark = dark
+            val color = current.sampledColor
+            val hex = if (color == null) "?" else String.format(java.util.Locale.US, "#%08X", color)
+            LogUtil.info("状态栏明暗 | dark=$dark | color=$hex | activity=${owner.javaClass.simpleName}")
+        }
         write {
             val ui = (decor.systemUiVisibility and LEGACY.inv()) or if (dark) LEGACY else 0
             if (ui != decor.systemUiVisibility) decor.systemUiVisibility = ui

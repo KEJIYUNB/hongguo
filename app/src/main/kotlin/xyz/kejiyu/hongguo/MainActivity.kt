@@ -17,10 +17,19 @@ import xyz.kejiyu.hongguo.hooks.TargetNames
 
 class MainActivity : Activity() {
 
+    companion object {
+        private const val LSPOSED_MANAGER_PACKAGE = "org.lsposed.manager"
+    }
+
     private lateinit var tvVersion: TextView
     private lateinit var tvTargetVersions: TextView
     private lateinit var tvStatus: TextView
     private lateinit var btnLauncherIcon: TextView
+    private lateinit var badgeXposed: View
+    private lateinit var badgeXposedDot: View
+    private lateinit var tvXposedStatus: TextView
+    private lateinit var tvLsposedStatus: TextView
+    private val xposedListener: () -> Unit = { applyXposedBadge() }
     private var currentVersion: String = ""
     private var launcherStateChanging = false
 
@@ -33,6 +42,14 @@ class MainActivity : Activity() {
         tvTargetVersions = findViewById(R.id.tv_target_versions)
         tvStatus = findViewById(R.id.tv_update_status)
         btnLauncherIcon = findViewById(R.id.btn_launcher_icon)
+        badgeXposed = findViewById(R.id.badge_xposed)
+        badgeXposedDot = findViewById(R.id.badge_xposed_dot)
+        tvXposedStatus = findViewById(R.id.tv_xposed_status)
+        tvLsposedStatus = findViewById(R.id.tv_lsposed_status)
+
+        XposedStatus.initialize(applicationContext)
+        applyXposedBadge()
+        applyLsposedStatus()
 
         currentVersion = BuildConfig.VERSION_NAME.substringBefore(' ').substringBefore('(')
         tvVersion.text = "模块 ${BuildConfig.VERSION_NAME.substringBefore(' ').substringBefore('(')}  ·  ${BuildConfig.VERSION_CODE}"
@@ -65,6 +82,38 @@ class MainActivity : Activity() {
         super.onResume()
         updateTargetVersionText()
         if (::btnLauncherIcon.isInitialized) updateLauncherIconButton()
+        XposedStatus.addListener(xposedListener)
+        applyXposedBadge()
+        applyLsposedStatus()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        XposedStatus.removeListener(xposedListener)
+    }
+
+    private fun applyXposedBadge() {
+        if (!::tvXposedStatus.isInitialized) return
+        val active = XposedStatus.isActive
+        tvXposedStatus.text = if (active) "启用" else "未启用"
+        tvXposedStatus.setTextColor(getColor(if (active) R.color.success else R.color.danger))
+        badgeXposed.setBackgroundResource(if (active) R.drawable.bg_badge_green else R.drawable.bg_badge_red)
+        badgeXposedDot.setBackgroundResource(if (active) R.drawable.bg_dot_small else R.drawable.bg_dot_small_red)
+    }
+
+    private fun applyLsposedStatus() {
+        if (!::tvLsposedStatus.isInitialized) return
+        val installed = isLsposedManagerInstalled()
+        tvLsposedStatus.text = if (installed) "已安装LSPosed" else "未安装LSPosed"
+        tvLsposedStatus.setTextColor(getColor(if (installed) R.color.success else R.color.danger))
+    }
+
+    private fun isLsposedManagerInstalled(): Boolean = try {
+        @Suppress("DEPRECATION")
+        packageManager.getPackageInfo(LSPOSED_MANAGER_PACKAGE, 0)
+        true
+    } catch (_: Throwable) {
+        false
     }
 
     private fun launcherAlias(): ComponentName =

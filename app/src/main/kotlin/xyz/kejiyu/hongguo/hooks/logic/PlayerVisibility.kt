@@ -4,10 +4,33 @@ import android.view.View
 import xyz.kejiyu.hongguo.LogUtil
 
 internal fun Hooks.syncShortVideoMask(holder: Any, restoreOnly: Boolean = false, scope: View? = null) {
+    if (isCnLegacy63599()) {
+        val page = shortVideoHolderRoot(holder) as? android.view.ViewGroup ?: return
+        val layer = direct(page, "f2p") as? android.view.ViewGroup ?: return
+        syncLegacyHomeGradient(layer, restoreOnly, scope)
+        return
+    }
     if (gNames.shortMaskField.isBlank()) return
     val name = shortVideoGradientName() ?: return
     val wrapper = findFieldValue(holder, gNames.shortMaskField) as? android.widget.FrameLayout ?: return
     val gradient = direct(wrapper, name) as? android.view.ViewGroup ?: return
+    syncPlayerGradient(gradient, restoreOnly, scope)
+}
+
+internal fun Hooks.syncLegacyHomeGradient(layer: android.view.ViewGroup, restoreOnly: Boolean = false, scope: View? = null) {
+    if (!isCnLegacy63599() || viewEntryName(layer) != "f2p" ||
+        layer.javaClass.name != "android.widget.RelativeLayout" ||
+        layer.parent?.javaClass?.name != "com.dragon.read.component.shortvideo.impl.shortserieslayer.progressbarlayer.ExpandSeekBarDragFrameLayout") return
+    for (index in 0 until layer.childCount) {
+        val wrapper = layer.getChildAt(index) as? android.widget.FrameLayout ?: continue
+        if (wrapper.javaClass.name != "com.dragon.read.component.shortvideo.impl.shortserieslayer.c.a") continue
+        val gradient = direct(wrapper, "f5u") as? android.view.ViewGroup ?: continue
+        if (gradient.javaClass.name != "androidx.constraintlayout.widget.ConstraintLayout") continue
+        syncPlayerGradient(gradient, restoreOnly || !inCnHomeFeed(layer), scope)
+    }
+}
+
+private fun Hooks.syncPlayerGradient(gradient: android.view.ViewGroup, restoreOnly: Boolean, scope: View?) {
     if (scope != null && !isDescendantOf(gradient, scope)) return
     if (isVideoRenderNode(gradient)) return
     val hide = !restoreOnly && gMasterOn && !pauseRestoreActive() && isInsideCurrentActivityDecor(gradient) &&
@@ -26,7 +49,8 @@ internal fun Hooks.syncShortVideoMask(holder: Any, restoreOnly: Boolean = false,
 }
 
 private fun Hooks.shortVideoGradientName(): String? = when {
-    gPkg == TargetNames.CN_PACKAGE && gTargetVersionCode == CnHost.CODE -> CnHost.GRADIENT
+    isCnLegacy63599() -> "f5u"
+    gPkg == TargetNames.CN_PACKAGE && CnHost.supportsFeedViewport(gTargetVersionCode) -> CnHost.GRADIENT
     gPkg == TargetNames.OVERSEA_PACKAGE && gTargetVersionCode == 74332L -> "short_series_player_mask"
     else -> null
 }
@@ -38,6 +62,14 @@ internal fun Hooks.syncShortVideoMasks(scope: View? = null) {
         if (scope.childCount == 0) {
             if (viewEntryName(scope) != shortVideoGradientName()) return
         } else if (scope !== gCurrentActivity?.window?.decorView && !isVideoEventView(scope)) return
+    }
+    if (isCnLegacy63599() && scope != null) {
+        val layer = generateSequence<View>(scope) { it.parent as? View }.take(4)
+            .firstOrNull { viewEntryName(it) == "f2p" } as? android.view.ViewGroup
+        if (layer != null) {
+            syncLegacyHomeGradient(layer, scope = scope)
+            return
+        }
     }
     for ((holder, _) in shortVideoHolderSnapshot()) syncShortVideoMask(holder, scope = scope)
 }
@@ -96,12 +128,11 @@ internal fun Hooks.setOneShortVideoControlsVisible(holder: Any, visible: Boolean
         try {
             val cleanScreenManager = findFieldValue(holder, gNames.shortCleanManagerField)
             if (cleanScreenManager != null && cleanScreenManager.javaClass != java.lang.Integer::class.java) {
-                val method = cleanScreenManager.javaClass.declaredMethods.firstOrNull {
-                    it.name == gNames.shortCleanManagerMethod && it.parameterCount == 1 && it.parameterTypes[0] == java.lang.Boolean.TYPE
-                }
+                val method = AdaptiveUiContracts.clearMethod(cleanScreenManager.javaClass, gNames.shortCleanManagerMethod)
                 if (method != null) {
                     method.isAccessible = true
-                    method.invoke(cleanScreenManager, false)
+                    if (method.parameterCount == 1) method.invoke(cleanScreenManager, false)
+                    else method.invoke(cleanScreenManager, false, true)
                     managerHandled = true
                 } else {
                     synchronized(gCleanManagerUnsupported) { gCleanManagerUnsupported.add(managerKey) }
@@ -145,10 +176,12 @@ internal fun Hooks.setOneShortVideoControlsVisible(holder: Any, visible: Boolean
 internal fun Hooks.restoreShortVideoNativeControls() {
     val holders = listOfNotNull(currentShortVideoHolder())
     for ((holder, _) in holders) {
-        if (!isShortVideoHolderVisible(holder) || !isInsideCurrentActivityDecor(shortVideoHolderRoot(holder))) continue
+        val root = shortVideoHolderRoot(holder) ?: continue
+        if (!isInsideCurrentActivityDecor(root)) continue
+        if (!isCnLegacy63599() && !isShortVideoHolderVisible(holder)) continue
         setOneShortVideoControlsVisible(holder, true)
         syncShortVideoMask(holder, restoreOnly = true)
-        shortVideoHolderRoot(holder)?.requestLayout()
+        root.requestLayout()
     }
 }
 

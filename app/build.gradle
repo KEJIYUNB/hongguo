@@ -11,8 +11,9 @@ android {
         applicationId 'xyz.kejiyu.hongguo'
         minSdk 29
         targetSdk 34
-        versionCode 20261220
-        versionName "1.1.2"
+        versionCode 20270102
+        versionName "1.1.4"
+        buildConfigField "String", "DIAGNOSTIC_BUILD_ID", '"' + new Date().format("yyyyMMdd-HHmmss", TimeZone.getTimeZone("UTC")) + '"' 
 
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
 
@@ -84,5 +85,7 @@ android {
 
 dependencies {
     compileOnly libs.libxposed.api
-    implementation 'org.luckypray:dexkit:2.2.0'
+    implementation files('libs/libxposed-service-interface-102.0.0.aar')
+    implementation files('libs/libxposed-service-102.0.0.aar')
+    implementation 'org.luckypray:dexkit:2.3.1'
 }

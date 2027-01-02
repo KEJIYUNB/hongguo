@@ -57,6 +57,7 @@ internal fun Hooks.rememberBottomLayoutState(v: View) {
 }
 
 internal fun Hooks.restoreBottomLayoutReclaim() {
+    CnSeriesBottomFill.restoreAll()
     if (!preserveCnSeriesViewportOnPause()) {
         internalViewMutation { CnSeriesBottomReserve.restore() }
     }
@@ -102,12 +103,13 @@ internal fun Hooks.collapseHomeBottomBackdrop(marker: View?) {
 }
 
 internal fun Hooks.isMainBottomNavContainer(v: View?): Boolean {
-    if (v !is ViewGroup || !isInsideCurrentActivityDecor(v)) return false
+    if (v !is ViewGroup) return false
     val name = v.javaClass.name
     if (name != "com.dragon.read.widget.BottomTabFrameLayout" &&
         name != "com.dragon.read.widget.BottomTabScaleLayout" &&
         name != "com.dragon.read.widget.BottomTabBarLayout") return false
-    synchronized(gKnownMainBottomNavViews) { gKnownMainBottomNavViews[v] = true }
+    if (!isInsideCurrentActivityDecor(v)) return false
+    gKnownMainBottomNavViews[v] = true
     return true
 }
 
@@ -122,17 +124,13 @@ internal fun Hooks.bottomTabsHidden(): Boolean {
 
 internal fun Hooks.scanTreeBottomTabs(view: View?) {
     if (view == null || isModulePanelView(view)) return
-    if (isMainBottomNavContainer(view) && !isInsideCurrentActivityDecor(view)) return
-    if (gMasterOn && gBottomTabsOn) {
+    if (LiquidGlassBar.enabled) LiquidGlassBar.sync(view)
+    if (gMasterOn && (gBottomTabsOn || LiquidGlassBar.enabled)) {
         if (isAdaptedHomePager(view)) syncHomeTabReserve(view) else syncHomeControlLayer(view)
     }
     BottomTabControls.apply(view)
-    if (isNativeMainBottomFrame(view)) collapseNativeMainBottomFrame(view)
-    else if (isMainBottomNavContainer(view) && !bottomTabsHidden()) restoreView(view)
-    if (isNativeVideoFeedBottomMask(view)) {
-        applyOptionalHide(view, gBottomTabsOn, gKnownBottomTabMasks, "bottomTabMaskHide")
-        if (!bottomTabsHidden()) restoreView(view)
-    }
+    if (isNativeMainBottomFrame(view) || isMainBottomNavContainer(view)) collapseNativeMainBottomFrame(view)
+    if (isNativeVideoFeedBottomMask(view)) collapseNativeVideoFeedBottomMask(view)
     if (view is ViewGroup) for (index in 0 until view.childCount) scanTreeBottomTabs(view.getChildAt(index))
 }
 

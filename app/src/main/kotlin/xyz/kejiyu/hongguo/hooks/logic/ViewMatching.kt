@@ -45,7 +45,8 @@ internal fun Hooks.isVideoRenderNode(v: View?): Boolean {
             name.contains("TTTextureView") || name.contains("TTSurfaceView") ||
             name == "android.view.TextureView" || name == "android.view.SurfaceView"
     }
-    if (nameMatches(v) || v !is ViewGroup || v.childCount > 8) return nameMatches(v)
+    if (nameMatches(v)) return true
+    if (v !is ViewGroup || v.childCount > 8) return false
     for (i in 0 until v.childCount) {
         if (nameMatches(v.getChildAt(i))) return true
     }
@@ -63,9 +64,11 @@ internal fun Hooks.blockVideoRenderHide(v: View, source: String): Boolean {
 internal fun Hooks.quickMatch(v: View?): Boolean {
     if (v == null || isVideoRenderNode(v) || isMainBottomNavContainer(v) || isNativeVideoFeedBottomMask(v)) return false
     LogUtil.incr("matchCall")
+    if (gNames.hostUiFamily == "native_views" && isVideoInfoBlock(v)) return true
     try { val id = v.id; if (id > 0 && gTargetIdSet.contains(id)) { LogUtil.incr("matchHit"); return true } } catch (_: Exception) {}
     try { if (v.javaClass.name in hideClasses) { LogUtil.incr("matchHit"); return true } } catch (_: Exception) {}
-    if (CatalogVisibilityPolicy.hideEntry(gMasterOn, gPlayerOn, pauseRestoreActive()) &&
+    val pauseBlock = pauseRestoreActive()
+    if (CatalogVisibilityPolicy.hideEntry(gMasterOn, gPlayerOn || gControlOn, pauseBlock) &&
         (isKnownFullSeriesEntry(v) || isHomeFullSeriesEntry(v)) && !inCnHomeFeed(v)) {
         LogUtil.incr("matchHit")
         return true
@@ -109,6 +112,8 @@ internal fun Hooks.isSeriesCornerSlot(view: View?): Boolean {
 
 internal fun Hooks.isFullscreenWatchControl(v: View?): Boolean {
     if (v == null) return false
+    if (gNames.fullscreenWatchField.isNotBlank() && v is TextView && v.text.toString().trim() == "全屏观看" &&
+        shortVideoHolderSnapshot().any { (holder, _) -> findFieldValue(holder, gNames.fullscreenWatchField) === v }) return true
     if (isCnPlayerLayout() && v is LinearLayout && v.childCount in 1..4) {
         val parent = v.parent as? ViewGroup
         val knownParent = viewEntryName(parent) == "jux"
@@ -140,10 +145,25 @@ internal fun Hooks.isInsideCurrentActivityDecor(v: View?): Boolean {
     return false
 }
 
+private var entryResources: java.lang.ref.WeakReference<android.content.res.Resources>? = null
+private val entryNames = android.util.SparseArray<String>()
+
 internal fun Hooks.viewEntryName(v: View?): String {
     if (v == null) return ""
     return try {
-        if (v.id > 0) v.resources.getResourceEntryName(v.id) else ""
+        val id = v.id
+        if (id <= 0) return ""
+        val resources = v.resources
+        if (id ushr 24 != 0x7f || android.os.Looper.myLooper() !== android.os.Looper.getMainLooper())
+            return resources.getResourceEntryName(id)
+        if (entryResources?.get() !== resources) {
+            entryNames.clear()
+            entryResources = java.lang.ref.WeakReference(resources)
+        }
+        entryNames[id] ?: resources.getResourceEntryName(id).also {
+            if (entryNames.size() >= 2048) entryNames.clear()
+            entryNames.put(id, it)
+        }
     } catch (_: Throwable) { "" }
 }
 

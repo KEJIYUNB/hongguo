@@ -19,8 +19,9 @@ import xyz.kejiyu.hongguo.UpdateChecker
 object Hooks {
     internal var gPrefs: SharedPreferences? = null
 
-    @Volatile internal var gMasterOn = false
+    @Volatile internal var gMasterOn = true
     internal var gStatusOn = false
+    @Volatile internal var gLastStatusBarHidden: Boolean? = null
     internal var gStatusPauseShowOn = false
     @Volatile internal var gStatusContrastOn = false
     internal const val STATUS_CONTRAST_PREF = "status_bar_auto_contrast"
@@ -41,6 +42,8 @@ object Hooks {
     internal var gDanmakuOn = false
     internal var gFullscreenWatchHideOn = false
     internal var gAutoFullscreenOn = false
+    internal var gLandscapeFlipOn = false
+    @Volatile internal var gLandscapeFlipDirection = LANDSCAPE_FLIP_FOLLOW_GRAVITY
     @Volatile internal var gAutoPlayOff = false
     internal var gPlayerOn = false
     internal var gAdOn = true
@@ -75,6 +78,10 @@ object Hooks {
     internal var gDefaultSpeed = 1.0f
     @Volatile internal var gManualSpeedPriority = false
     internal const val MANUAL_SPEED_PRIORITY_PREF = "manual_speed_priority"
+    @Volatile internal var gLongPressSpeed = 0f
+    internal const val LONG_PRESS_SPEED_PREF = "long_press_speed"
+    @Volatile internal var gLongPressHostSpeed = 0f
+    @Volatile internal var gLongPressSpeedUntil = 0L
     internal val gNativeSpeedScope = object : ThreadLocal<Int>() {
         override fun initialValue(): Int = 0
     }
@@ -115,6 +122,9 @@ object Hooks {
     internal const val DANMAKU_PREF = "danmaku_button_hide"
     internal const val FULLSCREEN_WATCH_PREF = "fullscreen_watch_hide"
     internal const val AUTO_FULLSCREEN_PREF = "auto_landscape_fullscreen"
+    internal const val LANDSCAPE_FLIP_PREF = "landscape_flip"
+    internal const val LANDSCAPE_FLIP_DIRECTION_PREF = "landscape_flip_direction"
+    internal const val LANDSCAPE_FLIP_FOLLOW_GRAVITY = -1
     internal const val AUTO_PLAY_OFF_PREF = "auto_play_off"
 
     internal var gOledProtectOn = false
@@ -223,6 +233,9 @@ object Hooks {
     )
 
     internal val gSeriesKindLoggedViews: MutableSet<View> =
+        java.util.Collections.newSetFromMap(java.util.WeakHashMap<View, Boolean>())
+
+    internal val gSeriesHideLoggedViews: MutableSet<View> =
         java.util.Collections.newSetFromMap(java.util.WeakHashMap<View, Boolean>())
 
     internal val gWatchPlayerPaddingReserves = java.util.Collections.synchronizedMap(
@@ -350,10 +363,14 @@ object Hooks {
             gPrefs = ctx.getSharedPreferences("kejiyu", 0)
             ControlOpacityStore.load(gPrefs!!)
             VideoBackgroundStore.load(gPrefs!!)
+            SeriesBottomFillStore.load(gPrefs!!)
             AutoCloseStore.load(gPrefs!!)
             StatusScreenPolicy.load(gPrefs!!)
+            WebDavBackupStore.load(gPrefs!!)
+            WebDavAutoBackup.install(ctx)
 
-            gMasterOn = gPrefs!!.getBoolean("master_on", false)
+            gMasterOn = true
+            OfficialIdentity.enabled = gPrefs!!.getBoolean(OfficialIdentity.PREF, true)
             StartupDestinationStore.load(gPrefs!!)
             gStatusOn = gPrefs!!.getBoolean("status_bar", false)
             gStatusPauseShowOn = gPrefs!!.getBoolean(STATUS_PAUSE_SHOW_PREF, false)
@@ -381,7 +398,9 @@ object Hooks {
             gBottomTabsOn = gPrefs!!.getBoolean(BOTTOM_TABS_HIDE_PREF, false)
             gBottomTabsIndividual = gPrefs!!.getBoolean(BOTTOM_TABS_MODE_PREF, false)
             MineSidebarControls.load(gPrefs!!)
+            HomeMenuControls.load(gPrefs!!)
             MineCardsControls.load(gPrefs!!)
+            MineBannerHide.load(gPrefs!!)
             gHiddenBottomTabs = BottomTabPolicy.decode(gPrefs!!.getString(BOTTOM_TABS_BLOCKED_PREF, "") ?: "")
             gHomeChannelsIndividual = gPrefs!!.getBoolean(HOME_CHANNEL_MODE_PREF, false)
             gHiddenHomeChannels = HomeChannelPolicy.decode(gPrefs!!.getString(HOME_CHANNEL_BLOCKED_PREF, "").orEmpty())
@@ -397,10 +416,15 @@ object Hooks {
             DanmakuLimit.enabled = gPrefs!!.getBoolean(DanmakuLimit.PREF, true)
             gFullscreenWatchHideOn = gPrefs!!.getBoolean(FULLSCREEN_WATCH_PREF, false)
             gAutoFullscreenOn = gPrefs!!.getBoolean(AUTO_FULLSCREEN_PREF, false)
+            gLandscapeFlipOn = gPrefs!!.getBoolean(LANDSCAPE_FLIP_PREF, false)
+            gLandscapeFlipDirection = gPrefs!!.getInt(LANDSCAPE_FLIP_DIRECTION_PREF, LANDSCAPE_FLIP_FOLLOW_GRAVITY)
             gAutoPlayOff = gPrefs!!.getBoolean(AUTO_PLAY_OFF_PREF, false)
             StartupHistory.enabled = gPrefs!!.getBoolean(StartupHistory.PREF, false)
             CloudControlUnlock.enabled = gPrefs!!.getBoolean(CloudControlUnlock.PREF, false)
-            LogUtil.info("prefs dump | master=$gMasterOn control=$gControlOn tabs=$gHomeTabsOn menu=$gHomeMenuOn search=$gHomeSearchOn videoInfo=$gVideoInfoOn status=$gStatusOn player=$gPlayerOn ad=$gAdOn refresh=$gRefreshOff topZone=$gTopZoneOn blockPugc=$gBlockPugcOn autoPlayOff=$gAutoPlayOff blockAppUpdate=$gBlockAppUpdate")
+            ListenModeUnlock.enabled = gPrefs!!.getBoolean(ListenModeUnlock.PREF, false)
+            BackgroundAudioOnly.enabled = gPrefs!!.getBoolean(BackgroundAudioOnly.PREF, false)
+            LogUtil.info("后台只播音频偏好 | enabled=${BackgroundAudioOnly.enabled} | key=${BackgroundAudioOnly.PREF}")
+            LiquidGlassBar.enabled = gPrefs!!.getBoolean(LiquidGlassBar.PREF, false)
             gPlayerOn = gPrefs!!.getBoolean("player_bar", false)
             gAdOn = gPrefs!!.getBoolean("ad_block", true)
             gCommentPromotionOn = gPrefs!!.getBoolean("comment_promotion_hide", false)
@@ -431,6 +455,8 @@ object Hooks {
             gDefaultSpeedOn = gPrefs!!.getBoolean(DEFAULT_SPEED_PREF, false)
             gDefaultSpeed = normalizeDefaultSpeed(gPrefs!!.getFloat(DEFAULT_SPEED_VALUE_PREF, 1.0f))
             gManualSpeedPriority = gPrefs!!.getBoolean(MANUAL_SPEED_PRIORITY_PREF, false)
+            gLongPressSpeed = normalizeLongPressSpeed(gPrefs!!.getFloat(LONG_PRESS_SPEED_PREF, 0f))
+            gLongPressSpeedUntil = 0L
             gDoubleTapCommentOn = gPrefs!!.getBoolean("double_tap_comment", false)
             gDoubleTapFullscreenOn = gPrefs!!.getBoolean(DOUBLE_TAP_FULLSCREEN_PREF, false)
             gOledProtectOn = gPrefs!!.getBoolean("oled_protect", false)
@@ -439,8 +465,10 @@ object Hooks {
             gDownloadOneDayEpisode = gPrefs!!.getInt(DOWNLOAD_LIMIT_EPISODE_PREF, DOWNLOAD_LIMIT_DEFAULT_VALUE)
             gDownloadOneDaySeries = gPrefs!!.getInt(DOWNLOAD_LIMIT_SERIES_PREF, DOWNLOAD_LIMIT_DEFAULT_VALUE)
             gDownloadTotalSeries = gPrefs!!.getInt(DOWNLOAD_LIMIT_TOTAL_PREF, DOWNLOAD_LIMIT_DEFAULT_VALUE)
+            LogUtil.info("prefs dump | master=$gMasterOn control=$gControlOn tabs=$gHomeTabsOn menu=$gHomeMenuOn search=$gHomeSearchOn videoInfo=$gVideoInfoOn status=$gStatusOn player=$gPlayerOn ad=$gAdOn refresh=$gRefreshOff topZone=$gTopZoneOn blockPugc=$gBlockPugcOn autoPlayOff=$gAutoPlayOff blockAppUpdate=$gBlockAppUpdate restorePause=$gRestoreControlsOnPause solidBg=${VideoBackgroundStore.enabled}/${String.format(java.util.Locale.US, "#%06X", VideoBackgroundStore.color and 0xffffff)} navBarOff=$gNavBarOff progressOff=$gProgressOff contrast=$gStatusContrastOn seriesFill=${SeriesBottomFillStore.enabled} bannerHide=${MineBannerHide.enabled}")
         }
         AutoClose.bind(ctx)
+        WebDavAutoBackup.refresh()
     }
 
     internal var defaultSpeedApplyTask: Runnable? = null
@@ -547,6 +575,10 @@ object Hooks {
     internal var gPauseCandidate: Runnable? = null
     internal var gPauseRevision = 0L
     internal val gUiFrameTask = Runnable { drainUiRefresh() }
+    @Volatile internal var gStartupTreeDirty = false
+    @Volatile internal var gStartupDrawUntil = 0L
+    internal var gStartupDrawHost: java.lang.ref.WeakReference<View>? = null
+    internal var gStartupDrawListener: android.view.ViewTreeObserver.OnPreDrawListener? = null
 
     @Volatile internal var gMasterRestorePending = false
     internal var gMasterRestoreApplying = false

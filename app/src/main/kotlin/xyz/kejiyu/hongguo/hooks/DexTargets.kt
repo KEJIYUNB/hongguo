@@ -79,6 +79,7 @@ internal data class TargetOverride(
     val speedControllerSourceField: String? = null,
     val speedControllerScopeMethod: String? = null,
     val speedControllerCommitMethod: String? = null,
+    val speedLayoutClass: String? = null,
     val speedLayoutTextMethod: String? = null,
     val downloadConfigClass: String? = null,
     val danmakuEntranceClass: String? = null,
@@ -100,10 +101,49 @@ internal data class TargetOverride(
     val shortCleanManagerMethod: String? = null,
     val autoplayPlayer: String? = null,
     val rightBindingMethods: List<String>? = null,
+    val playerSpeedMethod: String? = null,
+    val playerMediaKeyMethod: String? = null,
+    val resolutionPreferenceMode: String? = null,
+    val adVideoEndClass: String? = null,
+    val hostUiFamily: String? = null,
+    val fullscreenWatchField: String? = null,
+    val glassFrameClass: String? = null,
+    val glassBarClass: String? = null,
+    val glassTabListMethod: String? = null,
+    val glassItemClass: String? = null,
+    val glassTypeMethod: String? = null,
+    val glassTextMethod: String? = null,
+    val glassActivityClass: String? = null,
+    val glassSelectedField: String? = null,
+    val glassNavigateMethod: String? = null,
+    val watchStatRecordModel: String? = null,
+    val listenModeConfigHost: String? = null,
+    val listenModeConfigGetter: String? = null,
+    val listenModeEntryClass: String? = null,
+    val listenModeEntryMethod: String? = null,
+    val danmakuFactoryClass: String? = null,
+    val danmakuFactoryMethod: String? = null,
     val missed: Set<String> = emptySet(),
 )
 
 internal fun TargetOverride.merge(base: TargetOverride): TargetOverride = TargetOverride(
+    glassFrameClass = base.glassFrameClass ?: glassFrameClass,
+    glassBarClass = base.glassBarClass ?: glassBarClass,
+    glassTabListMethod = base.glassTabListMethod ?: glassTabListMethod,
+    glassItemClass = base.glassItemClass ?: glassItemClass,
+    glassTypeMethod = base.glassTypeMethod ?: glassTypeMethod,
+    glassTextMethod = base.glassTextMethod ?: glassTextMethod,
+    glassActivityClass = base.glassActivityClass ?: glassActivityClass,
+    glassSelectedField = base.glassSelectedField ?: glassSelectedField,
+    glassNavigateMethod = base.glassNavigateMethod ?: glassNavigateMethod,
+    watchStatRecordModel = base.watchStatRecordModel ?: watchStatRecordModel,
+    listenModeConfigHost = base.listenModeConfigHost ?: listenModeConfigHost,
+    listenModeConfigGetter = base.listenModeConfigGetter ?: listenModeConfigGetter,
+    listenModeEntryClass = base.listenModeEntryClass ?: listenModeEntryClass,
+    listenModeEntryMethod = base.listenModeEntryMethod ?: listenModeEntryMethod,
+    danmakuFactoryClass = base.danmakuFactoryClass ?: danmakuFactoryClass,
+    danmakuFactoryMethod = base.danmakuFactoryMethod ?: danmakuFactoryMethod,
+
     shortHolder = base.shortHolder ?: shortHolder,
     holderBaseS1 = base.holderBaseS1 ?: holderBaseS1,
     shortControlsMethod = base.shortControlsMethod ?: shortControlsMethod,
@@ -170,6 +210,7 @@ internal fun TargetOverride.merge(base: TargetOverride): TargetOverride = Target
     speedControllerSourceField = base.speedControllerSourceField ?: speedControllerSourceField,
     speedControllerScopeMethod = base.speedControllerScopeMethod ?: speedControllerScopeMethod,
     speedControllerCommitMethod = base.speedControllerCommitMethod ?: speedControllerCommitMethod,
+    speedLayoutClass = base.speedLayoutClass ?: speedLayoutClass,
     speedLayoutTextMethod = base.speedLayoutTextMethod ?: speedLayoutTextMethod,
     downloadConfigClass = base.downloadConfigClass ?: downloadConfigClass,
     danmakuEntranceClass = base.danmakuEntranceClass ?: danmakuEntranceClass,
@@ -191,10 +232,32 @@ internal fun TargetOverride.merge(base: TargetOverride): TargetOverride = Target
     shortCleanManagerMethod = base.shortCleanManagerMethod ?: shortCleanManagerMethod,
     autoplayPlayer = base.autoplayPlayer ?: autoplayPlayer,
     rightBindingMethods = base.rightBindingMethods ?: rightBindingMethods,
+    playerSpeedMethod = base.playerSpeedMethod ?: playerSpeedMethod,
+    playerMediaKeyMethod = base.playerMediaKeyMethod ?: playerMediaKeyMethod,
+    resolutionPreferenceMode = base.resolutionPreferenceMode ?: resolutionPreferenceMode,
+    adVideoEndClass = base.adVideoEndClass ?: adVideoEndClass,
+    hostUiFamily = base.hostUiFamily ?: hostUiFamily,
+    fullscreenWatchField = base.fullscreenWatchField ?: fullscreenWatchField,
     missed = missed + base.missed,
 )
 
 internal val TARGET_FIELDS = listOf(
+    "glassFrameClass",
+    "glassBarClass",
+    "glassTabListMethod",
+    "glassItemClass",
+    "glassTypeMethod",
+    "glassTextMethod",
+    "glassActivityClass",
+    "glassSelectedField",
+    "glassNavigateMethod",
+
+    "fullscreenWatchField",
+    "hostUiFamily",
+    "adVideoEndClass",
+    "resolutionPreferenceMode",
+    "playerMediaKeyMethod",
+    "playerSpeedMethod",
     "shortHolder",
     "holderBaseS1",
     "shortControlsMethod",
@@ -261,6 +324,7 @@ internal val TARGET_FIELDS = listOf(
     "speedControllerSourceField",
     "speedControllerScopeMethod",
     "speedControllerCommitMethod",
+    "speedLayoutClass",
     "speedLayoutTextMethod",
     "downloadConfigClass",
     "danmakuEntranceClass",
@@ -282,6 +346,13 @@ internal val TARGET_FIELDS = listOf(
     "shortCleanManagerMethod",
     "autoplayPlayer",
     "rightBindingMethods",
+    "watchStatRecordModel",
+    "listenModeConfigHost",
+    "listenModeConfigGetter",
+    "listenModeEntryClass",
+    "listenModeEntryMethod",
+    "danmakuFactoryClass",
+    "danmakuFactoryMethod",
 )
 
 internal val TARGET_LIST_FIELDS = setOf(
@@ -295,6 +366,22 @@ internal val TARGET_LIST_FIELDS = setOf(
 )
 
 internal val KEY_TO_FIELD = mapOf(
+    "glassFrameClass" to "glassFrameClass",
+    "glassBarClass" to "glassBarClass",
+    "glassTabListMethod" to "glassTabListMethod",
+    "glassItemClass" to "glassItemClass",
+    "glassTypeMethod" to "glassTypeMethod",
+    "glassTextMethod" to "glassTextMethod",
+    "glassActivityClass" to "glassActivityClass",
+    "glassSelectedField" to "glassSelectedField",
+    "glassNavigateMethod" to "glassNavigateMethod",
+
+    "fullscreenWatchField" to "fullscreenWatchField",
+    "hostUiFamily" to "hostUiFamily",
+    "adVideoEndClass" to "adVideoEndClass",
+    "resolutionPreferenceMode" to "resolutionPreferenceMode",
+    "playerMediaKeyMethod" to "playerMediaKeyMethod",
+    "playerSpeedMethod" to "playerSpeedMethod",
     "holder" to "shortHolder",
     "holderBase" to "holderBaseS1",
     "shortControlsMethod" to "shortControlsMethod",
@@ -354,6 +441,7 @@ internal val KEY_TO_FIELD = mapOf(
     "speedControllerMediaKeyMethod" to "speedControllerMediaKeyMethod",
     "speedControllerScopeMethod" to "speedControllerScopeMethod",
     "speedControllerCommitMethod" to "speedControllerCommitMethod",
+    "speedLayoutClass" to "speedLayoutClass",
     "speedLayoutTextMethod" to "speedLayoutTextMethod",
     "downloadConfigClass" to "downloadConfigClass",
     "danmakuEntranceClass" to "danmakuEntranceClass",
@@ -382,7 +470,21 @@ internal val KEY_TO_FIELD = mapOf(
     "shortCleanManagerMethod" to "shortCleanManagerMethod",
     "autoplayPlayer" to "autoplayPlayer",
     "rightBindingMethods" to "rightBindingMethods",
+    "watchStatRecordModel" to "watchStatRecordModel",
+    "listenModeConfigHost" to "listenModeConfigHost",
+    "listenModeConfigGetter" to "listenModeConfigGetter",
+    "listenModeEntryClass" to "listenModeEntryClass",
+    "listenModeEntryMethod" to "listenModeEntryMethod",
+    "danmakuFactoryClass" to "danmakuFactoryClass",
+    "danmakuFactoryMethod" to "danmakuFactoryMethod",
 )
+
+private const val WATCH_STAT_OWNER = "com.dragon.read.component.biz.impl.record.VideoRecordImpl"
+private const val LISTEN_CONFIG = "com.dragon.read.component.shortvideo.config.VideoListenModeConfig"
+private const val LISTEN_VIDEO = "com.dragon.read.component.shortvideo.data.saas.video.SaasVideoData"
+private const val LISTEN_DETAIL = "com.dragon.read.component.shortvideo.data.saas.video.SaasVideoDetailModel"
+private const val LISTEN_PACKAGE = "com.dragon.read.component.shortvideo.impl.listenmode."
+private const val DANMAKU_MESSAGE = "com.dragon.community.kmp_video_danmaku.publish.k"
 
 @OptIn(DexKitExperimentalApi::class)
 internal class DexTargetProbes(
@@ -446,6 +548,9 @@ internal class DexTargetProbes(
     private var holderClass: Class<*>? = null
     private var holderBaseClass: Class<*>? = null
     private var adapterClass: Class<*>? = null
+    private var playerClass: Class<*>? = null
+    private var nativeInfoClass: Class<*>? = null
+    private var nativeViewFamily = false
 
     fun results(): List<ProbeOutcome> = outcomes.toList()
 
@@ -506,34 +611,98 @@ internal class DexTargetProbes(
         step("定位全屏观看按钮") { probeFullscreenWatch() }
         step("定位清屏管理器") { probeCleanManager() }
         step("定位自动播放及右侧文字绑定") { probeRemainingControls() }
+        step("定位玻璃底栏与导航契约") { probeGlassNavigation() }
+        step("定位观看时长记录模型") { probeWatchStat() }
+        step("定位后台听剧配置与入口") { probeListenMode() }
+        step("定位弹幕消息工厂") { probeDanmakuPublish() }
         return acc
     }
 
+    private fun probeGlassNavigation(): TargetOverride {
+        val frameNames = classes("glass-frame") { matcher { className("com.dragon.read.widget.BottomTabFrameLayout", StringMatchType.Equals) } }
+        val barNames = classes("glass-bar") { matcher { className("com.dragon.read.widget.BottomTabBarLayout", StringMatchType.Equals) } }
+        val frames = boot(frameNames).filter { android.widget.FrameLayout::class.java.isAssignableFrom(it) }
+        val bars = boot(barNames).filter { android.view.ViewGroup::class.java.isAssignableFrom(it) && NewFeatureContracts.listGetter(it) != null }
+        val frame = frames.singleOrNull()
+        val bar = bars.singleOrNull()
+        fun hit(key: String, value: String?, count: Int = 0) {
+            record(key, if (value != null) ProbeState.HIT else if (count > 1) ProbeState.AMBIGUOUS else ProbeState.MISS,
+                value ?: "候选=$count")
+        }
+        hit("glassFrameClass", frame?.name, frames.size)
+        hit("glassBarClass", bar?.name, bars.size)
+        val list = bar?.let(NewFeatureContracts::listGetter)
+        val item = list?.let { NewFeatureContracts.element(it.genericReturnType) }
+        val type = item?.let(NewFeatureContracts::typeGetter)
+        val text = item?.let(NewFeatureContracts::textGetter)
+        val activities = boot(classes("glass-main-activity") { matcher {
+            className("com.dragon.read.pages.main.MainFragmentActivity", StringMatchType.Equals)
+        } }).filter { android.app.Activity::class.java.isAssignableFrom(it) }
+        val activity = activities.singleOrNull()
+        val navs = if (activity != null && type != null) NewFeatureContracts.navigation(activity, type.returnType) else emptyList()
+        val nav = navs.singleOrNull()
+        val fields = if (nav != null && type != null) {
+            val used = readFieldNames(nav)
+            activity!!.declaredFields.filter { it.type == type.returnType && it.name in used }
+        } else emptyList()
+        val selected = fields.singleOrNull()
+        hit("glassTabListMethod", list?.name)
+        hit("glassItemClass", item?.name)
+        hit("glassTypeMethod", type?.name)
+        hit("glassTextMethod", text?.name)
+        hit("glassActivityClass", activity?.name, activities.size)
+        hit("glassNavigateMethod", nav?.name, navs.size)
+        hit("glassSelectedField", selected?.name, fields.size)
+        return TargetOverride(glassFrameClass = frame?.name, glassBarClass = bar?.name,
+            glassTabListMethod = list?.name, glassItemClass = item?.name, glassTypeMethod = type?.name,
+            glassTextMethod = text?.name, glassActivityClass = activity?.name,
+            glassNavigateMethod = nav?.name, glassSelectedField = selected?.name)
+    }
+
     private fun probeHolder(): TargetOverride {
-        val direct = runCatching {
-            bridge.getClassesOrEmpty(keyOf("holder.classes")) {
-                searchPackages("com.dragon.read")
-                matcher { className("SingleVideoHolder", StringMatchType.Contains, false) }
-            }
-        }.onFailure { LogUtil.warn("DEX查询异常 | ${it.javaClass.simpleName}: ${it.message}") }.getOrDefault(emptyList())
-        val names = direct.map { it.className }
-        val loaded = boot(names).filter { ProfileInspector.isConcrete(it) }
-            .filter { it.simpleName == "SingleVideoHolder" && it.superclass != null && it.superclass != Any::class.java }
-            .singleOrNull()
+        val names = classes("holder.identity") {
+            matcher { usingStrings(listOf("SingleVideoHolder"), StringMatchType.Equals, false) }
+        } + classes("holder.residual") {
+            matcher { className("SingleVideoHolder", StringMatchType.Contains, false) }
+        }
+        val candidates = boot(names.distinct()).flatMap { type ->
+            listOfNotNull(type, runCatching { type.enclosingMethod?.declaringClass }.getOrNull(),
+                runCatching { type.enclosingClass }.getOrNull())
+        }.distinct().filter { type ->
+            ProfileInspector.isConcrete(type) && android.view.View::class.java.let { view ->
+                ProfileInspector.fields(type).any { view.isAssignableFrom(it.type) }
+            } && AdaptiveUiContracts.stateMethod(type) != null &&
+                generateSequence(type.superclass) { it.superclass }.any { it.name == "com.dragon.read.recyler.AbsRecyclerViewHolder" }
+        }
+        val loaded = candidates.singleOrNull()
         if (loaded == null) {
-            record("holder", ProbeState.MISS, "结构候选=${names.size}")
+            record("holder", if (candidates.isEmpty()) ProbeState.MISS else ProbeState.AMBIGUOUS,
+                "语义及继承候选=${candidates.map { it.name }}")
             return TargetOverride()
         }
         holderClass = loaded
-        record("holder", ProbeState.HIT, loaded.name)
-        val parent = runCatching { loaded.superclass }.getOrNull()?.takeIf { it != Any::class.java }
-        if (parent == null) {
-            record("holderBase", ProbeState.MISS, "无父类")
-            return TargetOverride(shortHolder = loaded.name)
-        }
+        val parent = loaded.superclass
         holderBaseClass = parent
+        record("holder", ProbeState.HIT, "${loaded.name} | 字符串/EnclosingMethod及播放器状态接口验证")
         record("holderBase", ProbeState.HIT, parent.name)
-        return TargetOverride(shortHolder = loaded.name, holderBaseS1 = parent.name)
+        val panels = boot(classes("nativeInfo.panel") {
+            matcher { usingStrings(listOf("ShortSeriesInfoPanel"), StringMatchType.Equals, false) }
+        }).filter { type -> android.widget.FrameLayout::class.java.isAssignableFrom(type) &&
+            ProfileInspector.fields(loaded).any { it.type == type } && type.declaredConstructors.any {
+                it.parameterTypes.contentEquals(arrayOf(android.content.Context::class.java, Integer.TYPE))
+            } }
+        val fragment = ProfileInspector.load("com.dragon.read.component.shortvideo.impl.v2.ShortSeriesSingleFragment", classLoader)
+        val dialogs = fragment?.let(::declaredMethods).orEmpty().filter {
+            it.returnType == android.app.Dialog::class.java && it.parameterTypes.map { p -> p.name } == listOf(
+                "android.content.Context", "com.dragon.read.component.shortvideo.api.model.CommentLaunchArgs")
+        }
+        nativeInfoClass = panels.singleOrNull()
+        nativeViewFamily = nativeInfoClass != null && dialogs.size == 1
+        val family = if (nativeViewFamily) "native_views" else "unknown"
+        record("hostUiFamily", ProbeState.HIT, "$family | panel=${nativeInfoClass?.name} | nativeCommentDialogs=${dialogs.size}")
+        return TargetOverride(shortHolder = loaded.name, holderBaseS1 = parent.name,
+            hostUiFamily = family, videoInfoHeaderClass = nativeInfoClass?.name)
+
     }
 
     private fun probeHolderBaseMethods(): TargetOverride {
@@ -691,7 +860,7 @@ internal class DexTargetProbes(
         }
 
     private fun maskViewFields(method: java.lang.reflect.Method): List<String> =
-        maskFieldCache.getOrPut("${method.declaringClass.name}.${method.name}") {
+        maskFieldCache.getOrPut(method.toGenericString()) {
             var found: List<String> = emptyList()
             runCatching {
                 bridge.withBridge { dex ->
@@ -714,7 +883,8 @@ internal class DexTargetProbes(
 
     private fun pickMaskField(methodName: String?, owner: Class<*>): String? {
         if (methodName.isNullOrBlank()) return null
-        val method = declaredMethods(owner).firstOrNull { it.name == methodName } ?: return null
+        val method = declaredMethods(owner).singleOrNull { it.name == methodName && it.returnType == Void.TYPE &&
+            it.parameterTypes.contentEquals(arrayOf(java.lang.Boolean.TYPE)) } ?: return null
         val names = maskViewFields(method).distinct()
         if (names.size == 1) return names.first()
         if (names.size > 1) {
@@ -723,6 +893,22 @@ internal class DexTargetProbes(
             mutable.singleOrNull()?.let { return it.name }
         }
         return pickText(methodName, owner)
+    }
+
+    private fun readFieldNames(method: java.lang.reflect.Method): Set<String> {
+        var result = emptySet<String>()
+        bridge.withBridge { dex ->
+            val query = org.luckypray.dexkit.query.FindMethod().apply { matcher {
+                declaredClass(method.declaringClass.name, StringMatchType.Equals)
+                name(method.name, StringMatchType.Equals)
+                paramTypes(*method.parameterTypes)
+                returnType(method.returnType)
+            } }
+            result = dex.findMethod(query).singleOrNull()?.usingFields.orEmpty()
+                .filter { it.usingType.isRead() && it.field.declaredClassName == method.declaringClass.name }
+                .map { it.field.fieldName }.toSet()
+        }
+        return result
     }
 
     private val fieldUseCache = HashMap<java.lang.reflect.Method, Set<String>>()
@@ -750,31 +936,35 @@ internal class DexTargetProbes(
     private fun declaredMethods(clazz: Class<*>): List<java.lang.reflect.Method> =
         runCatching { clazz.declaredMethods.toList() }.onFailure { LogUtil.warn("DEX查询异常 | ${it.javaClass.simpleName}: ${it.message}") }.getOrDefault(emptyList())
 
-    private val calleeCache = HashMap<String, Set<String>>()
-    private val stringCache = HashMap<String, Set<String>>()
+    private val calleeCache = HashMap<String, Boolean>()
+    private val stringCache = HashMap<String, Boolean>()
 
-    private fun methodsCallingIn(owner: Class<*>, calleeName: String): Set<String> =
-        calleeCache.getOrPut("${owner.name}#$calleeName") {
-            runCatching {
-                bridge.getMethodsOrEmpty(keyOf("call:${owner.name}:$calleeName")) {
-                    matcher {
-                        declaredClass(owner.name, StringMatchType.Equals, false)
-                        addInvoke(MethodMatcher().apply { name(calleeName, StringMatchType.Equals, false) })
-                    }
-                }.map { it.name }.toSet()
-            }.getOrElse { emptySet() }
+    private fun methodsCallingIn(method: java.lang.reflect.Method, calleeName: String): Boolean =
+        calleeCache.getOrPut("${method.toGenericString()}#$calleeName") {
+            val hits = bridge.getMethodsOrEmpty(keyOf("call:${method.toGenericString()}:$calleeName")) {
+                matcher {
+                    declaredClass(method.declaringClass.name, StringMatchType.Equals, false)
+                    name(method.name, StringMatchType.Equals, false)
+                    paramTypes(*method.parameterTypes)
+                    returnType(method.returnType)
+                    addInvoke(MethodMatcher().apply { name(calleeName, StringMatchType.Equals, false) })
+                }
+            }
+            hits.isNotEmpty()
         }
 
-    private fun methodsUsingIn(owner: Class<*>, value: String): Set<String> =
-        stringCache.getOrPut("${owner.name}#$value") {
-            runCatching {
-                bridge.getMethodsOrEmpty(keyOf("str:${owner.name}:$value")) {
-                    matcher {
-                        declaredClass(owner.name, StringMatchType.Equals, false)
-                        usingStrings(listOf(value), StringMatchType.Contains, false)
-                    }
-                }.map { it.name }.toSet()
-            }.getOrElse { emptySet() }
+    private fun methodsUsingIn(method: java.lang.reflect.Method, value: String): Boolean =
+        stringCache.getOrPut("${method.toGenericString()}#$value") {
+            val hits = bridge.getMethodsOrEmpty(keyOf("str:${method.toGenericString()}:$value")) {
+                matcher {
+                    declaredClass(method.declaringClass.name, StringMatchType.Equals, false)
+                    name(method.name, StringMatchType.Equals, false)
+                    paramTypes(*method.parameterTypes)
+                    returnType(method.returnType)
+                    usingStrings(listOf(value), StringMatchType.Contains, false)
+                }
+            }
+            hits.isNotEmpty()
         }
 
     private fun usesStringDirect(owner: Class<*>, methodName: String, value: String): Boolean = runCatching {
@@ -809,10 +999,10 @@ internal class DexTargetProbes(
     }
 
     private fun callsCallee(method: java.lang.reflect.Method, calleeName: String): Boolean =
-        method.name in methodsCallingIn(method.declaringClass, calleeName)
+        runCatching { methodsCallingIn(method, calleeName) }.getOrDefault(false)
 
     private fun usesString(method: java.lang.reflect.Method, value: String): Boolean =
-        method.name in methodsUsingIn(method.declaringClass, value)
+        runCatching { methodsUsingIn(method, value) }.getOrDefault(false)
 
     private fun pickRunner(owner: Class<*>, key: String, candidates: () -> List<String>): String? {
         val names = runCatching(candidates).onFailure { LogUtil.warn("DEX查询异常 | ${it.javaClass.simpleName}: ${it.message}") }.getOrDefault(emptyList()).distinct()
@@ -823,28 +1013,41 @@ internal class DexTargetProbes(
     }
 
     private fun probePlayer(): TargetOverride {
-        val hit = runCatching {
-            bridge.getClassesOrEmpty(keyOf("player.classes")) {
-                matcher {
-                    fields {
-                        add(org.luckypray.dexkit.query.matchers.FieldMatcher().apply {
-                            type("com.ss.ttvideoengine.TTVideoEngine")
-                        })
-                    }
-                    methods {
-                        add(MethodMatcher().apply { name("setPlaySpeed", StringMatchType.Equals, false) })
-                    }
-                }
+        val speeds = methods("player.speed.semantic") {
+            matcher {
+                paramTypes(Integer.TYPE)
+                returnType("void")
+                usingStrings(listOf("setPlaySpeed speed="), StringMatchType.Contains, false)
             }
-        }.onFailure { LogUtil.warn("DEX查询异常 | ${it.javaClass.simpleName}: ${it.message}") }.getOrDefault(emptyList()).map { it.className }
-        val loaded = boot(hit).filter { ProfileInspector.isConcrete(it) }
-        val best = loaded.maxByOrNull { ProfileInspector.fields(it).size }
-        if (best == null) {
-            record("shortPlayerClass", ProbeState.MISS, "候选=${hit.size}")
+        }
+        val named = methods("player.speed.named") {
+            matcher { name("setPlaySpeed", StringMatchType.Equals, false); paramTypes(Integer.TYPE); returnType("void") }
+        }
+        val stateInterface = holderClass?.let(AdaptiveUiContracts::stateMethod)?.parameterTypes?.first()
+        val candidates = (speeds + named).mapNotNull { hit ->
+            val owner = ProfileInspector.load(hit.className, classLoader) ?: return@mapNotNull null
+            if (!ProfileInspector.isConcrete(owner) || !AdaptiveUiContracts.isVideoEngine(owner) ||
+                stateInterface?.isAssignableFrom(owner) != true) return@mapNotNull null
+            declaredMethods(owner).singleOrNull { it.name == hit.name && it.returnType == Void.TYPE &&
+                !java.lang.reflect.Modifier.isStatic(it.modifiers) && it.parameterTypes.contentEquals(arrayOf(Integer.TYPE)) }
+        }.distinct()
+        val speed = candidates.singleOrNull()
+        if (speed == null) {
+            record("shortPlayerClass", if (candidates.isEmpty()) ProbeState.MISS else ProbeState.AMBIGUOUS,
+                "与 Holder 状态接口同源候选=${candidates.map { it.toGenericString() }}")
             return TargetOverride()
         }
-        record("shortPlayerClass", ProbeState.HIT, best.name)
-        return TargetOverride(shortPlayerClass = best.name, speedPlayer = best.name)
+        val owner = speed.declaringClass
+        playerClass = owner
+        val key = stateInterface?.methods?.filter { it.parameterCount == 0 && it.returnType == String::class.java }
+            ?.singleOrNull()?.let { slot -> declaredMethods(owner).singleOrNull {
+                it.name == slot.name && it.parameterCount == 0 && it.returnType == String::class.java
+            } }
+        record("shortPlayerClass", ProbeState.HIT, owner.name)
+        record("playerSpeedMethod", ProbeState.HIT, speed.toGenericString())
+        record("playerMediaKeyMethod", if (key != null) ProbeState.HIT else ProbeState.MISS, key?.name ?: "无唯一媒体键读取入口")
+        return TargetOverride(shortPlayerClass = owner.name, speedPlayer = owner.name,
+            playerSpeedMethod = speed.name, playerMediaKeyMethod = key?.name)
     }
 
     private fun probeSpeedController(): TargetOverride {
@@ -965,20 +1168,19 @@ internal class DexTargetProbes(
     }
 
     private fun probeResolution(): TargetOverride {
-        val classes = runCatching {
-            bridge.getClassesOrEmpty(keyOf("resolution.classes")) {
-                matcher {
-                    methods {
-                        add(MethodMatcher().apply { name("setPlaySpeed") })
-                    }
-                }
+        val classes = methods("resolution.model.config") {
+            matcher {
+                paramTypes("com.ss.ttvideoengine.model.VideoModel")
+                returnType("void")
+                addInvoke(MethodMatcher().apply { name("configResolution", StringMatchType.Equals, false) })
             }
-        }.onFailure { LogUtil.warn("DEX查询异常 | ${it.javaClass.simpleName}: ${it.message}") }.getOrDefault(emptyList()).map { it.className }
+        }.map { it.className }.distinct()
         val engineName = "com.ss.ttvideoengine.TTVideoEngine"
         val modelName = "com.ss.ttvideoengine.model.VideoModel"
         val resolutionName = "com.ss.ttvideoengine.Resolution"
         val candidates = boot(classes).filter { c ->
-            ProfileInspector.isConcrete(c) && ProfileInspector.fields(c).any { it.type.name == engineName } &&
+            ProfileInspector.isConcrete(c) && (playerClass == null || c == playerClass) &&
+                ProfileInspector.fields(c).any { it.type.name == engineName } &&
                 declaredMethods(c).any { m -> m.returnType == Void.TYPE &&
                     m.parameterTypes.singleOrNull()?.name == modelName }
         }
@@ -1021,15 +1223,18 @@ internal class DexTargetProbes(
             return found
         }
         val selectors = models.flatMap(::invokes).filter { method ->
-            java.lang.reflect.Modifier.isStatic(method.modifiers) && method.returnType.name == resolutionName &&
-                method.parameterTypes.map { it.name } == listOf(modelName, "[L$resolutionName;", "java.lang.String", "int")
+            method.returnType.name == resolutionName && (
+                method.parameterTypes.map { it.name } == listOf(modelName, "[L$resolutionName;", "java.lang.String", "int") ||
+                method.parameterTypes.map { it.name } == listOf("[L$resolutionName;", "java.lang.String")
+            )
         }.distinct()
         val preference = selectors.flatMap(::invokes).distinct().filter { method ->
-            java.lang.reflect.Modifier.isStatic(method.modifiers) && method.returnType.name == resolutionName &&
-                method.parameterTypes.contentEquals(arrayOf(String::class.java)) && usesStringDirect(
-                    method.declaringClass, method.name, "definition_cache",
-                )
+            method.returnType.name == resolutionName && method.parameterTypes.contentEquals(arrayOf(String::class.java)) &&
+                usesString(method, "definition_cache") &&
+                !java.lang.reflect.Modifier.isAbstract(method.modifiers)
         }.singleOrNull()
+        val mode = preference?.let { if (java.lang.reflect.Modifier.isStatic(it.modifiers)) "static" else "instance" }
+        record("resolutionPreferenceMode", if (mode != null) ProbeState.HIT else ProbeState.MISS, mode ?: "偏好调用类型未确认")
         record("resolutionPreferenceClass", if (preference != null) ProbeState.HIT else ProbeState.MISS,
             preference?.declaringClass?.name ?: "原生画质偏好读取入口未唯一定位，不主动切画质")
         record("resolutionPreferenceMethod", if (preference != null) ProbeState.HIT else ProbeState.MISS,
@@ -1047,6 +1252,7 @@ internal class DexTargetProbes(
             resolutionApplyMethod = apply?.name,
             resolutionPreferenceClass = preference?.declaringClass?.name,
             resolutionPreferenceMethod = preference?.name,
+            resolutionPreferenceMode = mode,
         )
     }
 
@@ -1212,7 +1418,10 @@ internal class DexTargetProbes(
             val owner = baseLoaded.single()
             val show = declaredMethods(owner).filter { it.returnType == Void.TYPE &&
                 !java.lang.reflect.Modifier.isStatic(it.modifiers) && it.parameterTypes.contentEquals(arrayOf(java.lang.Boolean.TYPE)) }
-            val method = show.singleOrNull()
+            val showHelpers = declaredMethods(owner).filter { callsCallee(it, "getShowAnimator") }.map { it.name }.toSet()
+            val method = show.singleOrNull() ?: show.filter { candidate ->
+                showHelpers.any { helper -> callsCallee(candidate, helper) }
+            }.singleOrNull()
             record("toolbarShowMethod", if (method != null) ProbeState.HIT else ProbeState.AMBIGUOUS, "候选=${show.map { it.name }}")
             out.copy(toolbarBase = owner.name, toolbarShowMethod = method?.name)
         } else {
@@ -1313,6 +1522,10 @@ internal class DexTargetProbes(
     }
 
     private fun probeCommentPromotion(): TargetOverride {
+        if (nativeViewFamily) {
+            record("commentPromotionStateClass", ProbeState.NATIVE, "当前调用原生 Dialog 评论，不安装 KMP 状态构造 Hook")
+            return TargetOverride()
+        }
         val candidates = boot(classes("commentPromotionState") {
             matcher { usingStrings(listOf("SeriesCommentListState(pageLoadStatus="), StringMatchType.Contains, false) }
         }).filter { CommentPromotionContract.constructor(it) != null }.distinctBy { it.name }
@@ -1556,21 +1769,51 @@ internal class DexTargetProbes(
             record("playTipView", ProbeState.MISS, "候选=${playTipLoaded.map { it.name }}")
             out
         }
-        val adEnd = out.adVideoEndShowMethod ?: run {
-            val cls = runCatching {
-                Class.forName("com.dragon.read.pages.video.layers.advideoendlayer.AdVideoEndLayer", false, classLoader)
-            }.getOrNull()
-            if (cls == null) null else declaredMethods(cls).filter { m ->
-                m.returnType == Void.TYPE && m.parameterCount == 0 && callsCallee(m, "execCommand")
-            }.map { it.name }.distinct().singleOrNull()
+        val adEntries = methods("adEnd.show.semantic") {
+            matcher {
+                paramTypes(); returnType("void")
+                usingStrings(listOf("show ad video end view"), StringMatchType.Contains, false)
+            }
+        }.mapNotNull { hit ->
+            val owner = ProfileInspector.load(hit.className, classLoader) ?: return@mapNotNull null
+            if (!ProfileInspector.isConcrete(owner) || declaredMethods(owner).none {
+                    it.name == "handleVideoEvent" && it.parameterCount == 1 && it.returnType == java.lang.Boolean.TYPE
+                }) return@mapNotNull null
+            declaredMethods(owner).singleOrNull { it.name == hit.name && it.parameterCount == 0 && it.returnType == Void.TYPE }
+        }.distinct()
+        val adViews = classes("adEnd.view") {
+            matcher {
+                methods {
+                    add(MethodMatcher().apply { name("getShowAnimator", StringMatchType.Equals, false); paramTypes() })
+                    add(MethodMatcher().apply { name("getDismissAnimator", StringMatchType.Equals, false); paramTypes() })
+                }
+            }
+        }.let(::boot).filter { type ->
+            ProfileInspector.isConcrete(type) && android.widget.FrameLayout::class.java.isAssignableFrom(type) &&
+                type.declaredFields.count { android.animation.Animator::class.java.isAssignableFrom(it.type) } == 2 &&
+                type.declaredFields.count { android.widget.TextView::class.java.isAssignableFrom(it.type) } == 2 &&
+                type.declaredFields.any { it.type.name.contains("AdModel") } &&
+                declaredMethods(type).any {
+                    it.name == "getShowAnimator" && it.parameterCount == 0 &&
+                        it.returnType.name == "android.animation.Animator"
+                } &&
+                declaredMethods(type).any {
+                    it.name == "getDismissAnimator" && it.parameterCount == 0 &&
+                        it.returnType.name == "android.animation.Animator"
+                }
         }
-        out = if (adEnd != null) {
-            record("adVideoEndShowMethod", ProbeState.HIT, adEnd)
-            out.copy(adVideoEndShowMethod = adEnd)
-        } else {
-            record("adVideoEndShowMethod", ProbeState.MISS, "未定位")
-            out
+        val adByView = adViews.mapNotNull { type ->
+            val show = declaredMethods(type).singleOrNull {
+                it.parameterCount == 0 && it.returnType == Void.TYPE && callsCallee(it, "getShowAnimator")
+            } ?: return@mapNotNull null
+            type to show
         }
+        val ad = adEntries.singleOrNull()?.let { it.declaringClass to it } ?: adByView.singleOrNull()
+        record("adVideoEndClass", if (ad != null) ProbeState.HIT else ProbeState.MISS,
+            ad?.first?.name ?: "片尾广告语义候选=${adEntries.size} 视图候选=${adViews.map { it.name }}")
+        record("adVideoEndShowMethod", if (ad != null) ProbeState.HIT else ProbeState.MISS, ad?.second?.name ?: "未定位")
+        out = out.copy(adVideoEndClass = ad?.first?.name, adVideoEndShowMethod = ad?.second?.name)
+
         return out
     }
 
@@ -1596,35 +1839,37 @@ internal class DexTargetProbes(
                 }
             }
         }.let(::boot).filter { android.view.View::class.java.isAssignableFrom(it) && ProfileInspector.isConcrete(it) }
+        val cn = appTag.contains(":${TargetNames.CN_PACKAGE}:")
+        val oversea = appTag.contains(":${TargetNames.OVERSEA_PACKAGE}:74332:")
+        val shareRenderer = if (oversea) classes("rightCaption.shareRenderer") {
+            matcher { usingStrings(listOf("ssbiz.share.ui.KmpSeriesShareViewRenderer.Content"), StringMatchType.Contains, false) }
+        }.let(::boot).filter { it in widgets && NewFeatureContracts.rightBinding(it) != null }.singleOrNull() else null
         fun bindingShape(method: java.lang.reflect.Method): Boolean {
             val arg = method.parameterTypes.singleOrNull() ?: return false
             return method.returnType == Void.TYPE && !java.lang.reflect.Modifier.isStatic(method.modifiers) &&
                 arg.isInterface && declaredMethods(arg).isEmpty() && !arg.name.startsWith("android.") &&
                 !arg.name.startsWith("java.") && !arg.name.startsWith("kotlin.")
         }
-        val bindingTypes = widgets.flatMap { declaredMethods(it) }.filter { bindingShape(it) && callsCallee(it, "setVisibility") }
+        val bindingTypes = widgets.flatMap { if (oversea) listOfNotNull(NewFeatureContracts.rightBinding(it)) else declaredMethods(it) }
+            .filter { bindingShape(it) && callsCallee(it, "setVisibility") }
             .map { it.parameterTypes.single() }.distinct()
         val bindingType = bindingTypes.singleOrNull()
         val entries = widgets.mapNotNull { type ->
             val all = declaredMethods(type)
-            val role = when {
-                type.name.contains(".ssbiz.like.ui.") -> "LIKE"
-                type.name.contains(".ssbiz.collect.ui.") -> "FAVORITE"
-                all.any { it.name == "getOnGuideFinished" } -> "COMMENT"
-                all.any { it.name == "getLongPressDetector" } -> "SHARE"
-                else -> return@mapNotNull null
-            }
-            val bind = all.filter { bindingShape(it) && it.parameterTypes.single() == bindingType }.singleOrNull() ?: return@mapNotNull null
+            val role = NewFeatureContracts.rightRole(type, shareRenderer) ?: return@mapNotNull null
+            val bind = if (oversea) NewFeatureContracts.rightBinding(type)?.takeIf {
+                it.parameterTypes.single() == bindingType
+            } else all.filter { bindingShape(it) && it.parameterTypes.single() == bindingType }.singleOrNull()
+            if (bind == null) return@mapNotNull null
             role to "$role|${type.name}|${bind.name}|${bind.parameterTypes.single().name}"
         }.distinct()
         val roles = entries.map { it.first }.toSet()
         val complete = roles == setOf("LIKE", "FAVORITE", "COMMENT", "SHARE")
         val bindings = entries.map { it.second }.sorted()
-        val cn = appTag.contains(":${TargetNames.CN_PACKAGE}:")
-        val nativeBinding = appTag.contains(":${TargetNames.OVERSEA_PACKAGE}:74332:")
-        record("rightBindingMethods", if (cn && complete) ProbeState.HIT else if (nativeBinding) ProbeState.NATIVE else if (!cn || entries.isEmpty()) ProbeState.MISS else ProbeState.AMBIGUOUS,
-            if (cn) "绑定=$bindings | bindingType=${bindingType?.name}" else "国际版保留原生绑定，不安装国版文字恢复 Hook")
-        return TargetOverride(autoplayPlayer = auto?.name, rightBindingMethods = bindings.takeIf { cn && complete })
+        val enabled = cn || oversea
+        record("rightBindingMethods", if (enabled && complete) ProbeState.HIT else if (!enabled || entries.isEmpty()) ProbeState.MISS else ProbeState.AMBIGUOUS,
+            "绑定=$bindings | bindingType=${bindingType?.name}")
+        return TargetOverride(autoplayPlayer = auto?.name, rightBindingMethods = bindings.takeIf { enabled && complete })
     }
 
     private fun probeCleanManager(): TargetOverride {
@@ -1632,23 +1877,22 @@ internal class DexTargetProbes(
         val toggles = methods("cleanManager.toggle") {
             matcher { usingStrings(listOf("clear_screen_on", "clear_screen_off"), StringMatchType.Equals, false) }
         }
-        val owners = toggles.map { it.className }.toSet()
-        val fields = ProfileInspector.fields(holder).filter { field ->
+        val candidates = ProfileInspector.fields(holder).filter { field ->
             !java.lang.reflect.Modifier.isStatic(field.modifiers) && !field.type.isPrimitive &&
                 ProfileInspector.fields(field.type).any { java.util.Set::class.java.isAssignableFrom(it.type) } &&
-                declaredMethods(field.type).count { it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(java.lang.Boolean.TYPE)) } == 1
-        }.filter { field ->
-            val owner = ProfileInspector.fields(holder).firstOrNull { it.name == field.name } ?: return@filter false
-            toggles.any { dex ->
-                val cls = ProfileInspector.load(dex.className, classLoader) ?: return@any false
-                if (!cls.isAssignableFrom(holder)) return@any false
-                declaredMethods(cls).filter { it.name == dex.name }.any { owner.name in fieldNamesUsedBy(it) }
+                AdaptiveUiContracts.clearMethod(field.type) != null
+        }.filter { field -> toggles.any { hit ->
+            val owner = ProfileInspector.load(hit.className, classLoader) ?: return@any false
+            owner.isAssignableFrom(holder) && declaredMethods(owner).filter { it.name == hit.name }.any {
+                field.name in fieldNamesUsedBy(it)
             }
-        }
-        val field = fields.singleOrNull()
-        val method = field?.type?.let(::declaredMethods)?.singleOrNull { it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(java.lang.Boolean.TYPE)) }
-        record("shortCleanManagerField", if (field != null) ProbeState.HIT else if (fields.isEmpty()) ProbeState.MISS else ProbeState.AMBIGUOUS, "候选=${fields.map { it.name }} | owners=$owners")
-        record("shortCleanManagerMethod", if (method != null) ProbeState.HIT else ProbeState.MISS, method?.name ?: "清屏退出入口未定位")
+        } }
+        val field = candidates.singleOrNull()
+        val method = field?.type?.let { AdaptiveUiContracts.clearMethod(it) }
+        record("shortCleanManagerField", if (field != null) ProbeState.HIT else ProbeState.MISS,
+            "当前Holder清屏服务候选=${candidates.map { it.name }}")
+        record("shortCleanManagerMethod", if (method != null) ProbeState.HIT else ProbeState.MISS,
+            method?.toGenericString() ?: "当前清屏服务没有唯一的已知调用签名")
         return TargetOverride(shortCleanManagerField = field?.name, shortCleanManagerMethod = method?.name)
     }
 
@@ -1674,7 +1918,11 @@ internal class DexTargetProbes(
         val dataFields = holder?.let(ProfileInspector::fields).orEmpty().filter {
             !java.lang.reflect.Modifier.isStatic(it.modifiers) && it.type.name == AutoFullscreenContract.DATA_CLASS
         }
-        val data = dataFields.singleOrNull()
+        val chain = holder?.let { h -> generateSequence(h) { it.superclass }.takeWhile { it != Any::class.java }.toList() }
+            .orEmpty()
+        val data = if (dataFields.size <= 1) dataFields.singleOrNull() else dataFields.maxByOrNull { field ->
+            chain.indexOf(field.declaringClass)
+        }
         record("fullscreenDataField", if (data != null) ProbeState.HIT else if (dataFields.isEmpty()) ProbeState.MISS else ProbeState.AMBIGUOUS,
             "候选=${dataFields.map { it.name }}")
         return TargetOverride(
@@ -1716,11 +1964,31 @@ internal class DexTargetProbes(
         }
         return TargetOverride(
             danmakuEntranceClass = danmaku,
-            videoInfoHeaderClass = findView("videoInfoHeaderClass", "ShortSeriesInfoHeaderView"),
+            videoInfoHeaderClass = nativeInfoClass?.name?.also {
+                record("videoInfoHeaderClass", ProbeState.HIT, "$it | Holder自有原生作品面板")
+            } ?: findView("videoInfoHeaderClass", "ShortSeriesInfoHeaderView"),
         )
     }
 
     private fun probeFullscreenWatch(): TargetOverride {
+        if (nativeViewFamily) {
+            val base = holderBaseClass ?: return TargetOverride()
+            val fieldNames = methods("fullscreenWatch.nativeText") {
+                matcher {
+                    declaredClass(base.name, StringMatchType.Equals, false)
+                    returnType("void"); paramTypes()
+                    usingStrings(listOf("全屏观看"), StringMatchType.Equals, false)
+                }
+            }.flatMap { hit -> declaredMethods(base).filter {
+                it.name == hit.name && it.parameterCount == 0 && it.returnType == Void.TYPE
+            }.flatMap { fieldNamesUsedBy(it) } }.distinct()
+            val field = base.declaredFields.filter { it.name in fieldNames &&
+                !java.lang.reflect.Modifier.isStatic(it.modifiers) && android.widget.TextView::class.java.isAssignableFrom(it.type)
+            }.singleOrNull()
+            record("fullscreenWatchField", if (field != null) ProbeState.HIT else ProbeState.MISS,
+                field?.let { "${base.name}.${it.name} | 当前Holder自行创建的全屏文字入口" } ?: "原生全屏入口字段不唯一")
+            return TargetOverride(fullscreenWatchField = field?.name)
+        }
         if (appTag.startsWith("hongguo:com.phoenix.read:${CnHost.CODE}:")) {
             record("fullscreenWatchClass", ProbeState.NATIVE, "当前国版使用原生全屏文字及父容器识别，不查询国际版独立按钮布局")
             return TargetOverride()
@@ -1754,45 +2022,59 @@ internal class DexTargetProbes(
     }
 
     private fun probeProgressBar(): TargetOverride {
-        val primary = classes("progress.primary") {
+        val candidates = classes("progress.primary") {
             matcher { className("SSSeekBarFixed", StringMatchType.Contains, false) }
         }.let(::boot).filter {
-            ProfileInspector.isConcrete(it) && android.view.View::class.java.isAssignableFrom(it) && it.simpleName == "SSSeekBarFixed" && it.name.startsWith("com.dragon.read.component.seriessdk.ui.progressbarlayer.")
+            ProfileInspector.isConcrete(it) && android.view.View::class.java.isAssignableFrom(it) &&
+                it.simpleName == "SSSeekBarFixed"
         }
-        val main = primary.singleOrNull()
-        record("progressBar", if (main != null) ProbeState.HIT else if (primary.isEmpty()) ProbeState.MISS else ProbeState.AMBIGUOUS,
-            "候选=${primary.map { it.name }}")
+        val preferred = candidates.filter { it.name.startsWith("com.dragon.read.component.seriessdk.ui.progressbarlayer.") }
+        val fieldTypes = holderClass?.let(ProfileInspector::fields).orEmpty().map { it.type }
+        val composites = fieldTypes.filter { type ->
+            android.view.ViewGroup::class.java.isAssignableFrom(type) && type.methods.any {
+                it.name == "getSeekBar" && it.parameterCount == 0 && android.view.View::class.java.isAssignableFrom(it.returnType)
+            } && type.methods.any { it.name == "getThumbView" && it.parameterCount == 0 } &&
+                type.methods.any { it.name == "getLottieView" && it.parameterCount == 0 }
+        }.distinct()
+        val seekBars = composites.flatMap { type ->
+            type.methods.filter { it.name == "getSeekBar" && it.parameterCount == 0 }.map { it.returnType }
+        }
+        val main = preferred.singleOrNull() ?: AdaptiveUiContracts.progressBase(candidates, fieldTypes + seekBars)
+        record("progressBar", if (main != null) ProbeState.HIT else if (candidates.isEmpty()) ProbeState.MISS else ProbeState.AMBIGUOUS,
+            "选中=${main?.name} | 候选=${candidates.map { it.name }} | holderFields=${seekBars.map { it.name }}")
         val hits = classes("progressAlt.classes") {
             matcher {
                 methods { add(MethodMatcher().apply { name("getSeekBarLoadingLottieView", StringMatchType.Equals, false) }) }
             }
         }
-        val loaded = boot(hits).filter { ProfileInspector.isConcrete(it) && android.view.ViewGroup::class.java.isAssignableFrom(it) }
-        val alternate = loaded.singleOrNull()
-        record("progressBarAlt", if (alternate != null) ProbeState.HIT else if (loaded.isEmpty()) ProbeState.MISS else ProbeState.AMBIGUOUS,
-            "候选=${loaded.map { it.name }}")
+        val native = boot(hits).filter { ProfileInspector.isConcrete(it) && android.view.ViewGroup::class.java.isAssignableFrom(it) }
+        val alternate = native.singleOrNull() ?: composites.singleOrNull()
+        record("progressBarAlt", if (alternate != null) ProbeState.HIT else if ((native + composites).isEmpty()) ProbeState.MISS else ProbeState.AMBIGUOUS,
+            "候选=${(native + composites).map { it.name }}")
         return TargetOverride(progressBar = main?.name, progressBarAlt = alternate?.name)
     }
 
     private fun probeSpeedLayout(): TargetOverride {
-        val loaded = runCatching {
-            Class.forName("com.dragon.read.component.seriessdk.ui.titlebar.VideoSpeedLayout", false, classLoader)
-        }.getOrNull()
-        if (loaded == null) {
-            record("speedLayoutTextMethod", ProbeState.MISS, "VideoSpeedLayout 不存在")
-            return TargetOverride()
-        }
-        val hit = declaredMethods(loaded).filter {
-            it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(java.lang.Float.TYPE)) &&
-                callsCallee(it, "getSpeedTextView")
-        }.map { it.name }.distinct()
-        return if (hit.size == 1) {
-            record("speedLayoutTextMethod", ProbeState.HIT, hit.first())
-            TargetOverride(speedLayoutTextMethod = hit.first())
-        } else {
-            record("speedLayoutTextMethod", ProbeState.MISS, "候选=$hit")
-            TargetOverride()
-        }
+        val candidates = methods("speedLayout.text") {
+            matcher {
+                returnType("void")
+                paramTypes(java.lang.Float.TYPE)
+                addInvoke(MethodMatcher().apply { name("getSpeedTextView", StringMatchType.Equals, false) })
+            }
+        }.mapNotNull { hit ->
+            val owner = ProfileInspector.load(hit.className, classLoader) ?: return@mapNotNull null
+            if (!android.view.View::class.java.isAssignableFrom(owner)) return@mapNotNull null
+            if (declaredMethods(owner).none { it.name == "getSpeedTextView" && it.parameterCount == 0 &&
+                    android.widget.TextView::class.java.isAssignableFrom(it.returnType) }) return@mapNotNull null
+            declaredMethods(owner).singleOrNull { it.name == hit.name && it.returnType == Void.TYPE &&
+                it.parameterTypes.contentEquals(arrayOf(java.lang.Float.TYPE)) }
+        }.distinct()
+        val selected = candidates.singleOrNull()
+        record("speedLayoutClass", if (selected != null) ProbeState.HIT else if (candidates.isEmpty()) ProbeState.MISS else ProbeState.AMBIGUOUS,
+            "候选=${candidates.map { it.toGenericString() }}")
+        record("speedLayoutTextMethod", if (selected != null) ProbeState.HIT else ProbeState.MISS,
+            selected?.name ?: "倍速标题更新入口缺失或不唯一")
+        return TargetOverride(speedLayoutClass = selected?.declaringClass?.name, speedLayoutTextMethod = selected?.name)
     }
 
     private fun probeDownload(): TargetOverride {
@@ -2046,11 +2328,109 @@ internal class DexTargetProbes(
             !java.lang.reflect.Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE &&
                 it.parameterTypes.contentEquals(arrayOf(android.os.Bundle::class.java, String::class.java))
         }.map { it.name }.distinct().singleOrNull()
+
+    private fun probeWatchStat(): TargetOverride {
+        val owner = ProfileInspector.load(WATCH_STAT_OWNER, classLoader)
+        if (owner == null) {
+            record("watchStatRecordModel", ProbeState.MISS, "VideoRecordImpl 不存在")
+            return TargetOverride()
+        }
+        val methods = ProfileInspector.declaredMethods(owner).mapNotNull { method ->
+            val model = ProfileInspector.uploadRecordModel(method) ?: return@mapNotNull null
+            method to model
+        }
+        val preferred = methods.filter { it.first.name == "doUploadVideoRecord" }.ifEmpty { methods }
+        val candidates = preferred.distinctBy { it.second.name }
+        val model = candidates.singleOrNull()?.second
+        record("watchStatRecordModel", when {
+            model != null -> ProbeState.HIT
+            candidates.isEmpty() -> ProbeState.MISS
+            else -> ProbeState.AMBIGUOUS
+        }, model?.let { "${it.name} <- ${preferred.first { pair -> pair.second == it }.first.name}" } ?: "候选=${candidates.size}")
+        return TargetOverride(watchStatRecordModel = model?.name)
+    }
+
+    private fun probeListenMode(): TargetOverride {
+        val config = ProfileInspector.load(LISTEN_CONFIG, classLoader)
+        val getters = config?.let { type ->
+            type.declaredFields
+                .filter {
+                    java.lang.reflect.Modifier.isStatic(it.modifiers) && it.type != type &&
+                        it.type.enclosingClass == type && !it.type.isPrimitive && !it.type.isArray
+                }
+                .map { it.type }.distinct()
+                .flatMap { host ->
+                    ProfileInspector.declaredMethods(host).filter { method ->
+                        method.parameterCount == 0 && method.returnType == type
+                    }
+                }
+        }.orEmpty().distinctBy { it.declaringClass.name + "#" + it.name }
+        val getter = getters.singleOrNull()
+        record("listenModeConfigHost",
+            if (getter != null) ProbeState.HIT else if (getters.isEmpty()) ProbeState.MISS else ProbeState.AMBIGUOUS,
+            getter?.declaringClass?.name ?: "VideoListenModeConfig 伴生访问器未定位 | 候选=${getters.size}")
+        record("listenModeConfigGetter", if (getter != null) ProbeState.HIT else ProbeState.MISS,
+            getter?.name ?: "VideoListenModeConfig 访问器方法未定位")
+
+        val video = ProfileInspector.load(LISTEN_VIDEO, classLoader)
+        val detail = ProfileInspector.load(LISTEN_DETAIL, classLoader)
+        val entries = if (video == null || detail == null) emptyList() else methods("listenmode.entry") {
+            matcher {
+                paramTypes(LISTEN_VIDEO, LISTEN_DETAIL)
+                returnType("boolean")
+            }
+        }.mapNotNull { hit ->
+            val owner = ProfileInspector.load(hit.className, classLoader) ?: return@mapNotNull null
+            if (!owner.name.startsWith(LISTEN_PACKAGE)) return@mapNotNull null
+            ProfileInspector.declaredMethods(owner).singleOrNull { method ->
+                java.lang.reflect.Modifier.isStatic(method.modifiers) && method.name == hit.name &&
+                    method.returnType == Boolean::class.javaPrimitiveType &&
+                    method.parameterTypes.contentEquals(arrayOf(video, detail))
+            }
+        }.distinctBy { it.declaringClass.name + "#" + it.name }
+        val entry = entries.singleOrNull()
+        record("listenModeEntryClass",
+            if (entry != null) ProbeState.HIT else if (entries.isEmpty()) ProbeState.MISS else ProbeState.AMBIGUOUS,
+            entry?.declaringClass?.name ?: "listenmode 入口未定位 | 候选=${entries.size}")
+        record("listenModeEntryMethod", if (entry != null) ProbeState.HIT else ProbeState.MISS,
+            entry?.name ?: "listenmode 入口方法未定位")
+        return TargetOverride(
+            listenModeConfigHost = getter?.declaringClass?.name,
+            listenModeConfigGetter = getter?.name,
+            listenModeEntryClass = entry?.declaringClass?.name,
+            listenModeEntryMethod = entry?.name,
+        )
+    }
+
+    private fun probeDanmakuPublish(): TargetOverride {
+        val hits = methods("danmaku.factory") {
+            matcher {
+                paramTypes()
+                returnType(DANMAKU_MESSAGE)
+            }
+        }.mapNotNull { hit ->
+            val owner = ProfileInspector.load(hit.className, classLoader) ?: return@mapNotNull null
+            ProfileInspector.declaredMethods(owner).singleOrNull { method ->
+                java.lang.reflect.Modifier.isStatic(method.modifiers) && method.name == hit.name &&
+                    method.parameterCount == 0 && method.returnType.name == DANMAKU_MESSAGE
+            }
+        }.distinctBy { it.declaringClass.name + "#" + it.name }
+        val factory = hits.singleOrNull()
+        record("danmakuFactoryClass",
+            if (factory != null) ProbeState.HIT else if (hits.isEmpty()) ProbeState.MISS else ProbeState.AMBIGUOUS,
+            factory?.declaringClass?.name ?: "弹幕消息工厂未定位 | 候选=${hits.size}")
+        record("danmakuFactoryMethod", if (factory != null) ProbeState.HIT else ProbeState.MISS,
+            factory?.name ?: "弹幕消息工厂方法未定位")
+        return TargetOverride(
+            danmakuFactoryClass = factory?.declaringClass?.name,
+            danmakuFactoryMethod = factory?.name,
+        )
+    }
 }
 
 @OptIn(DexKitExperimentalApi::class)
 internal object DexAutoProbe {
-    const val PROBE_SLOTS = 26
+    const val PROBE_SLOTS = 30
 
     data class Result(val override: TargetOverride, val hits: Int, val total: Int)
 

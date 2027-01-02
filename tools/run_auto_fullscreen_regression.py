@@ -168,8 +168,8 @@ import android.view.View
 import com.dragon.read.component.shortvideo.data.saas.video.SaasVideoData
 internal object TargetNames {const val CN_PACKAGE="com.phoenix.read";const val OVERSEA_PACKAGE="com.phoenix.read.oversea.gp"}
 internal object Hooks {
- val mainHandler=Handler();var gPkg=TargetNames.CN_PACKAGE;var gTargetVersionCode=75117L
- var gMasterOn=true;var gAutoFullscreenOn=true;var gUiActive=true;var gCurrentActivity:Activity?=kotlin.run { null }
+ val mainHandler=Handler();var gPkg=TargetNames.CN_PACKAGE;var gTargetVersionCode=75232L
+ var gMasterOn=true;var gAutoFullscreenOn=true;var gLandscapeFlipOn=false;var gLandscapeFlipDirection=-1;var gUiActive=true;var gCurrentActivity:Activity?=kotlin.run { null }
  var appCtx:android.content.Context?=kotlin.run { null };val gNames=Names();var holder:Holder?=kotlin.run { null }
  fun isWindowedMode(activity:Activity)=activity.windowed||activity.metricReduced
  fun currentShortVideoHolder():Pair<Any,Boolean>?=holder?.let{it to false}
@@ -191,7 +191,9 @@ internal object Hooks {
  fun refreshVideoPauseState(reason:String){}
  fun requestUiRefresh(){}
  fun isCnPlayerLayout()=false
+ fun isCnLegacy63599()=gPkg==TargetNames.CN_PACKAGE && gTargetVersionCode==63599L
  fun guardUiFirstDraw(view:View){}
+ fun armStartupDrawGuard(view:View,windowMs:Long){}
  fun liveHolderPaused(holder:Any):Boolean?=false
  fun detectPausedFromVideoLayers():Boolean?=false
  fun commitVideoPaused(value:Boolean,reason:String){gVideoPaused=value}
@@ -231,7 +233,7 @@ private fun verify(value:Boolean,message:String){check(value){message};checks++}
 fun main(args:Array<String>) {
  val scenario=args[0];val overseas=args[1]=="oversea";val rotation=args[2].toInt()
  Hooks.gPkg=if(overseas)TargetNames.OVERSEA_PACKAGE else TargetNames.CN_PACKAGE
- Hooks.gTargetVersionCode=if(overseas)74332 else 75117
+ Hooks.gTargetVersionCode=if(overseas)74332 else 75232
  val activity=Activity();val app=Application();app.contentResolver.rotate=rotation
  if(scenario=="startup-focus") activity.focus=false
  val late=scenario in setOf("late-ui-focus","late-ui-ready","late-already-active","late-focus-feature-ready","ui-before-install",
@@ -566,6 +568,73 @@ fun main(args:Array<String>) {
    controller.onEnter={launch()};advance(1100)
    verify(controller.calls==1,"native unlaunched attempt can hand off to module recovery")
   }
+  "flip-manual"->{
+   Hooks.gAutoFullscreenOn=false;Hooks.gLandscapeFlipOn=true;AutoFullscreen.refresh()
+   verify(OrientationEventListener.latest?.active!=true,"flip alone never listens on the portrait source page")
+   angle(270);advance(400);verify(controller.calls==0,"flip alone never auto enters landscape playback")
+   val land=ShortSeriesLandActivity().apply{this.intent=Intent().apply{component=ComponentName(AutoFullscreenContract.LAND_ACTIVITY)}}
+   val lifecycle=app.lifecycle.single();lifecycle.onActivityPaused(activity)
+   lifecycle.onActivityCreated(land,kotlin.run { null });lifecycle.onActivityResumed(land)
+   verify(OrientationEventListener.latest?.active==true,"manual landscape page starts its own gravity listener")
+   angle(270);advance(180);verify(land.requestedOrientation==0,"manual landscape page follows the left landscape posture")
+   angle(90);advance(180);verify(land.requestedOrientation==8,"manual landscape page flips to the right landscape posture")
+   angle(0);advance(180);verify(land.requestedOrientation==8&&land.back==0,"portrait posture never exits the manual landscape page")
+   angle(270);advance(180);verify(land.requestedOrientation==0,"landscape posture still works after an upright turn")
+   Hooks.gLandscapeFlipOn=false;AutoFullscreen.refresh()
+   verify(land.requestedOrientation==11,"disable restores the host landscape orientation")
+   verify(OrientationEventListener.latest?.active!=true,"disable stops the flip gravity listener")
+  }
+  "flip-gravity-manual"->{
+   Hooks.gLandscapeFlipOn=true;AutoFullscreen.refresh()
+   val land=ShortSeriesLandActivity().apply{this.intent=Intent().apply{component=ComponentName(AutoFullscreenContract.LAND_ACTIVITY)}}
+   val lifecycle=app.lifecycle.single();lifecycle.onActivityPaused(activity)
+   lifecycle.onActivityCreated(land,kotlin.run { null });lifecycle.onActivityResumed(land)
+   angle(270);advance(180);verify(land.requestedOrientation==0,"gravity and flip together still flip a manual landscape page")
+   angle(0);advance(180);verify(land.back==0,"manual landscape page is never auto exited")
+   angle(90);advance(180);verify(land.requestedOrientation==8,"reverse landscape posture still flips")
+  }
+  "flip-off-manual"->{
+   val land=ShortSeriesLandActivity().apply{this.intent=Intent().apply{component=ComponentName(AutoFullscreenContract.LAND_ACTIVITY)}}
+   val lifecycle=app.lifecycle.single();lifecycle.onActivityPaused(activity)
+   lifecycle.onActivityCreated(land,kotlin.run { null });lifecycle.onActivityResumed(land)
+   angle(270);advance(180);verify(land.requestedOrientation==11,"flip off leaves the manual landscape orientation untouched")
+   verify(land.orientationWrites==0,"flip off never writes the manual landscape orientation")
+  }
+  "flip-fixed-left"->{
+   Hooks.gAutoFullscreenOn=false;Hooks.gLandscapeFlipOn=true;Hooks.gLandscapeFlipDirection=0;AutoFullscreen.refresh()
+   val land=ShortSeriesLandActivity().apply{this.intent=Intent().apply{component=ComponentName(AutoFullscreenContract.LAND_ACTIVITY)}}
+   val lifecycle=app.lifecycle.single();lifecycle.onActivityPaused(activity)
+   lifecycle.onActivityCreated(land,kotlin.run { null });lifecycle.onActivityResumed(land)
+   verify(land.requestedOrientation==0,"fixed left flip applies as soon as the manual landscape page resumes")
+   verify(OrientationEventListener.latest?.active!=true,"fixed flip direction needs no gravity sensor")
+   angle(90);advance(400);verify(land.requestedOrientation==0,"fixed flip direction ignores gravity posture changes")
+   Hooks.gLandscapeFlipDirection=8;AutoFullscreen.refresh()
+   verify(land.requestedOrientation==8,"choosing right flip in the menu updates the manual landscape page")
+   Hooks.gLandscapeFlipOn=false;AutoFullscreen.refresh()
+   verify(land.requestedOrientation==11,"turning flip off restores the host landscape orientation")
+  }
+  "flip-fixed-gravity"->{
+   Hooks.gLandscapeFlipOn=true;Hooks.gLandscapeFlipDirection=8;AutoFullscreen.refresh()
+   val land=ShortSeriesLandActivity().apply{this.intent=Intent().apply{component=ComponentName(AutoFullscreenContract.LAND_ACTIVITY)}}
+   val lifecycle=app.lifecycle.single();lifecycle.onActivityPaused(activity)
+   lifecycle.onActivityCreated(land,kotlin.run { null });lifecycle.onActivityResumed(land)
+   verify(land.requestedOrientation==8,"fixed right flip applies with gravity flip enabled too")
+   angle(270);advance(180);verify(land.requestedOrientation==8,"gravity posture never overrides a fixed flip direction")
+   verify(land.back==0,"fixed flip manual landscape page is never auto exited")
+  }
+  "flip-direct-right"->{
+   Hooks.gAutoFullscreenOn=false;Hooks.gLandscapeFlipOn=true;Hooks.gLandscapeFlipDirection=8;AutoFullscreen.refresh()
+   val manualIntent=Intent().apply{component=ComponentName(AutoFullscreenContract.LAND_ACTIVITY)}
+   AutoFullscreen.markLaunch(activity,manualIntent)
+   verify(activity.requestedOrientation==8,"right flip pre-rotates the source page before the native page starts")
+   val land=ShortSeriesLandActivity().apply{this.intent=manualIntent}
+   val lifecycle=app.lifecycle.single();lifecycle.onActivityPaused(activity)
+   lifecycle.onActivityPreCreated(land,kotlin.run { null })
+   verify(land.requestedOrientation==8,"right flip is requested before the native onCreate")
+   verify(activity.requestedOrientation==11,"source page orientation is restored when the native page takes over")
+   lifecycle.onActivityCreated(land,kotlin.run { null });lifecycle.onActivityResumed(land)
+   verify(land.requestedOrientation==8,"manual right flip stays right after resume")
+  }
  }
  verify(android.provider.Settings.System.reads==0&&android.provider.Settings.System.writes==0,"recovery never reads/writes global rotation preference")
  verify(app.contentResolver.rotate==rotation,"system rotation setting untouched")
@@ -644,7 +713,7 @@ fun main(args:Array<String>) {
  val overseas=args.firstOrNull()=="oversea"
  val initialRotation=args.getOrNull(1)?.toInt()?:1
  Hooks.gPkg=if(overseas)TargetNames.OVERSEA_PACKAGE else TargetNames.CN_PACKAGE
- Hooks.gTargetVersionCode=if(overseas)74332 else 75117
+ Hooks.gTargetVersionCode=if(overseas)74332 else 75232
  val app=Application()
  app.contentResolver.rotate=initialRotation
  val activity=object:Activity(){override val packageName=Hooks.gPkg}
@@ -761,7 +830,7 @@ fun main(args:Array<String>) {
  verify(sensor().active,"feature on resumes while system stays locked")
  Hooks.gTargetVersionCode=-1;AutoFullscreen.refresh()
  verify(!sensor().active,"unsupported version still stops independent sensor")
- Hooks.gTargetVersionCode=if(overseas)74332 else 75117;AutoFullscreen.refresh()
+ Hooks.gTargetVersionCode=if(overseas)74332 else 75232;AutoFullscreen.refresh()
  AutoFullscreen.install(app,kotlin.run { null })
  AutoFullscreen.refresh()
  verify(!sensor().active,"missing native query target still disables feature")
@@ -861,7 +930,9 @@ def main():
             for rotation in ['0', '1']:
                 for scenario in ['reverse-native-throws','reverse-fail','reverse-expire','reverse-disabled','reverse-host','reverse-native-first','raw-watchdog', 'raw-watchdog-bounded', 'raw-watchdog-cancel', 'raw-focus-first', 'raw-focus-idempotent', 'raw-direct', 'raw-focus-received', 'raw-stale', 'raw-old-callback', 'raw-no-sensor', 'raw-register-failed', 'raw-flat', 'late-ui-focus', 'late-ui-ready', 'late-already-active', 'late-focus-feature-ready', 'ui-before-install', 'late-ui-first-portrait', 'late-ui-idempotent', 'late-ui-master-off', 'cold-metrics-on-turn', 'cold-window-metrics', 'cold-existing-adapter', 'cold-native-rejected', 'cold-pip', 'cold-wrong-adapter', 'startup-focus', 'multiwindow', 'focus', 'holder', 'controller', 'root', 'no-launch', 'exception', 'bounded',
                                  'launch-exception', 'turn-away', 'unknown', 'background', 'disabled', 'sensor-stream', 'vertical',
-                                 'session', 'reuse', 'unbind', 'portrait-focus', 'native-first']:
+                                 'session', 'reuse', 'unbind', 'portrait-focus', 'native-first',
+                                 'flip-manual', 'flip-gravity-manual', 'flip-off-manual',
+                                 'flip-fixed-left', 'flip-fixed-gravity', 'flip-direct-right']:
                     subprocess.run(['java', '-cp', runtime, 'xyz.kejiyu.hongguo.hooks.ReliabilityTestKt',
                                     scenario, edition, rotation], check=True)
     production = (source / 'AutoFullscreen.kt').read_text()

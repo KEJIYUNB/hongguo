@@ -40,9 +40,18 @@ internal fun Hooks.showPanel(ctx: Context?) {
         val search = PanelSearch(sheet, p)
         val content = search.menu
         var section: PanelSection? = null
+        val sections = ArrayList<PanelSection>()
+        val legacy63599 = gPkg == TargetNames.CN_PACKAGE && gTargetVersionCode == 63599L
+        val unavailable63599 = setOf(
+            "重力翻转", "横屏翻转", "默认倍速", "自定义下载数量限制", "隐藏弹幕按钮", "解除弹幕输入字数限制",
+            "隐藏首页左侧菜单", "自定义屏蔽首页左侧菜单", "OLED 亮度拦截", "隐藏个人功能区", "自定义屏蔽我的侧栏",
+            "屏蔽评论区活动广告", "解除云控", "后台听剧", "后台播放只播音频", "屏蔽软件更新",
+        )
         fun addSection(title: String) {
-            section = PanelSection(act, title, p, content.childCount == 0)
-            content.addView(section, LinearLayout.LayoutParams(
+            val created = PanelSection(act, title, p, content.childCount == 0)
+            section = created
+            sections.add(created)
+            content.addView(created, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = if (content.childCount == 0) 0 else dp(act, 12f) })
         }
@@ -75,8 +84,10 @@ internal fun Hooks.showPanel(ctx: Context?) {
             row.setOnClickListener {
                 if (onRowAction != null) onRowAction() else sw.isChecked = !sw.isChecked
             }
-            owner.addSetting(row, sw)
-            search.add(owner, row, title, description)
+            if (!(legacy63599 && title in unavailable63599)) {
+                owner.addSetting(row, sw)
+                search.add(owner, row, title, description)
+            }
             return row to sw
         }
 
@@ -122,20 +133,40 @@ internal fun Hooks.showPanel(ctx: Context?) {
         }
 
         addSection("模块与快捷入口")
-        addSwitch("模块总开关", "所有功能的总控制；关闭后恢复模块修改的界面", { gMasterOn }, {
-            setMasterEnabled(it, act.applicationContext, "panel")
-        }, "master_on", true)
-        addSwitch("通知栏快捷菜单", "从通知栏打开面板、切换模块或重启红果。需允许红果发送通知", { gNotificationMenuOn }, {
+        addSwitch("通知栏快捷菜单", "从通知栏打开面板、重启红果。需允许红果发送通知", { gNotificationMenuOn }, {
             gNotificationMenuOn = it
             createNotification(act.applicationContext)
         }, "notification_menu")
 
         addSection("播放、画质与下载")
+        addSwitch("观看时长倍率", "实验性：只调整上传副本的累计播放时长，不改进度或倍速；不保证服务端认可。点此选倍率", 
+            { WatchStatBoost.enabled() }, { WatchStatBoost.setEnabled(it) }, "",
+            onRowAction = { WatchStatBoost.showEditor(act, p) })
         addSwitch("打开后不自动播放", "冷启动保持暂停；点击此行设置暂停不入最近观看扩展；开启后重启生效", { gAutoPlayOff }, { enabled ->
             gAutoPlayOff = enabled
             StartupPlaybackBlock.arm()
         }, AUTO_PLAY_OFF_PREF, onRowAction = { StartupPlaybackEditor.show(act, p) })
-        addSwitch("横屏自动全屏", "独立于系统自动旋转：横放进入原生全屏，竖起退出；仅支持可横屏视频", { gAutoFullscreenOn }, { gAutoFullscreenOn = it }, AUTO_FULLSCREEN_PREF)
+        addSwitch("重力翻转", "独立于系统自动旋转：横放进入原生全屏，竖起退出，横屏、竖屏都跟随重力翻转；仅支持可横屏视频", { gAutoFullscreenOn }, { gAutoFullscreenOn = it }, AUTO_FULLSCREEN_PREF)
+        lateinit var landscapeFlipRow: LinearLayout
+        lateinit var landscapeFlipSwitch: Switch
+        val landscapeFlipPair = addSwitch(
+            "横屏翻转",
+            landscapeFlipSummary(),
+            { gLandscapeFlipOn },
+            { gLandscapeFlipOn = it },
+            LANDSCAPE_FLIP_PREF,
+            onRowAction = {
+                showLandscapeFlipEditor(act, p) {
+                    try {
+                        val labels = landscapeFlipRow.getChildAt(0) as? ViewGroup
+                        (labels?.getChildAt(1) as? TextView)?.text = landscapeFlipSummary()
+                        if (!landscapeFlipSwitch.isChecked) landscapeFlipSwitch.isChecked = true
+                    } catch (_: Throwable) {}
+                }
+            },
+        )
+        landscapeFlipRow = landscapeFlipPair.first
+        landscapeFlipSwitch = landscapeFlipPair.second
         lateinit var defaultSpeedRow: LinearLayout
         lateinit var defaultSpeedSwitch: Switch
         val defaultSpeedPair = addSwitch(
@@ -164,6 +195,9 @@ internal fun Hooks.showPanel(ctx: Context?) {
             addSwitch("默认最高画质", "从下次视频加载起选择原生最高可用画质，不中断当前播放", { gMaxQualityOn }, {
                 gMaxQualityOn = it
             }, "max_quality")
+        }
+        if (gNames.qualityCapsule.isNotBlank() && gNames.qualityHelperClass.isNotBlank() &&
+            gNames.qualityCapsuleFinishMethod.isNotBlank()) {
             addSwitch("隐藏画质切换提示", "隐藏切换中与切换完成两段提示", { gHideQualityNoticeOn }, {
                 gHideQualityNoticeOn = it
             }, HIDE_QUALITY_NOTICE_PREF)
@@ -263,7 +297,21 @@ internal fun Hooks.showPanel(ctx: Context?) {
                 if (!enabled) forceRestoreBottomChrome("bottom-tabs-off")
             }, BOTTOM_TABS_HIDE_PREF, onRowAction = { BottomTabEditor.show(act, p) })
         addHideSwitch("隐藏首页左侧菜单", "隐藏首页左上角三横杠菜单入口", { gHomeMenuOn }, { gHomeMenuOn = it }, HOME_MENU_PREF, OpacityControl.HOME_MENU, onDisabled = { restoreOptionalViews(gKnownHomeMenuViews) })
+        addSwitch("自定义屏蔽首页左侧菜单", "自动读取左侧菜单的区块与常用功能按钮；点此选择要隐藏的项目",
+            { HomeMenuControls.enabled }, { HomeMenuControls.setEnabled(gPrefs, it) },
+            HomeMenuControls.ENABLED, onRowAction = { HomeMenuEditor.show(act, p) })
         addHideSwitch("隐藏首页搜索", "隐藏首页右上角搜索入口和搜索栏", { gHomeSearchOn }, { gHomeSearchOn = it }, HOME_SEARCH_PREF, OpacityControl.HOME_SEARCH, onDisabled = { restoreOptionalViews(gKnownHomeSearchViews) })
+
+        addSection("美化")
+        addSwitch("播放页实时布局", "退出面板后在播放画面上点选、拖动及缩放控件；实时预览，支持保存或取消", 
+            { PlayerLayoutEditor.isOpen }, { value ->
+                if (value) dialog.dismissAfter { PlayerLayoutEditor.open(act) }
+                else PlayerLayoutEditor.close(false)
+            }, "", onRowAction = { dialog.dismissAfter { PlayerLayoutEditor.open(act) } })
+        if (LiquidGlassBar.supported()) {
+            addSwitch("液态玻璃底栏", "仅底部导航与右侧全集圆钮使用玻璃；其余控件保持原生，保留逐项隐藏设置", 
+                { LiquidGlassBar.enabled }, { LiquidGlassBar.enabled = it }, LiquidGlassBar.PREF)
+        }
 
         addSection("评论与弹幕")
         addSwitch("双击打开评论区", "替换双击点赞；点此展开全屏播放扩展", { gDoubleTapCommentOn },
@@ -295,6 +343,9 @@ internal fun Hooks.showPanel(ctx: Context?) {
         addSwitch("隐藏个人功能区", "开关隐藏整排；点此可单独隐藏推广横幅或指定按钮",
             { MineCardsControls.enabled }, { MineCardsControls.setEnabled(gPrefs, it) },
             MineCardsControls.ENABLED, onRowAction = { MineCardsEditor.show(act, p) })
+        addSwitch("隐藏我的页大横幅", "隐藏“我的”页头像下方的活动大横幅，如追剧社、破20亿等运营图；不影响个人功能区和侧栏",
+            { MineBannerHide.enabled }, { MineBannerHide.setEnabled(gPrefs, it) },
+            MineBannerHide.PREF)
         addSwitch("自定义屏蔽我的侧栏", "自动查询当前侧栏入口；点此选择要隐藏的整行控件",
             { MineSidebarControls.enabled }, { MineSidebarControls.setEnabled(gPrefs, it) },
             MineSidebarControls.ENABLED, onRowAction = { MineSidebarEditor.show(act, p) })
@@ -324,6 +375,9 @@ internal fun Hooks.showPanel(ctx: Context?) {
         addSwitch("屏蔽评论区活动广告", "屏蔽评论顶部活动／奖励推广栏；开关后重启红果生效，不影响正常评论", { gCommentPromotionOn }, { gCommentPromotionOn = it }, "comment_promotion_hide")
 
         addSection("广告位拦截")
+        if (gPkg == TargetNames.CN_PACKAGE && gTargetVersionCode == CnHost.CODE) {
+            addSwitch("屏蔽自动领券弹窗", "拦截启动及页面触发的自动领券推广；保留主动打开卡券红包和商城购物", { CouponPopupBlock.value() }, { }, CouponPopupBlock.PREF)
+        }
         fun adSlot(key: String, title: String, description: String) =
             addSwitch(title, description, { AdSlotBlock.value(key) }, { }, AdSlotBlock.pref(key))
         adSlot(AdSlotBlock.SPLASH, "开屏广告", "跳过冷启动开屏广告页，直接进入首页")
@@ -358,11 +412,43 @@ internal fun Hooks.showPanel(ctx: Context?) {
             CloudControlUnlock.enabled = it
             Toast.makeText(act, "解除云控设置已保存，请强行停止并重新打开红果；仅适配国版 ${CnHost.VERSION}", Toast.LENGTH_LONG).show()
         }, CloudControlUnlock.PREF)
+        addSwitch("后台听剧", "跳过听视频模式的服务端开关：显示播放页听剧入口、放开“这集能听”标记、启用前台保活与锁屏播控；仅适配国版 ${CnHost.VERSION}", { ListenModeUnlock.enabled }, {
+            ListenModeUnlock.enabled = it
+            Toast.makeText(act, "后台听剧设置已保存；仅适配国版 ${CnHost.VERSION}", Toast.LENGTH_LONG).show()
+        }, ListenModeUnlock.PREF)
+        addSwitch("后台播放只播音频", "退到后台时把播放器切到纯音频（TTVideoEngine radio mode）：视频解码与渲染停下，只留声音；回到前台自动恢复画面。仅适配国版 ${CnHost.VERSION}", { BackgroundAudioOnly.enabled }, {
+            BackgroundAudioOnly.setEnabled(it)
+            Toast.makeText(act, "后台播放只播音频设置已保存；仅适配国版 ${CnHost.VERSION}", Toast.LENGTH_LONG).show()
+        }, BackgroundAudioOnly.PREF)
+        addSwitch("强制官方签名识别", "把所有包身份查询与签名读取改回官方证书，免 root 修补包生效；需包内带 assets/npatch/origin.apk 或 assets/lspatch/origin.apk", { OfficialIdentity.enabled }, { enabled ->
+            OfficialIdentity.enabled = enabled
+            if (enabled) OfficialIdentity.onContextReady(act.applicationContext)
+        }, OfficialIdentity.PREF)
+        addSwitch("观看全集页铺满", "实验性：隐藏底部块（相关短剧 / 原著 / 互动 / 单集入口 / 看完再来）后，把宿主留的 56dp 底部预留一起收掉，视频铺到屏幕最底；关掉则保留这 56dp，跟老版本观感一致", { SeriesBottomFillStore.enabled }, { enabled ->
+            SeriesBottomFillStore.setEnabled(gPrefs, enabled)
+        }, SeriesBottomFillStore.PREF)
         run {
             val owner = requireNotNull(section)
             val (row, toggle) = CrashTest.row(act, p) { owner.refreshSummary() }
             owner.addSetting(row, toggle)
             search.add(owner, row, toggle.contentDescription.toString(), "故障排查")
+        }
+
+        addSection("配置备份")
+        run {
+            val owner = requireNotNull(section)
+            val detail = WebDavBackupStore.summary()
+            val (row, sw) = makePanelRow(act, "配置备份到 WebDAV", detail, false, p, hasSubmenu = true)
+            sw.visibility = View.GONE
+            row.setOnClickListener {
+                WebDavBackupEditor.show(act, p) {
+                    val labels = row.getChildAt(0) as? ViewGroup
+                    (labels?.getChildAt(1) as? TextView)?.text = WebDavBackupStore.summary()
+                    owner.refreshSummary()
+                }
+            }
+            owner.addSetting(row)
+            search.add(owner, row, sw.contentDescription.toString(), detail)
         }
 
         addSection("版本与适配")
@@ -398,6 +484,8 @@ internal fun Hooks.showPanel(ctx: Context?) {
             search.add(versionSection, row, sw.contentDescription.toString(), detail)
         }
 
+        sections.filter { it.body.childCount == 0 }.forEach { it.visibility = View.GONE }
+        content.requestLayout()
         content.addView(PanelUi.text(act, "免费模块 · 请勿倒卖", 11f, p.textSecondary).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(act, 20f), 0, dp(act, 4f))

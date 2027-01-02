@@ -87,6 +87,7 @@ internal fun Hooks.installLifecycleSettingsHooks(module: MainHook, classLoader: 
             if (gCurrentActivity !== a) stopPeriodicScan()
             gCurrentActivity = a
             gAppForeground = true
+            runCatching { BackgroundAudioOnly.onForeground() }
             StatusScreenRules.changed()
 
             scheduleSettingsEntryInjection(a)
@@ -158,6 +159,7 @@ internal fun Hooks.installLifecycleSettingsHooks(module: MainHook, classLoader: 
             val result = chain.proceed()
             if (a != null && gCurrentActivity === a) {
                 gAppForeground = false
+                runCatching { BackgroundAudioOnly.onBackground() }
                 if (!keepPausedViewport(a)) {
                     runCatching { performFullUiRefresh() }
                     runCatching { requestUiRefresh() }

@@ -11,6 +11,7 @@
     <color name="accent_pressed">#FFC9964E</color>
     <color name="accent_soft">#FF2B2418</color>
     <color name="success">#FF8BD5A3</color>
+    <color name="danger">#FFE56B6B</color>
     <color name="divider">#FF232931</color>
     <color name="border">#FF232932</color>
     <color name="border_strong">#FF333B46</color>

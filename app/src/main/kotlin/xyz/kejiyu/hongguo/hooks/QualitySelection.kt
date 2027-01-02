@@ -67,7 +67,7 @@ internal object QualitySelection {
     }
 
     fun install(module: MainHook, loader: ClassLoader, controllerName: String, modelNames: List<String>,
-        preferenceClass: String, preferenceMethod: String) {
+        preferenceClass: String, preferenceMethod: String, preferenceMode: String = "static") {
         if (controllerName.isBlank() || modelNames.isEmpty() || preferenceClass.isBlank() || preferenceMethod.isBlank()) {
             LogUtil.warn("默认最高画质未安装：原生画质选择入口不完整，保留原生播放和预加载")
             return
@@ -78,7 +78,7 @@ internal object QualitySelection {
             val controller = Class.forName(controllerName, false, loader)
             val preference = Class.forName(preferenceClass, false, loader)
                 .getDeclaredMethod(preferenceMethod, String::class.java).apply {
-                    require(Modifier.isStatic(modifiers) && returnType.name == "com.ss.ttvideoengine.Resolution")
+                    require(AdaptiveUiContracts.preference(this, preferenceMode))
                     isAccessible = true
                 }
             val models = modelNames.distinct().map { name ->

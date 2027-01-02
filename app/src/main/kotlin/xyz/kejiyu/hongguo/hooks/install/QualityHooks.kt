@@ -54,7 +54,7 @@ internal fun Hooks.installQualityBusinessHooks(module: MainHook, classLoader: Cl
     }
 
     QualitySelection.install(module, classLoader, gNames.resolutionController, gNames.resolutionModelMethods,
-        gNames.resolutionPreferenceClass, gNames.resolutionPreferenceMethod)
+        gNames.resolutionPreferenceClass, gNames.resolutionPreferenceMethod, gNames.resolutionPreferenceMode.ifBlank { "static" })
 
     if (gNames.qualityCapsule.isNotBlank()) {
         try {
@@ -76,12 +76,13 @@ internal fun Hooks.installQualityBusinessHooks(module: MainHook, classLoader: Cl
                 }
             }
             val helperClass = Class.forName(gNames.qualityHelperClass, false, classLoader)
-            val createMethods = helperClass.declaredMethods.filter {
-                Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE &&
-                    it.parameterTypes.contentEquals(arrayOf(Integer.TYPE))
+            val finishMethod = requireNotNull(AdaptiveUiContracts.qualityFinish(helperClass, gNames.qualityCapsuleFinishMethod)) {
+                "画质胶囊完成入口缺失或不唯一"
             }
-            check(createMethods.size == 1) { "画质胶囊创建入口不唯一" }
-            module.hook(createMethods.single()).setId("qualityNoticeLoadingBeforeCreate")
+            val createMethod = requireNotNull(AdaptiveUiContracts.qualityCreate(helperClass, finishMethod)) {
+                "画质胶囊创建入口缺失或不唯一"
+            }
+            module.hook(createMethod).setId("qualityNoticeLoadingBeforeCreate")
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                 .intercept(Hooker { chain ->
                     if (!qualityNoticeBlockingEnabled()) return@Hooker chain.proceed()
@@ -90,9 +91,6 @@ internal fun Hooks.installQualityBusinessHooks(module: MainHook, classLoader: Cl
                     LogUtil.info("画质切换提示已在创建容器前拦截")
                     null
                 })
-            val finishMethod = helperClass.getDeclaredMethod(
-                gNames.qualityCapsuleFinishMethod, String::class.java, String::class.java, Integer.TYPE, Integer.TYPE,
-            )
             module.hook(finishMethod).setId("qualityNoticeFinishBeforeCreate")
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                 .intercept(Hooker { chain ->
