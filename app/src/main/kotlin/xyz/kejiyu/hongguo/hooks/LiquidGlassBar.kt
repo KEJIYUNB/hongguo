@@ -54,6 +54,10 @@ internal object LiquidGlassBar {
 
     internal fun syncBackdropMasks(root: View) {
         if (!enabled || !supported()) return
+        hideMasks(root)
+    }
+
+    private fun hideMasks(root: View) {
         fun visit(view: View) {
             if (isBackdropMask(view)) {
                 if (!backdropMasks.containsKey(view)) backdropMasks[view] = view.visibility
@@ -62,6 +66,29 @@ internal object LiquidGlassBar {
             if (view is ViewGroup) for (index in 0 until view.childCount) visit(view.getChildAt(index))
         }
         visit(root)
+    }
+
+    private var lastMaskScan = 0L
+    private var lastPreHideLog = 0L
+
+    private fun glassPrefOnEarly(view: View): Boolean = runCatching {
+        val context = view.context
+        context.getSharedPreferences("kejiyu", Context.MODE_PRIVATE).getBoolean(PREF, false) &&
+            context.packageManager.getPackageInfo(TargetNames.CN_PACKAGE, 0).longVersionCode == CnHost.CODE
+    }.getOrDefault(false)
+
+    internal fun preHideMasks(view: View?) {
+        if (!Hooks.gMasterOn) return
+        if (view !is ViewGroup || view.javaClass.name != "com.dragon.read.widget.BottomTabFrameLayout") return
+        if (!(enabled && supported()) && !glassPrefOnEarly(view)) return
+        val now = SystemClock.uptimeMillis()
+        if (now - lastMaskScan < 100L) return
+        lastMaskScan = now
+        hideMasks(view.rootView)
+        if (now - lastPreHideLog > 2000L) {
+            lastPreHideLog = now
+            LogUtil.info("液态玻璃底栏 | 预隐藏黑色遮罩 | namesReady=${navigationReady()} | enabled=$enabled | masks=${backdropMasks.size}")
+        }
     }
 
 
@@ -288,12 +315,19 @@ internal object LiquidGlassBar {
                 }
                 LogUtil.warn("液态玻璃底栏未挂载 | 导航契约缺失=$missing")
             }
-            restoreAll()
+            if (active.isNotEmpty()) restoreAll()
             return
         }
         if (view == null || view !is ViewGroup) return
         if (view.javaClass.name != FRAME_CLASS) return
-        if (!Hooks.isInsideCurrentActivityDecor(view)) return
+        if (!Hooks.isInsideCurrentActivityDecor(view)) {
+            val now = SystemClock.uptimeMillis()
+            if (now - lastLogAt > 2000L) {
+                lastLogAt = now
+                LogUtil.warn("液态玻璃底栏延后接管 | reason=不是当前Activity的视图 | current=${Hooks.gCurrentActivity?.javaClass?.simpleName} | frame=${view.javaClass.simpleName}")
+            }
+            return
+        }
         val frame = view
         syncBackdropMasks(frame.rootView)
         val existing = active[frame]
@@ -399,6 +433,7 @@ internal object LiquidGlassBar {
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                 .intercept(XposedInterface.Hooker { chain ->
                     val frame = chain.thisObject as? ViewGroup
+                    if (frame != null) preHideMasks(frame)
                     if (frame != null && suppressesStartupDraw(frame)) return@Hooker null
                     if (frame != null && enabled && supported() && navigationReady()) {
                         sync(frame)
@@ -410,6 +445,7 @@ internal object LiquidGlassBar {
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                 .intercept(XposedInterface.Hooker { chain ->
                     val frame = chain.thisObject as? ViewGroup
+                    if (frame != null) preHideMasks(frame)
                     if (frame != null && suppressesStartupDraw(frame)) return@Hooker null
                     if (frame != null && frame.javaClass.name == FRAME_CLASS && FRAME_CLASS.isNotEmpty() && enabled && supported()) {
                         sync(frame)

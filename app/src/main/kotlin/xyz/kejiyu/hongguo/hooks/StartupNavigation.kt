@@ -359,11 +359,25 @@ internal object StartupNavigation {
             val oversea = pkg == TargetNames.OVERSEA_PACKAGE
             val latestBinding = modernBinding == "e2"
             val bottomBar = Class.forName("com.dragon.read.widget.BottomTabBarLayout", false, loader)
-            val bindBottom = main.getDeclaredMethod(if (oversea) "X1" else modernBinding ?: "k2", bottomBar, Boolean::class.javaPrimitiveType)
-            val initialize = main.getDeclaredMethod(if (oversea) "z1" else if (latestBinding) "F1" else "L1", Bundle::class.java)
-            val chooser = main.declaredMethods.single { it.name == (if (oversea) "S1" else if (latestBinding) "Z1" else "f2") && it.parameterCount == 0 && it.returnType.name == TYPE }
+            val boolType = Boolean::class.javaPrimitiveType
+            val bindBottom = main.declaredMethods.singleOrNull {
+                !Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE && it.parameterCount == 2 &&
+                    it.parameterTypes[0].name == bottomBar.name && it.parameterTypes[1] == boolType
+            } ?: main.getDeclaredMethod(if (oversea) "X1" else modernBinding ?: "k2", bottomBar, boolType)
+            val initialize = main.declaredMethods.singleOrNull {
+                !Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE && it.parameterCount == 1 &&
+                    it.parameterTypes[0] == Bundle::class.java && !it.name.startsWith("on")
+            } ?: main.getDeclaredMethod(if (oversea) "z1" else if (latestBinding) "F1" else "L1", Bundle::class.java)
+            val chooser = main.declaredMethods.singleOrNull {
+                !Modifier.isStatic(it.modifiers) && it.parameterCount == 0 && it.returnType.name == TYPE
+            } ?: main.declaredMethods.single { it.name == (if (oversea) "S1" else if (latestBinding) "Z1" else "f2") && it.parameterCount == 0 && it.returnType.name == TYPE }
             require(chooser.returnType.name == TYPE && !Modifier.isStatic(chooser.modifiers))
-            val navigation = main.declaredMethods.single { it.name == if (oversea) "s2" else "G2" }
+            val navigation = main.declaredMethods.singleOrNull {
+                !Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE && it.parameterCount >= 5 &&
+                    it.parameterTypes[0].name == TYPE && it.parameterTypes[1] == boolType && it.parameterTypes[2] == boolType &&
+                    it.parameterTypes[3].name == "java.lang.String" &&
+                    it.parameterTypes.drop(4).all { parameter -> parameter == boolType }
+            } ?: main.declaredMethods.single { it.name == if (oversea) "s2" else "G2" }
             require(navigation.parameterTypes.map { it.name } == listOf(TYPE, "boolean", "boolean", "java.lang.String") +
                 if (oversea) listOf("boolean") else listOf("boolean", "boolean"))
             for ((index, lifecycle) in android.app.Instrumentation::class.java.declaredMethods.filter {

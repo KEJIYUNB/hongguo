@@ -31,6 +31,7 @@ internal fun Hooks.showTargetUpdatePrompt(act: Activity, latest: String) {
     }
     gTargetUpdatePromptShowing = true
     gTargetUpdatePromptVersion = latest
+    LogUtil.info("目标更新弹窗触发 | package=${Hooks.gPkg} | 最新=$latest")
     try {
         val p = panelPalette(act)
         val dialog = SmoothDialog(act)

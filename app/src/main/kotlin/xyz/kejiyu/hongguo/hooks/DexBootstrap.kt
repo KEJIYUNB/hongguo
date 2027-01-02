@@ -139,6 +139,8 @@ internal object DexBootstrap {
                     base
                 }
                 LogUtil.info("DEX启动：解析返回 | profile=${resolved.profileId} | duration=${SystemClock.elapsedRealtime() - begin}ms")
+                Hooks.gNames = resolved
+                LogUtil.info("DEX启动：名称提前发布 | profile=${resolved.profileId} | glassFrame=${resolved.glassFrameClass} | glassTab=${resolved.glassTabListMethod}")
                 main.post {
                     ui.render(progress.snapshot)
                     install(resolved, "后台解析完成")

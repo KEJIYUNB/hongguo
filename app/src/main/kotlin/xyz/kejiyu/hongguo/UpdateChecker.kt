@@ -24,6 +24,8 @@ object UpdateChecker {
         private set
     @Volatile var hasUpdate: Boolean = false
         private set
+    @Volatile var latestNotes: String? = null
+        private set
     @Volatile var checking: Boolean = false
         private set
     @Volatile var lastError: String? = null
@@ -55,8 +57,16 @@ object UpdateChecker {
                 if (tag != null && compareVersions(tag, version) > 0) {
                     hasUpdate = true
                     newer = tag
+                    val notes = try { fetchReleaseNotes(tag) } catch (e: Exception) {
+                        LogUtil.warn("更新文案获取失败 | tag=$tag | error=${e.javaClass.simpleName}: ${e.message}")
+                        null
+                    }
+                    latestNotes = notes
+                    LogUtil.info("模块更新触发 | 当前=$version | 最新=$tag | 文案=${noteSummary(notes)}")
                 } else {
                     hasUpdate = false
+                    latestNotes = null
+                    LogUtil.info("模块更新检查 | 当前=$version | 最新=${tag ?: "(未知)"} | 无需更新")
                 }
             } catch (e: Exception) {
                 lastError = e.message ?: "网络错误"
@@ -141,6 +151,7 @@ object UpdateChecker {
         if (ctx !is Activity || ctx.isFinishing) return
         if (shownOnce) return
         shownOnce = true
+        LogUtil.info("更新弹窗触发 | 当前=${currentVersion.ifEmpty { "未知" }} | 最新=$latest")
         showUpdateDialog(ctx, currentVersion.ifEmpty { "未知" }, latest)
     }
 
@@ -199,6 +210,47 @@ object UpdateChecker {
         } finally {
             conn.disconnect()
         }
+    }
+
+    private fun noteSummary(notes: String?): String {
+        val lines = notes?.lines()?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+        if (lines.isEmpty()) return "(未获取)"
+        val flat = lines.joinToString(" / ")
+        val head = if (flat.length > 800) flat.take(800) + "…(已截断)" else flat
+        return "(${lines.size}行/${notes?.length ?: 0}字) $head"
+    }
+
+    private fun fetchReleaseNotes(tag: String?): String? {
+        val conn = URL("$REPO_URL/releases.atom").openConnection() as HttpURLConnection
+        try {
+            conn.connectTimeout = 8000
+            conn.readTimeout = 8000
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36")
+            conn.requestMethod = "GET"
+            if (conn.responseCode !in 200..299) return null
+            val xml = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            for (entry in Regex("<entry>(.*?)</entry>", RegexOption.DOT_MATCHES_ALL).findAll(xml)) {
+                val body = entry.groupValues[1]
+                val title = Regex("<title>(.*?)</title>", RegexOption.DOT_MATCHES_ALL)
+                    .find(body)?.groupValues?.get(1)?.let(::normalizeVersion)
+                if (tag != null && title != tag) continue
+                val raw = Regex("<content type=\"html\">(.*?)</content>", RegexOption.DOT_MATCHES_ALL)
+                    .find(body)?.groupValues?.get(1) ?: continue
+                return plainNotes(raw)
+            }
+            return null
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun plainNotes(raw: String): String {
+        val html = raw.replace("&lt;", "<").replace("&gt;", ">")
+            .replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&")
+        val text = html.replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
+            .replace(Regex("</p>", RegexOption.IGNORE_CASE), "\n")
+            .replace(Regex("<[^>]+>"), "")
+        return text.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n").take(4000)
     }
 
     fun compareVersions(a: String, b: String): Int {
